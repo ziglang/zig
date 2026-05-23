@@ -121,10 +121,10 @@ fn testShuffle(
     for (mask, x_elems) |m, x_elem| {
         if (m >= 0) {
             // Element from A
-            try expectEqual(x_elem, a_elems[@intCast(m)]);
+            try expect(x_elem == a_elems[@intCast(m)]);
         } else {
             // Element from B
-            try expectEqual(x_elem, b_elems[@intCast(~m)]);
+            try expect(x_elem == b_elems[@intCast(~m)]);
         }
     }
 }

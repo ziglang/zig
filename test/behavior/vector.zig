@@ -1749,8 +1749,8 @@ test "vector pointer is indexable" {
 
     (&y)[0] = 100;
     (&y)[1] = 200;
-    try expectEqual(@as(u32, 100), (&y)[0]);
-    try expectEqual(@as(u32, 200), (&y)[1]);
+    try expect(@as(u32, 100) == (&y)[0]);
+    try expect(@as(u32, 200) == (&y)[1]);
 }
 
 test "boolean vector with 2 or more booleans" {

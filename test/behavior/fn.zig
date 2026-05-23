@@ -581,8 +581,8 @@ test "pass and return comptime-only types" {
         }
     };
 
-    try expectEqual(null, S.returnNull(null));
-    try expectEqual(@as(u0, 0), S.returnUndefined(undefined));
+    try expect(null == S.returnNull(null));
+    try expect(@as(u0, 0) == S.returnUndefined(undefined));
 }
 
 test "pointer to alias behaves same as pointer to function" {
@@ -620,8 +620,8 @@ test "inline function with comptime-known comptime-only return type called at ru
     var a: i32 = 0;
     const b: i32 = 111;
     const T = S.foo(&a, &b);
-    try expectEqual(111, a);
-    try expectEqual(f32, T);
+    try expect(111 == a);
+    try expect(f32 == T);
 }
 
 test "address of function parameter is consistent" {

@@ -1,6 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const expectEqual = std.testing.expectEqual;
+const expect = std.testing.expect;
 
 test "casting integer address to function pointer" {
     if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
@@ -38,7 +39,7 @@ test "@ptrFromInt creates null pointer" {
     if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
 
     const ptr = @as(?*u32, @ptrFromInt(0));
-    try expectEqual(@as(?*u32, null), ptr);
+    try expect(@as(?*u32, null) == ptr);
 }
 
 test "@ptrFromInt creates allowzero zero pointer" {
@@ -47,5 +48,5 @@ test "@ptrFromInt creates allowzero zero pointer" {
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
 
     const ptr = @as(*allowzero u32, @ptrFromInt(0));
-    try expectEqual(@as(usize, 0), @intFromPtr(ptr));
+    try expect(@as(usize, 0) == @intFromPtr(ptr));
 }
