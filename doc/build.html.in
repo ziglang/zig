@@ -468,7 +468,7 @@ th pre code {
                                   small</code></pre>
   <p>It is entirely possible to create these options via <code>b.option</code> directly, but this
   API provides a commonly used naming convention for these frequently used settings.</p>
-  <p>In our terminal output, observe that we passed <code>-Dtarget=x86_64-windows -Doptimize=ReleaseSmall</code>.
+  <p>In our terminal output, observe that we passed <code>-Dtarget=x86_64-windows -Doptimize=small</code>.
   Compared to the first example, now we see different files in the installation prefix:</p>
   <pre><code>zig-out/
 └── bin

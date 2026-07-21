@@ -48,7 +48,7 @@ stage3-release/bin/zig build install test docs \
   -Dversion-string="$(stage3-release/bin/zig version)" \
   -Dtarget=$TARGET \
   -Dcpu=$MCPU \
-  -Doptimize=ReleaseFast \
+  -Doptimize=fast \
   -Dstrip \
   -Duse-zig-libcxx \
   -Denable-llvm \
@@ -58,8 +58,8 @@ stage3-release/bin/zig build install test docs \
 
 # Ensure that the fuzzer at least compiles.
 # https://codeberg.org/ziglang/zig/issues/30728
-#stage3-release/bin/zig build test-std --fuzz=1K -Dno-lib -Dfuzz-only -Doptimize=ReleaseSafe
-#stage3-release/bin/zig build test-std --fuzz=1K -Dno-lib -Dfuzz-only -Doptimize=Debug
+#stage3-release/bin/zig build test-std --fuzz=1K -Dno-lib -Dfuzz-only -Doptimize=safe
+#stage3-release/bin/zig build test-std --fuzz=1K -Dno-lib -Dfuzz-only -Doptimize=debug
 
 # Ensure that stage3 and stage4 are byte-for-byte identical.
 echo "If the following command fails, it means nondeterminism has been"

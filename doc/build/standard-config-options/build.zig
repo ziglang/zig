@@ -17,6 +17,6 @@ pub fn build(b: *std.Build) void {
 
 // build=succeed
 // additional_option=-Dtarget=x86_64-windows
-// additional_option=-Doptimize=ReleaseSmall
+// additional_option=-Doptimize=small
 // additional_option=--summary
 // additional_option=all

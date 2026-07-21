@@ -19,7 +19,7 @@ fn buildForTarget(b: *std.Build, t: std.Target.Query) !void {
         .root_module = b.createModule(.{
             .root_source_file = b.path("hello.zig"),
             .target = b.resolveTargetQuery(t),
-            .optimize = .ReleaseSafe,
+            .optimize = .safe,
         }),
     });
 
