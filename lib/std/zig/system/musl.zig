@@ -82,6 +82,7 @@ pub fn detectVersion(
             error.IsDir,
             error.AccessDenied,
             error.WouldBlock,
+            error.ConnectionRefused,
             error.ConnectionResetByPeer,
             error.NotOpenForReading,
             error.SocketUnconnected,
