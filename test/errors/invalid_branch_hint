@@ -34,7 +34,7 @@ export fn qux() void {
     (b: {
         @branchHint(.none);
         break :b @as(?void, {});
-    }) orelse unreachable;
+    }).?;
 }
 #}
 #update
