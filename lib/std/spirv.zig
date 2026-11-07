@@ -53,6 +53,48 @@ pub const MemorySemantics = bitpack struct(u32) {
     pub const none: MemorySemantics = .{};
 };
 
+pub inline fn dot(x: anytype, y: anytype) @typeInfo(@TypeOf(x, y)).vector.child {
+    const V = @TypeOf(x, y);
+    const E = @typeInfo(V).vector.child;
+    return asm (
+        \\%ret = OpDot %E %x %y
+        : [ret] "" (-> E),
+        : [E] "t" (E),
+          [x] "" (@as(V, x)),
+          [y] "" (@as(V, y)),
+    );
+}
+
+pub inline fn dPdx(p: anytype) @TypeOf(p) {
+    const V = @TypeOf(p);
+    return asm (
+        \\%ret = OpDPdx %V %p
+        : [ret] "" (-> V),
+        : [V] "t" (V),
+          [p] "" (p),
+    );
+}
+
+pub inline fn dPdy(p: anytype) @TypeOf(p) {
+    const V = @TypeOf(p);
+    return asm (
+        \\%ret = OpDPdy %V %p
+        : [ret] "" (-> V),
+        : [V] "t" (V),
+          [p] "" (p),
+    );
+}
+
+pub inline fn fwidth(p: anytype) @TypeOf(p) {
+    const V = @TypeOf(p);
+    return asm (
+        \\%ret = OpFwidth %V %p
+        : [ret] "" (-> V),
+        : [V] "t" (V),
+          [p] "" (p),
+    );
+}
+
 pub fn controlBarrier(
     comptime execution: Scope,
     comptime memory: Scope,
