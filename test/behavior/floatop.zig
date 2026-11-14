@@ -214,6 +214,35 @@ fn testCmp(comptime T: type) !void {
     }
 }
 
+test "float equality result used later" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
+
+    var x: f32 = 1.0;
+    var other = false;
+    _ = .{ &x, &other };
+    const eq = x == 1.0;
+    const eq_int = @intFromBool(eq);
+    try expect(eq);
+    try expect(eq_int == 1);
+    const neq = x != 1.0;
+    const neq_int = @intFromBool(neq);
+    try expect(!neq);
+    try expect(neq_int == 0);
+    const eq_branch = x == 1.0;
+    try expect(if (eq_branch) @intFromBool(eq_branch) == 1 else false);
+    const neq_branch = x != 1.0;
+    try expect(switch (neq_branch) {
+        false => @intFromBool(neq_branch) == 0,
+        true => false,
+    });
+    try expect((x == 1.0) == if (other) false else true);
+    try expect((x == 1.0) == switch (other) {
+        false => true,
+        true => false,
+    });
+}
+
 test "vector cmp f16" {
     if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest; // Fails on anv
     if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;

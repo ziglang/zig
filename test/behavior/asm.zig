@@ -180,6 +180,19 @@ test "rw constraint (x86_64)" {
     try expectEqual(@as(i32, 18), res);
 }
 
+test "float equality as register input (x86_64)" {
+    if (builtin.target.cpu.arch != .x86_64) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_c and builtin.os.tag == .windows) return error.SkipZigTest; // MSVC doesn't support inline assembly
+
+    var x: f32 = 2.0;
+    _ = &x;
+    const eq = asm ("movb %[in], %[out]"
+        : [out] "=r" (-> u8),
+        : [in] "r" (x == 1.0),
+    );
+    try expectEqual(0, eq);
+}
+
 test "asm modifiers (AArch64)" {
     if (!builtin.target.cpu.arch.isAarch64()) return error.SkipZigTest;
 
