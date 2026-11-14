@@ -6060,39 +6060,39 @@ fn airSplat(self: *FuncGen, inst: Air.Inst.Index) Allocator.Error!Builder.Value 
     const ty_op = self.air.instructions.items(.data)[@backingInt(inst)].ty_op;
     const result_ty = self.typeOfIndex(inst);
     switch (result_ty.zigTypeTag(zcu)) {
-        .vector => {
+        .vector => if (!isByRef(result_ty, zcu)) {
             const scalar = try self.resolveInst(ty_op.operand);
             return self.wip.splatVector(try o.lowerType(result_ty, .as_value), scalar, "");
         },
-        .array => {
-            assert(isByRef(result_ty, zcu));
-
-            const result_ptr = try self.buildZigAlloca(result_ty, .none);
-            const array_info = result_ty.arrayInfo(zcu);
-            const elem_size = array_info.elem_type.abiSize(zcu);
-            const len_bytes = array_info.len * elem_size;
-            const len_bytes_llvm = try o.builder.intValue(try o.lowerType(.usize, .as_value), len_bytes);
-
-            try self.lowerMemset(
-                result_ptr,
-                result_ty.abiAlignment(zcu),
-                ty_op.operand,
-                array_info.elem_type,
-                len_bytes_llvm,
-                .normal,
-                false,
-            );
-
-            if (array_info.sentinel) |sent_val| {
-                const sent_ptr = try self.ptraddConst(result_ptr, len_bytes);
-                const sent_elem = try self.resolveValue(sent_val);
-                try self.store(sent_ptr, .none, sent_elem.toValue(), array_info.elem_type, .normal);
-            }
-
-            return result_ptr;
-        },
+        .array => assert(isByRef(result_ty, zcu)),
         else => unreachable,
     }
+
+    // A by-ref vector lives in memory as `len` consecutive elements, the same layout as an array,
+    // so it is filled the same way: the splatted scalar is stored into every element.
+    const result_ptr = try self.buildZigAlloca(result_ty, .none);
+    const array_info = result_ty.arrayInfo(zcu);
+    const elem_size = array_info.elem_type.abiSize(zcu);
+    const len_bytes = array_info.len * elem_size;
+    const len_bytes_llvm = try o.builder.intValue(try o.lowerType(.usize, .as_value), len_bytes);
+
+    try self.lowerMemset(
+        result_ptr,
+        result_ty.abiAlignment(zcu),
+        ty_op.operand,
+        array_info.elem_type,
+        len_bytes_llvm,
+        .normal,
+        false,
+    );
+
+    if (array_info.sentinel) |sent_val| {
+        const sent_ptr = try self.ptraddConst(result_ptr, len_bytes);
+        const sent_elem = try self.resolveValue(sent_val);
+        try self.store(sent_ptr, .none, sent_elem.toValue(), array_info.elem_type, .normal);
+    }
+
+    return result_ptr;
 }
 
 fn airSelect(self: *FuncGen, inst: Air.Inst.Index) Allocator.Error!Builder.Value {

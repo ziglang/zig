@@ -138,6 +138,8 @@ test "vector @splat" {
             try testForT(8, @as(f16, 3.1415));
             try testForT(4, @as(f32, 3.1415));
             try testForT(2, @as(f64, 3.1415));
+            try testForT(2, @as(f80, 3.1415));
+            try testForT(2, @as(f128, 3.1415));
 
             // Same but fill more than 128 bits.
             try testForT(16 * 2, @as(u8, 0xEE));
@@ -148,6 +150,8 @@ test "vector @splat" {
             try testForT(8 * 2, @as(f16, 3.1415));
             try testForT(4 * 2, @as(f32, 3.1415));
             try testForT(2 * 2, @as(f64, 3.1415));
+            try testForT(2 * 2, @as(f80, 3.1415));
+            try testForT(2 * 2, @as(f128, 3.1415));
 
             // Splats into one-element vectors.
             try testForT(1, @as(u8, 0xEE));
@@ -158,6 +162,8 @@ test "vector @splat" {
             try testForT(1, @as(f16, 3.1415));
             try testForT(1, @as(f32, 3.1415));
             try testForT(1, @as(f64, 3.1415));
+            try testForT(1, @as(f80, 3.1415));
+            try testForT(1, @as(f128, 3.1415));
         }
     };
     try S.doTheTest();
