@@ -32,6 +32,12 @@ fn selectVectors() !void {
     const xyz = @select(f32, x, y, z);
     try expect(mem.eql(f32, &@as([4]f32, xyz), &[4]f32{ 0.0, 312.1, -145.9, -3381.233 }));
 
+    try testSelectVectors(f16);
+    try testSelectVectors(f32);
+    try testSelectVectors(f64);
+    try testSelectVectors(f80);
+    try testSelectVectors(f128);
+
     var vec_u0: @Vector(4, u0) = @splat(0);
     var mask_u0 = @Vector(4, bool){ true, false, true, false };
     var mask_empty = @Vector(0, i32){};
@@ -45,6 +51,15 @@ fn selectVectors() !void {
     const sel_empty_undefined = @select(i32, @Vector(0, bool){}, undefined, undefined);
     comptime if (@as(u0, @bitCast(sel_empty)) != 0) unreachable;
     comptime if (@as(u0, @bitCast(sel_empty_undefined)) != 0) unreachable;
+}
+
+fn testSelectVectors(comptime T: type) !void {
+    var x = @Vector(4, bool){ false, false, false, true };
+    var y = @Vector(4, T){ 0.001, 33.4, 836, -3381.233 };
+    var z = @Vector(4, T){ 0.0, 312.1, -145.9, 9993.55 };
+    _ = .{ &x, &y, &z };
+    const xyz = @select(T, x, y, z);
+    try expect(mem.eql(T, &@as([4]T, xyz), &[4]T{ 0.0, 312.1, -145.9, -3381.233 }));
 }
 
 test "@select arrays" {
@@ -75,6 +90,21 @@ fn selectArrays() !void {
     _ = .{ &x, &y, &z };
     const xyz = @select(f32, x, y, z);
     try expect(mem.eql(f32, &@as([4]f32, xyz), &[4]f32{ 0.0, 312.1, -145.9, -3381.233 }));
+
+    try testSelectArrays(f16);
+    try testSelectArrays(f32);
+    try testSelectArrays(f64);
+    try testSelectArrays(f80);
+    try testSelectArrays(f128);
+}
+
+fn testSelectArrays(comptime T: type) !void {
+    var x = [4]bool{ false, false, false, true };
+    var y = [4]T{ 0.001, 33.4, 836, -3381.233 };
+    var z = [4]T{ 0.0, 312.1, -145.9, 9993.55 };
+    _ = .{ &x, &y, &z };
+    const xyz = @select(T, x, y, z);
+    try expect(mem.eql(T, &@as([4]T, xyz), &[4]T{ 0.0, 312.1, -145.9, -3381.233 }));
 }
 
 test "@select compare result" {
@@ -87,8 +117,11 @@ test "@select compare result" {
         }
 
         fn doTheTest() !void {
+            try expect(@reduce(.And, min(@Vector(4, f16), .{ -1, 2, -3, 4 }, .{ 1, -2, 3, -4 }) == @Vector(4, f16){ -1, -2, -3, -4 }));
             try expect(@reduce(.And, min(@Vector(4, f32), .{ -1, 2, -3, 4 }, .{ 1, -2, 3, -4 }) == @Vector(4, f32){ -1, -2, -3, -4 }));
             try expect(@reduce(.And, min(@Vector(2, f64), .{ -1, 2 }, .{ 1, -2 }) == @Vector(2, f64){ -1, -2 }));
+            try expect(@reduce(.And, min(@Vector(2, f80), .{ -1, 2 }, .{ 1, -2 }) == @Vector(2, f80){ -1, -2 }));
+            try expect(@reduce(.And, min(@Vector(2, f128), .{ -1, 2 }, .{ 1, -2 }) == @Vector(2, f128){ -1, -2 }));
         }
     };
 

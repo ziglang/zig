@@ -3784,7 +3784,7 @@ fn airMod(self: *FuncGen, inst: Air.Inst.Index, fast: Builder.FastMathKind) Allo
             break :zero try o.lowerConstRef(zero, inst_ty.abiAlignment(zcu).toLlvm());
         } else try o.builder.zeroInitConst(try o.lowerType(inst_ty, .as_value));
         const ltz = try self.buildFloatCmp(fast, .lt, inst_ty, .{ lhs, zero.toValue() });
-        return self.wip.select(fast, ltz, c, a, "");
+        return self.buildSelect(fast, inst_ty, ltz, c, a);
     }
     if (scalar_ty.isSignedInt(zcu)) {
         const ExpectedContents = [std.math.big.int.calcTwosCompLimbCount(256)]std.math.big.Limb;
@@ -6102,7 +6102,49 @@ fn airSelect(self: *FuncGen, inst: Air.Inst.Index) Allocator.Error!Builder.Value
     const a = try self.resolveInst(extra.lhs);
     const b = try self.resolveInst(extra.rhs);
 
-    return self.wip.select(.normal, pred, a, b, "");
+    return self.buildSelect(.normal, self.typeOfIndex(inst), pred, a, b);
+}
+
+/// Creates a `select` between two values of `ty`.
+///
+/// A by-ref vector is a pointer to its elements in memory, and LLVM's `select` with a vector
+/// condition requires the two values it chooses between to be vectors, so it is selected one
+/// element at a time.
+fn buildSelect(
+    fg: *FuncGen,
+    fast: Builder.FastMathKind,
+    ty: Type,
+    cond: Builder.Value,
+    lhs: Builder.Value,
+    rhs: Builder.Value,
+) Allocator.Error!Builder.Value {
+    const o = fg.object;
+    const zcu = o.zcu;
+
+    if (!isByRef(ty, zcu)) return fg.wip.select(fast, cond, lhs, rhs, "");
+    // A by-ref scalar is a pointer, and LLVM selects between pointers with a scalar condition.
+    if (!ty.isVector(zcu)) return fg.wip.select(fast, cond, lhs, rhs, "");
+
+    const elem_ty = ty.childType(zcu);
+    const elem_size = elem_ty.abiSize(zcu);
+    const result_ptr = try fg.buildZigAlloca(ty, .none);
+
+    // Each element's condition picks one of the two element pointers, which is a scalar select,
+    // and the element it points to is copied into the result.
+    for (0..ty.vectorLen(zcu)) |index| {
+        const index_value = try o.builder.intValue(.i32, index);
+        const offset = index * elem_size;
+
+        const cond_elem = try fg.wip.extractElement(cond, index_value, "select.cond_elem");
+        const lhs_elem_ptr = try fg.ptraddConst(lhs, offset);
+        const rhs_elem_ptr = try fg.ptraddConst(rhs, offset);
+        const elem_ptr = try fg.wip.select(.normal, cond_elem, lhs_elem_ptr, rhs_elem_ptr, "select.elem_ptr");
+
+        const result_elem_ptr = try fg.ptraddConst(result_ptr, offset);
+        try fg.store(result_elem_ptr, .none, elem_ptr, elem_ty, .normal);
+    }
+
+    return result_ptr;
 }
 
 fn airShuffleOne(fg: *FuncGen, inst: Air.Inst.Index) Allocator.Error!Builder.Value {
