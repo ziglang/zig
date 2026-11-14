@@ -977,6 +977,11 @@ test "vector reduce operation" {
             try testReduce(.Add, [4]f64{ -1.9, 5.1, -60.3, 100.0 }, @as(f64, 42.9));
             try testReduce(.Add, [4]f80{ -1.9, 5.1, -60.3, 100.0 }, @as(f80, 42.9));
             try testReduce(.Add, [4]f128{ -1.9, 5.1, -60.3, 100.0 }, @as(f128, 42.9));
+            try testReduce(.Add, [1]f16{42.9}, @as(f16, 42.9));
+            try testReduce(.Add, [1]f32{42.9}, @as(f32, 42.9));
+            try testReduce(.Add, [1]f64{42.9}, @as(f64, 42.9));
+            try testReduce(.Add, [1]f80{42.9}, @as(f80, 42.9));
+            try testReduce(.Add, [1]f128{42.9}, @as(f128, 42.9));
 
             try testReduce(.And, [4]bool{ true, false, true, true }, @as(bool, false));
             try testReduce(.And, [4]u1{ 1, 0, 1, 1 }, @as(u1, 0));
@@ -1011,6 +1016,11 @@ test "vector reduce operation" {
             try testReduce(.Max, [4]f64{ -10.3, 10.0e9, 13.0, -100.0 }, @as(f64, 10.0e9));
             try testReduce(.Max, [4]f80{ -10.3, 10.0e9, 13.0, -100.0 }, @as(f80, 10.0e9));
             try testReduce(.Max, [4]f128{ -10.3, 10.0e9, 13.0, -100.0 }, @as(f128, 10.0e9));
+            try testReduce(.Max, [1]f16{-10.3}, @as(f16, -10.3));
+            try testReduce(.Max, [1]f32{-10.3}, @as(f32, -10.3));
+            try testReduce(.Max, [1]f64{-10.3}, @as(f64, -10.3));
+            try testReduce(.Max, [1]f80{-10.3}, @as(f80, -10.3));
+            try testReduce(.Max, [1]f128{-10.3}, @as(f128, -10.3));
 
             try testReduce(.Mul, [4]i1{ -1, -1, -1, -1 }, @as(i1, -1));
             try testReduce(.Mul, [4]i16{ -1, 2, 3, 4 }, @as(i16, -24));

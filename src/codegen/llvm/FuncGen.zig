@@ -6449,9 +6449,13 @@ fn airReduce(fg: *FuncGen, inst: Air.Inst.Index, fast: Builder.FastMathKind) All
     };
     const iterations = operand_ty.vectorLen(zcu);
     const is_by_ref = isByRef(operand_ty, zcu);
+    // The softfloat call takes a by-ref scalar by pointer, so the accumulator starts as a pointer
+    // to the initial constant, whether the elements are then folded in a loop or one by one.
+    const init_value = if (is_by_ref)
+        (try o.lowerConstRef(init, scalar_ty.abiAlignment(zcu).toLlvm())).toValue()
+    else
+        init.toValue();
     if (iterations > 1 and is_by_ref) {
-        const init_ref = try o.lowerConstRef(init, scalar_ty.abiAlignment(zcu).toLlvm());
-
         const entry_block = fg.wip.cursor.block;
         const loop_block = try fg.wip.block(2, "reduce.loop");
         const done_block = try fg.wip.block(1, "reduce.loop");
@@ -6468,14 +6472,14 @@ fn airReduce(fg: *FuncGen, inst: Air.Inst.Index, fast: Builder.FastMathKind) All
 
         const next_index = try fg.wip.bin(.@"add nuw", index.toValue(), try o.builder.intValue(.i32, 1), "reduce.next_index");
         index.finish(&.{ try o.builder.intValue(.i32, 0), next_index }, &.{ entry_block, loop_block }, &fg.wip);
-        result.finish(&.{ init_ref.toValue(), next_result }, &.{ entry_block, loop_block }, &fg.wip);
+        result.finish(&.{ init_value, next_result }, &.{ entry_block, loop_block }, &fg.wip);
         const is_done = try fg.wip.icmp(.eq, next_index, try o.builder.intValue(.i32, iterations), "reduce.is_done");
         _ = try fg.wip.brCond(is_done, done_block, loop_block, .none);
 
         fg.wip.cursor = .{ .block = done_block };
         return next_result;
     }
-    var result = init.toValue();
+    var result = init_value;
     for (0..iterations) |index| {
         const index_value = try o.builder.intValue(.i32, index);
         const rhs_elem = if (is_by_ref) rhs_elem: {
