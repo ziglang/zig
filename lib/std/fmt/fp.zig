@@ -2,11 +2,7 @@ const std = @import("std");
 const BigInt = @import("fp_bigint.zig").BigInt;
 
 pub const ParseError = error{
-    Empty,
-    NoDigits,
-    NoDigitAfterExponent,
-    TrailingData,
-    InvalidUnderscores,
+    InvalidCharacter,
 };
 
 /// Parses a float as type FT.
@@ -21,7 +17,7 @@ pub fn parse(comptime FT: type, s: []const u8) ParseError!FT {
     const precision_bits = std.math.floatFractionalBits(F) + 1;
     const max_subnormal_exp = std.math.floatFractionalBits(F) - std.math.floatExponentMin(F);
 
-    if (s.len == 0) return error.Empty;
+    if (s.len == 0) return error.InvalidCharacter;
     const is_negative = s[0] == '-';
     const i: usize = @intFromBool(s[0] == '-' or s[0] == '+');
 
@@ -80,7 +76,7 @@ pub const min_buffer_size = 53;
 pub fn bufferSize(comptime mode: Mode, comptime T: type) comptime_int {
     comptime std.debug.assert(@typeInfo(T) == .float);
     return switch (mode) {
-        .scientific => 53,
+        .hex, .scientific => 53,
         // Based on minimum subnormal values.
         .decimal => switch (@bitSizeOf(T)) {
             16 => @max(15, min_buffer_size),
@@ -104,7 +100,7 @@ pub const Mode = enum {
 
 pub const Options = struct {
     /// Number of digits after decimal point. If null, the shortest unambiguous output is formatted.
-    precision: ?u31 = null,
+    precision: ?usize = null,
     mode: Mode = .scientific,
     /// Case of hex digits, "inf" and "nan".
     case: std.fmt.Case = .lower,
@@ -264,7 +260,7 @@ fn Engine(comptime Float: type) type {
             }
             const mantissa_end = i;
             const n_digits = n_man_digits + n_frac_digits;
-            if (n_digits == 0) return error.NoDigits;
+            if (n_digits == 0) return error.InvalidCharacter;
             var seen_underscore = consumed_frac + consumed_int != n_digits;
 
             if (i + 1 < s.len and std.ascii.toLower(s[i]) == info.exp_char_lower) {
@@ -279,7 +275,7 @@ fn Engine(comptime Float: type) type {
                 if (i >= s.len or switch (s[i]) {
                     '0'...'9', '_' => false,
                     else => true,
-                }) return error.NoDigitAfterExponent;
+                }) return error.InvalidCharacter;
 
                 loop: while (i < s.len) : (i += 1) {
                     switch (s[i]) {
@@ -296,15 +292,15 @@ fn Engine(comptime Float: type) type {
                 n.e *= sign;
             }
 
-            if (i != s.len) return error.TrailingData;
+            if (i != s.len) return error.InvalidCharacter;
 
             if (seen_underscore) {
                 @branchHint(.unlikely);
                 var j: usize = 0;
                 while (j < s.len) : (j += 1) {
                     if (s[j] != '_') continue;
-                    if (j == 0 or j + 1 >= s.len) return error.InvalidUnderscores;
-                    if (digitValue(info.base, s[j - 1]) == null or digitValue(info.base, s[j + 1]) == null) return error.InvalidUnderscores;
+                    if (j == 0 or j + 1 >= s.len) return error.InvalidCharacter;
+                    if (digitValue(info.base, s[j - 1]) == null or digitValue(info.base, s[j + 1]) == null) return error.InvalidCharacter;
                     j += 1; // next must be a digit, skip
                 }
             }
@@ -596,7 +592,7 @@ fn Engine(comptime Float: type) type {
             if (options.precision) |precision| {
                 if (precision < frac_digits) {
                     const drop: std.math.Log2Int(Backing) = @intCast(4 * (frac_digits - precision));
-                    const sticky = @intFromBool(m & ((@as(Backing, 1) << drop - 2) - 1) != 0);
+                    const sticky = @intFromBool(m & ((@as(Backing, 1) << (drop - 2)) - 1) != 0);
                     const u: Unrounded = @fromBackingInt(@intCast((m >> (drop - 2)) | sticky));
                     m = u.round() << drop;
                     if (m >> (frac_bits + 1) != 0) {
@@ -1355,22 +1351,22 @@ test "comptime" {
 test "parse errors" {
     inline for (.{ f16, f32, f64, f80, f128 }) |T| {
         inline for (.{
-            .{ "", error.Empty },
-            .{ "+", error.NoDigits },
-            .{ ".", error.NoDigits },
-            .{ "0x", error.NoDigits },
-            .{ "infa", error.NoDigits },
-            .{ ".e1", error.NoDigits },
-            .{ "1e+", error.NoDigitAfterExponent },
-            .{ "0.e", error.TrailingData },
-            .{ "1e", error.TrailingData },
-            .{ "1x", error.TrailingData },
-            .{ "0x1p", error.TrailingData },
-            .{ "_1", error.InvalidUnderscores },
-            .{ "1_", error.InvalidUnderscores },
-            .{ "1_.5", error.InvalidUnderscores },
-            .{ "1__2", error.InvalidUnderscores },
-            .{ "1e_1", error.InvalidUnderscores },
+            .{ "", error.InvalidCharacter },
+            .{ "+", error.InvalidCharacter },
+            .{ ".", error.InvalidCharacter },
+            .{ "0x", error.InvalidCharacter },
+            .{ "infa", error.InvalidCharacter },
+            .{ ".e1", error.InvalidCharacter },
+            .{ "1e+", error.InvalidCharacter },
+            .{ "0.e", error.InvalidCharacter },
+            .{ "1e", error.InvalidCharacter },
+            .{ "1x", error.InvalidCharacter },
+            .{ "0x1p", error.InvalidCharacter },
+            .{ "_1", error.InvalidCharacter },
+            .{ "1_", error.InvalidCharacter },
+            .{ "1_.5", error.InvalidCharacter },
+            .{ "1__2", error.InvalidCharacter },
+            .{ "1e_1", error.InvalidCharacter },
         }) |e| try std.testing.expectError(e[1], parse(T, e[0]));
     }
 }
