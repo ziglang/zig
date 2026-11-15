@@ -11,7 +11,7 @@ const testing = std.testing;
 const Allocator = std.mem.Allocator;
 const Writer = std.Io.Writer;
 
-pub const float = @import("fmt/float.zig");
+pub const float = @import("fmt/fp.zig");
 
 pub const default_max_depth = 3;
 
@@ -571,8 +571,8 @@ test parseIntSizeSuffix {
     try testing.expectError(error.InvalidCharacter, parseIntSizeSuffix("2iB", 10));
 }
 
-pub const parseFloat = @import("fmt/parse_float.zig").parseFloat;
-pub const ParseFloatError = @import("fmt/parse_float.zig").ParseFloatError;
+pub const parseFloat = float.parse;
+pub const ParseFloatError = float.ParseError;
 
 test {
     _ = &parseFloat;
