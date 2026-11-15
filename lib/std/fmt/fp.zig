@@ -181,11 +181,7 @@ fn coerceComptimeFloat(comptime F: type) type {
 
 fn Engine(comptime Float: type) type {
     return struct {
-        const Backing = switch (Float) {
-            f16, f32, f64 => u64,
-            f80, f128 => u128,
-            else => unreachable,
-        };
+        const Backing = if (@bitSizeOf(Float) <= 64) u64 else u128;
         const BackingFloat = switch (Backing) {
             u64 => f64,
             u128 => f128,
@@ -1255,7 +1251,7 @@ fn Engine(comptime Float: type) type {
     };
 }
 test {
-    inline for (.{ f16, f32, f64, f80, f128 }) |F| _ = Engine(F);
+    inline for (.{ f16, f32, f64, f80, f128, c_longdouble }) |F| _ = Engine(F);
 }
 
 test "fuzz round-trip" {
@@ -1304,7 +1300,7 @@ fn fuzzParseOne(_: void, smith: *std.testing.Smith) !void {
 
     var input: [512]u8 = undefined;
     const s = input[0..smith.sliceWeightedBytes(&input, &weighted_bytes)];
-    inline for (.{ f16, f32, f64, f80, f128 }) |F| {
+    inline for (.{ f16, f32, f64, f80, f128, c_longdouble }) |F| {
         var buf: [10240]u8 = undefined;
         const U = @Int(.unsigned, @bitSizeOf(F));
 
@@ -1349,7 +1345,7 @@ test "comptime" {
 }
 
 test "parse errors" {
-    inline for (.{ f16, f32, f64, f80, f128 }) |T| {
+    inline for (.{ f16, f32, f64, f80, f128, c_longdouble }) |T| {
         inline for (.{
             .{ "", error.InvalidCharacter },
             .{ "+", error.InvalidCharacter },
