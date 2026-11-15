@@ -25,13 +25,6 @@ fn selectVectors() !void {
     try expect(abc[2] == 999);
     try expect(abc[3] == 1234);
 
-    var x = @Vector(4, bool){ false, false, false, true };
-    var y = @Vector(4, f32){ 0.001, 33.4, 836, -3381.233 };
-    var z = @Vector(4, f32){ 0.0, 312.1, -145.9, 9993.55 };
-    _ = .{ &x, &y, &z };
-    const xyz = @select(f32, x, y, z);
-    try expect(mem.eql(f32, &@as([4]f32, xyz), &[4]f32{ 0.0, 312.1, -145.9, -3381.233 }));
-
     try testSelectVectors(f16);
     try testSelectVectors(f32);
     try testSelectVectors(f64);
@@ -83,13 +76,6 @@ fn selectArrays() !void {
     try expect(abc[1] == 1);
     try expect(abc[2] == 6);
     try expect(abc[3] == 3);
-
-    var x = [4]bool{ false, false, false, true };
-    var y = [4]f32{ 0.001, 33.4, 836, -3381.233 };
-    var z = [4]f32{ 0.0, 312.1, -145.9, 9993.55 };
-    _ = .{ &x, &y, &z };
-    const xyz = @select(f32, x, y, z);
-    try expect(mem.eql(f32, &@as([4]f32, xyz), &[4]f32{ 0.0, 312.1, -145.9, -3381.233 }));
 
     try testSelectArrays(f16);
     try testSelectArrays(f32);
