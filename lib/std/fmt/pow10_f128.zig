@@ -298,4 +298,3 @@ pub const compact_corrections = [_]u32{
     0x6269aaa6, 0xa9aaaa6a, 0xaaaa9aa5, 0x6aa6aa5a,
     0x956a96a9, 0x954aa6a6, 0x00000155,
 };
-
