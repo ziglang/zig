@@ -179505,7 +179505,7 @@ fn airAsm(self: *CodeGen, inst: Air.Inst.Index) !void {
                 if (base_str.len > 0 and !std.mem.startsWith(u8, base_str, "%%"))
                     return self.fail("invalid memory operand: '{s}'", .{op_str});
                 const index_str = sib_it.next() orelse "";
-                if (index_str.len > 0 and !std.mem.startsWith(u8, base_str, "%%"))
+                if (index_str.len > 0 and !std.mem.startsWith(u8, index_str, "%%"))
                     return self.fail("invalid memory operand: '{s}'", .{op_str});
                 const scale_str = sib_it.next() orelse "";
                 if (index_str.len == 0 and scale_str.len > 0)
