@@ -12419,7 +12419,7 @@ fn posixConnect(
         .CONNRESET => return syscall.fail(error.ConnectionResetByPeer),
         .HOSTUNREACH => return syscall.fail(error.HostUnreachable),
         .NETUNREACH => return syscall.fail(error.NetworkUnreachable),
-        .TIMEDOUT => return syscall.fail(error.Timeout),
+        .TIMEDOUT => return syscall.fail(error.ConnectionTimedOut),
         .ACCES => return syscall.fail(error.AccessDenied),
         .NETDOWN => return syscall.fail(error.NetworkDown),
         .BADF => |err| return syscall.errnoBug(err), // File descriptor used after closed.
@@ -12610,7 +12610,7 @@ fn netConnectIpWindows(
         .CANCELLED => unreachable,
         .INSUFFICIENT_RESOURCES => return error.SystemResources,
         .CONNECTION_REFUSED => return error.ConnectionRefused,
-        .IO_TIMEOUT => return error.Timeout,
+        .IO_TIMEOUT => return error.ConnectionTimedOut,
         else => |status| return windows.unexpectedStatus(status),
     }
     return .{ .handle = socket_handle, .address = bound_address };
