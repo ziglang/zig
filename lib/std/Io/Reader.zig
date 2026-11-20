@@ -1495,6 +1495,12 @@ test discardAll {
     try testing.expectError(error.EndOfStream, r.discardAll(1));
 }
 
+test "discardAll with large n" {
+    var r: Reader = .fixed("foobar");
+    r.toss(1); // prep an overflow
+    try testing.expectError(error.EndOfStream, r.discardAll(std.math.maxInt(usize)));
+}
+
 test discardRemaining {
     var r: Reader = .fixed("foobar");
     r.toss(1);
@@ -1651,6 +1657,13 @@ test fill {
     var r: Reader = .fixed("abc");
     try r.fill(1);
     try r.fill(3);
+    try std.testing.expectEqual(error.EndOfStream, r.fill(4));
+}
+
+test "fill with large n" {
+    var r: Reader = .fixed("abc");
+    r.toss(1); // prep an overflow
+    try std.testing.expectEqual(error.EndOfStream, r.fill(std.math.maxInt(usize)));
 }
 
 test takeByte {
@@ -2404,6 +2417,14 @@ test streamExactPreserve {
     try testStreamExactPreserve(.{ .buf_len = 10, .fill_len = 5, .preserve = 10, .stream_len = 11 });
     try testStreamExactPreserve(.{ .buf_len = 10, .fill_len = 5, .preserve = 10, .stream_len = 80 });
     try testStreamExactPreserve(.{ .buf_len = 10, .fill_len = 5, .preserve = 10, .stream_len = 85 });
+}
+
+test "streamExactPreserve with large n" {
+    var r: Reader = .fixed("foobar");
+    var out_buf: [256]u8 = undefined;
+    var w: Writer = .fixed(&out_buf);
+    try r.streamExact(&w, 3); // prep an overflow
+    try std.testing.expectEqual(error.EndOfStream, r.streamExactPreserve(&w, 3, std.math.maxInt(usize)));
 }
 
 fn testStreamExactPreserve(options: struct { buf_len: u4, fill_len: u4, preserve: u4, stream_len: u8 }) !void {
