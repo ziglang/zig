@@ -237,7 +237,7 @@ pub fn streamExact64(r: *Reader, w: *Writer, n: u64) StreamError!void {
 /// Asserts `Writer.buffer` capacity is at least `preserve_len`.
 /// `n` can be greater than the `Writer.buffer` capacity.
 pub fn streamExactPreserve(r: *Reader, w: *Writer, preserve_len: usize, n: usize) StreamError!void {
-    if (w.end + n <= w.buffer.len) {
+    if (n <= w.buffer.len - w.end) {
         @branchHint(.likely);
         return streamExact(r, w, n);
     }
@@ -246,7 +246,7 @@ pub fn streamExactPreserve(r: *Reader, w: *Writer, preserve_len: usize, n: usize
     while (remaining > preserve_len) {
         assert(remaining != 0);
         remaining -= try r.stream(w, .limited(remaining - preserve_len));
-        if (w.end + remaining <= w.buffer.len) return streamExact(r, w, remaining);
+        if (remaining <= w.buffer.len - w.end) return streamExact(r, w, remaining);
     }
     // Offset the amount preserved by the amount we have left to stream
     // since the remaining bytes are always going to be part of that
@@ -638,10 +638,9 @@ pub fn discardAll64(r: *Reader, n: u64) Error!void {
 /// * `discardRemaining`
 /// * `discard`
 pub fn discardShort(r: *Reader, n: usize) ShortError!usize {
-    const proposed_seek = r.seek + n;
-    if (proposed_seek <= r.end) {
+    if (n <= r.end - r.seek) {
         @branchHint(.likely);
-        r.seek = proposed_seek;
+        r.seek += n;
         return n;
     }
     var remaining = n - (r.end - r.seek);
@@ -1127,7 +1126,7 @@ pub fn discardDelimiterLimit(r: *Reader, delimiter: u8, limit: Limit) DiscardDel
 /// If the end of stream is not encountered, asserts buffer capacity is at
 /// least `n`.
 pub fn fill(r: *Reader, n: usize) Error!void {
-    if (r.seek + n <= r.end) {
+    if (n <= r.end - r.seek) {
         @branchHint(.likely);
         return;
     }
@@ -1145,7 +1144,7 @@ pub fn fill(r: *Reader, n: usize) Error!void {
 fn fillUnbuffered(r: *Reader, n: usize) Error!void {
     try rebase(r, n);
     var bufs: [1][]u8 = .{""};
-    while (r.end < r.seek + n) _ = try r.vtable.readVec(r, &bufs);
+    while (n > r.end - r.seek) _ = try r.vtable.readVec(r, &bufs);
 }
 
 /// Without advancing the seek position, does exactly one underlying read, filling the buffer as
