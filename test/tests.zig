@@ -4127,10 +4127,10 @@ pub fn addCliTests(b: *std.Build) *Step {
 
         // This is intended to be the exact CLI usage used by godbolt.org.
         const run = b.addSystemCommand(&.{ b.graph.zig_exe, "build-obj", "--cache-dir" });
-        run.addDirectoryArg(tmp_path);
+        run.addDirectoryArg2(tmp_path, .{});
         run.addArgs(&.{ "--name", "example", "-fno-emit-bin", "-fno-emit-h", "-fstrip", "-Ofast" });
-        run.addFileArg(example_zig);
-        const example_s = run.addPrefixedOutputFileArg("-femit-asm=", "example.s");
+        run.addFileArg2(example_zig, .{});
+        const example_s = run.addOutputFileArg2("example.s", .{ .prefix = "-femit-asm=" });
 
         const checkfile = b.addCheckFile(example_s, .{
             .expected_matches = &.{
@@ -4235,10 +4235,10 @@ pub fn addCliTests(b: *std.Build) *Step {
             "-Dstring=hello",
         });
         run_test.addArg("--build-file");
-        run_test.addFileArg(b.path("test/cli/options/build.zig"));
+        run_test.addFileArg2(b.path("test/cli/options/build.zig"), .{});
 
         run_test.addArg("--cache-dir");
-        run_test.addFileArg(.cache_root);
+        run_test.addFileArg2(.cache_root, .{});
 
         run_test.setName("test build options");
 
@@ -4628,7 +4628,7 @@ fn addOneModuleTest(
             const run = b.addRunFile(executor);
             run.addArgs(&.{ "--platform", driver.platform() });
             if (options.spirv_test_lock_dir) |lock_dir| run.addArgs(&.{ "--lock-dir", lock_dir });
-            run.addFileArg(these_tests.getEmittedBin());
+            run.addFileArg2(these_tests.getEmittedBin(), .{});
             run.setEnvironmentVariable("VK_LOADER_DRIVERS_SELECT", driver.icd());
             run.setEnvironmentVariable("MESA_VK_IGNORE_CONFORMANCE_WARNING", "1");
             run.enableProtocolMode(.{
@@ -4952,12 +4952,12 @@ pub fn addRunnerTests(
             const test_path = tests_path.path(b, @"test".name);
             switch (@"test".kind) {
                 else => unreachable,
-                .file => run.addFileArg(test_path),
-                .directory => run.addDirectoryArg(test_path),
+                .file => run.addFileArg2(test_path, .{}),
+                .directory => run.addDirectoryArg2(test_path, .{}),
             }
-            run.addPrefixedFileArg("--zig=", .zig_exe);
-            run.addPrefixedDirectoryArg("--lib=", .zig_lib);
-            run.addPrefixedDirectoryArg("--src=", b.tmpPath());
+            run.addFileArg2(.zig_exe, .{ .prefix = "--zig=" });
+            run.addDirectoryArg2(.zig_lib, .{ .prefix = "--lib=" });
+            run.addDirectoryArg2(b.tmpPath(), .{ .prefix = "--src=" });
 
             run.addArg(b.fmt("--batch={d}/{d}", .{ batch_index, batch_len }));
             for (matrix) |test_target| {
@@ -5013,7 +5013,7 @@ pub fn addRunnerTests(
                 run.addArgs(&.{ if (skip) "--skipped-target" else "--target", target_str });
             }
 
-            run.addPrefixedDirectoryArg("--libc-runtimes=", .{ .relative = .{ .base = .libc_runtimes } });
+            run.addDirectoryArg2(.{ .relative = .{ .base = .libc_runtimes } }, .{ .prefix = "--libc-runtimes=" });
             run.addThirdPartyEnabledArgDarling(.{ .enabled = "-fdarling" });
             run.addThirdPartyEnabledArgQemu(.{ .enabled = "-fqemu" });
             run.addThirdPartyEnabledArgRosetta(.{ .enabled = "-frosetta" });

@@ -164,7 +164,7 @@ pub fn build(b: *std.Build) void {
         });
 
         const run = b.addRunArtifact(load_dll_exe);
-        run.addArtifactArg(dll);
+        run.addArtifactArg2(dll, .{});
         run.expectStdErrEqual("hello from DllMain");
         run.expectStdOutEqual("");
         run.expectExitCode(0);
@@ -186,7 +186,7 @@ pub fn build(b: *std.Build) void {
         });
 
         const run = b.addRunArtifact(load_dll_exe);
-        run.addArtifactArg(dll);
+        run.addArtifactArg2(dll, .{});
         run.expectStdErrEqual("hello from DllMain");
         run.expectStdOutEqual("");
         run.expectExitCode(0);
@@ -208,7 +208,7 @@ pub fn build(b: *std.Build) void {
         dll.root_module.addCSourceFile(.{ .file = b.path("dllmain.c") });
 
         const run = b.addRunArtifact(load_dll_exe);
-        run.addArtifactArg(dll);
+        run.addArtifactArg2(dll, .{});
         run.expectStdErrEqual("hello from DllMain");
         run.expectStdOutEqual("");
         run.expectExitCode(0);

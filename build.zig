@@ -712,9 +712,9 @@ pub fn build(b: *std.Build) !void {
             }),
         });
         const update_mingw_run = b.addRunArtifact(update_mingw_exe);
-        update_mingw_run.addDirectoryArg(b.path("lib"));
-        update_mingw_run.addDirectoryArg(.{ .cwd_relative = mingw_src_path });
-        update_mingw_run.addDirectoryArg(b.path("src/libs/mingw"));
+        update_mingw_run.addDirectoryArg2(b.path("lib"), .{});
+        update_mingw_run.addDirectoryArg2(.{ .cwd_relative = mingw_src_path }, .{});
+        update_mingw_run.addDirectoryArg2(b.path("src/libs/mingw"), .{});
 
         update_mingw_step.dependOn(&update_mingw_run.step);
     } else {
@@ -738,7 +738,7 @@ pub fn build(b: *std.Build) !void {
         }),
     });
     const check_mingw_run = b.addRunArtifact(check_mingw_exe);
-    check_mingw_run.addDirectoryArg(b.path("lib/libc/mingw"));
+    check_mingw_run.addDirectoryArg2(b.path("lib/libc/mingw"), .{});
     check_mingw_step.dependOn(&check_mingw_run.step);
 
     {
@@ -752,14 +752,14 @@ pub fn build(b: *std.Build) !void {
 
         const gen_oracle_step = b.step("gen-parser-oracle", "Regenerate lib/std/zig/parser_generated_oracle.zig from doc/langref/grammar.peg");
         const gen_oracle_run = b.addRunArtifact(gen_oracle_exe);
-        gen_oracle_run.addFileArg(b.path("doc/langref/grammar.peg"));
-        gen_oracle_run.addFileArg(b.path("lib/std/zig/parser_generated_oracle.zig"));
+        gen_oracle_run.addFileArg2(b.path("doc/langref/grammar.peg"), .{});
+        gen_oracle_run.addFileArg2(b.path("lib/std/zig/parser_generated_oracle.zig"), .{});
         gen_oracle_step.dependOn(&gen_oracle_run.step);
 
         const check_oracle_step = b.step("check-parser-oracle", "Check if doc/langref/grammar.peg was modified without regenerating the oracle");
         const check_oracle_run = b.addRunArtifact(gen_oracle_exe);
-        check_oracle_run.addFileArg(b.path("doc/langref/grammar.peg"));
-        check_oracle_run.addFileArg(b.path("lib/std/zig/parser_generated_oracle.zig"));
+        check_oracle_run.addFileArg2(b.path("doc/langref/grammar.peg"), .{});
+        check_oracle_run.addFileArg2(b.path("lib/std/zig/parser_generated_oracle.zig"), .{});
         check_oracle_run.addArg("--check");
         check_oracle_step.dependOn(&check_oracle_run.step);
         test_step.dependOn(check_oracle_step);
@@ -922,9 +922,9 @@ fn addWasiUpdateStep(b: *std.Build, version: [:0]const u8) !void {
         "--enable-nontrapping-float-to-int",
         "--enable-sign-ext",
     });
-    run_opt.addArtifactArg(exe);
+    run_opt.addArtifactArg2(exe, .{});
     run_opt.addArg("-o");
-    const optimized_wasm = run_opt.addOutputFileArg("zig1.wasm");
+    const optimized_wasm = run_opt.addOutputFileArg2("zig1.wasm", .{});
 
     const update_zig1 = b.addUpdateSourceFiles();
     update_zig1.addCopyFileToSource(optimized_wasm, "stage1/zig1.wasm");
@@ -1709,19 +1709,19 @@ fn generateLangRef(b: *std.Build, doctest_exe: *std.Build.Step.Compile, doc_dir_
         const cmd = b.addRunArtifact(doctest_exe);
 
         cmd.addArg("--zig");
-        cmd.addFileArg(.zig_exe);
+        cmd.addFileArg2(.zig_exe, .{});
 
         cmd.addArg("--cache-root");
-        cmd.addDirectoryArg(.cache_root);
+        cmd.addDirectoryArg2(.cache_root, .{});
 
         cmd.addArg("--zig-lib-dir");
-        cmd.addDirectoryArg(.zig_lib);
+        cmd.addDirectoryArg2(.zig_lib, .{});
 
         cmd.addArg("-i");
-        cmd.addFileArg(b.path(b.fmt("{s}/{s}", .{ doc_dir_path, entry.path })));
+        cmd.addFileArg2(b.path(b.fmt("{s}/{s}", .{ doc_dir_path, entry.path })), .{});
 
         cmd.addArg("-o");
-        _ = wf.addCopyFile(cmd.addOutputFileArg(out_sub_path), out_sub_path);
+        _ = wf.addCopyFile(cmd.addOutputFileArg2(out_sub_path, .{}), out_sub_path);
     }
 
     const docgen_exe = b.addExecutable(.{
@@ -1735,19 +1735,19 @@ fn generateLangRef(b: *std.Build, doctest_exe: *std.Build.Step.Compile, doc_dir_
 
     const docgen_cmd = b.addRunArtifact(docgen_exe);
     docgen_cmd.addArgs(&.{"--code-dir"});
-    docgen_cmd.addDirectoryArg(wf.getDirectory());
+    docgen_cmd.addDirectoryArg2(wf.getDirectory(), .{});
     docgen_cmd.addArgs(&.{"--grammar"});
-    docgen_cmd.addFileArg(b.path("doc/langref/grammar.peg"));
+    docgen_cmd.addFileArg2(b.path("doc/langref/grammar.peg"), .{});
 
-    docgen_cmd.addFileArg(b.path(b.fmt("{s}.html.in", .{doc_dir_path})));
-    return docgen_cmd.addOutputFileArg(b.fmt("{s}.html", .{fs.path.basename(doc_dir_path)}));
+    docgen_cmd.addFileArg2(b.path(b.fmt("{s}.html.in", .{doc_dir_path})), .{});
+    return docgen_cmd.addOutputFileArg2(b.fmt("{s}.html", .{fs.path.basename(doc_dir_path)}), .{});
 }
 
 fn superHtmlCheck(b: *std.Build, html_file: std.Build.LazyPath) *std.Build.Step {
     const run_superhtml = b.addSystemCommand(&.{
         "superhtml", "check",
     });
-    run_superhtml.addFileArg(html_file);
+    run_superhtml.addFileArg2(html_file, .{});
     run_superhtml.expectExitCode(0);
     return &run_superhtml.step;
 }

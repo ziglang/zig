@@ -140,7 +140,7 @@ pub const Case = struct {
             .{ snapshot_name, ctx.target_desc },
         ));
         run_step.addArgs(&.{ ctx.b.graph.zig_exe, "objdump" });
-        run_step.addFileArg(file);
+        run_step.addFileArg2(file, .{});
         run_step.addArgs(args);
         run_step.addCheck(.{ .expect_term = .{ .exited = 0 } });
 

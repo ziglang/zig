@@ -16,7 +16,7 @@ pub fn build(b: *std.Build) void {
             .target = target,
         }),
     });
-    const generated = b.addRunArtifact(touch).addOutputFileArg("subdir" ++ std.fs.path.sep_str ++ "generated.txt");
+    const generated = b.addRunArtifact(touch).addOutputFileArg2("subdir" ++ std.fs.path.sep_str ++ "generated.txt", .{});
 
     const exists_in = b.addExecutable(.{
         .name = "exists_in",
@@ -50,7 +50,7 @@ fn addTestRun(
 ) void {
     const run = test_step.owner.addRunArtifact(exe);
     run.setName(step_name);
-    run.addDirectoryArg(dirname);
+    run.addDirectoryArg2(dirname, .{});
     run.addArgs(args);
     run.expectExitCode(0);
     test_step.dependOn(&run.step);

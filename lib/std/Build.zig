@@ -533,7 +533,7 @@ pub fn addRunArtifact(b: *Build, exe: *Step.Compile) *Step.Run {
 
     const run_step = Step.Run.create(b, step_name);
     run_step.producer = exe;
-    run_step.addArtifactArg(exe);
+    run_step.addArtifactArg2(exe, .{});
     if (exe.kind == .@"test") {
         const test_server_mode: bool = s: {
             if (exe.test_runner) |r| break :s r.mode == .server;
@@ -580,7 +580,7 @@ pub fn addRunArtifact(b: *Build, exe: *Step.Compile) *Step.Run {
 /// * `addRunArtifact`
 pub fn addRunFile(b: *Build, executable: LazyPath) *Step.Run {
     const run_step = Step.Run.create(b, b.fmt("run {f}", .{executable}));
-    run_step.addFileArg(executable);
+    run_step.addFileArg2(executable, .{});
     return run_step;
 }
 

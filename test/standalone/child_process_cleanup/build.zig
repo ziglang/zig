@@ -28,7 +28,7 @@ pub fn build(b: *std.Build) void {
         }),
     });
     const run = b.addRunArtifact(main);
-    run.addArtifactArg(child);
+    run.addArtifactArg2(child, .{});
     run.expectExitCode(0);
 
     test_step.dependOn(&run.step);

@@ -36,7 +36,7 @@ pub fn build(b: *std.Build) void {
     });
 
     const run = b.addRunArtifact(main);
-    run.addArtifactArg(lib);
+    run.addArtifactArg2(lib, .{});
     run.skip_foreign_checks = true;
     run.expectExitCode(0);
 
