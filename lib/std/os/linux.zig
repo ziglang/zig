@@ -27,7 +27,7 @@ test {
 }
 
 const arch_bits = switch (native_arch) {
-    .aarch64, .aarch64_be => @import("linux/aarch64.zig"),
+    .aarch64, .aarch64be => @import("linux/aarch64.zig"),
     .alpha => @import("linux/alpha.zig"),
     .arc, .arceb => @import("linux/arc.zig"),
     .arm, .armeb, .thumb, .thumbeb => @import("linux/arm.zig"),
@@ -144,7 +144,7 @@ pub const SECCOMP = @import("linux/seccomp.zig");
 pub const syscalls = @import("linux/syscalls.zig");
 pub const SYS = switch (native_arch) {
     .arc, .arceb => syscalls.Arc,
-    .aarch64, .aarch64_be => syscalls.Arm64,
+    .aarch64, .aarch64be => syscalls.Arm64,
     .alpha => syscalls.Alpha,
     .arm, .armeb, .thumb, .thumbeb => syscalls.Arm,
     .csky => syscalls.CSky,
@@ -226,7 +226,7 @@ pub const MAP = switch (native_arch) {
         UNINITIALIZED: bool = false,
         _: u5 = 0,
     },
-    .aarch64, .aarch64_be, .arm, .armeb, .thumb, .thumbeb => bitpack struct(u32) {
+    .aarch64, .aarch64be, .arm, .armeb, .thumb, .thumbeb => bitpack struct(u32) {
         TYPE: MAP_TYPE,
         FIXED: bool = false,
         ANONYMOUS: bool = false,
@@ -482,7 +482,7 @@ pub const O = switch (native_arch) {
         TMPFILE: bool = false,
         _23: u9 = 0,
     },
-    .aarch64, .aarch64_be, .arm, .armeb, .thumb, .thumbeb => bitpack struct(u32) {
+    .aarch64, .aarch64be, .arm, .armeb, .thumb, .thumbeb => bitpack struct(u32) {
         ACCMODE: ACCMODE = .RDONLY,
         _2: u4 = 0,
         CREAT: bool = false,
@@ -686,7 +686,7 @@ pub const O = switch (native_arch) {
 };
 
 pub const HWCAP = switch (native_arch) {
-    .aarch64, .aarch64_be => struct {
+    .aarch64, .aarch64be => struct {
         pub const FP = 1 << 0;
         pub const ASIMD = 1 << 1;
         pub const EVTSTRM = 1 << 2;
@@ -1821,6 +1821,15 @@ pub fn readv(fd: fd_t, iov: [*]const iovec, count: usize) usize {
 
 pub fn preadv(fd: fd_t, iov: [*]const iovec, count: usize, offset: off_t) usize {
     const offset_u: u64 = @bitCast(offset);
+    if (native_abi.isX32()) {
+        return syscall4(
+            .preadv,
+            @as(u32, @bitCast(fd)),
+            @intFromPtr(iov),
+            count,
+            offset_u,
+        );
+    }
     return syscall5(
         .preadv,
         @as(u32, @bitCast(fd)),
@@ -1829,21 +1838,31 @@ pub fn preadv(fd: fd_t, iov: [*]const iovec, count: usize, offset: off_t) usize 
         // Kernel expects the offset is split into largest natural word-size.
         // See following link for detail:
         // https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=601cc11d054ae4b5e9b5babec3d8e4667a2cb9b5
-        @truncate(offset_u),
-        if (@sizeOf(syscall_arg_t) < @sizeOf(u64)) @truncate(offset_u >> 32) else 0,
+        @as(usize, @truncate(offset_u)),
+        if (@sizeOf(usize) < @sizeOf(u64)) @as(usize, @truncate(offset_u >> 32)) else 0,
     );
 }
 
 pub fn preadv2(fd: fd_t, iov: [*]const iovec, count: usize, offset: off_t, flags: kernel_rwf) usize {
     const offset_u: u64 = @bitCast(offset);
+    if (native_abi.isX32()) {
+        return syscall5(
+            .preadv2,
+            @as(u32, @bitCast(fd)),
+            @intFromPtr(iov),
+            count,
+            offset_u,
+            flags,
+        );
+    }
     return syscall6(
         .preadv2,
         @as(u32, @bitCast(fd)),
         @intFromPtr(iov),
         count,
         // See comments in preadv
-        @truncate(offset_u),
-        if (@sizeOf(syscall_arg_t) < @sizeOf(u64)) @truncate(offset_u >> 32) else 0,
+        @as(usize, @truncate(offset_u)),
+        if (@sizeOf(usize) < @sizeOf(u64)) @as(usize, @truncate(offset_u >> 32)) else 0,
         flags,
     );
 }
@@ -1892,27 +1911,46 @@ pub fn writev(fd: fd_t, iov: [*]const iovec_const, count: usize) usize {
 
 pub fn pwritev(fd: fd_t, iov: [*]const iovec_const, count: usize, offset: off_t) usize {
     const offset_u: u64 = @bitCast(offset);
+    if (native_abi.isX32()) {
+        return syscall4(
+            .pwritev,
+            @as(u32, @bitCast(fd)),
+            @intFromPtr(iov),
+            count,
+            offset_u,
+        );
+    }
     return syscall5(
         .pwritev,
         @as(u32, @bitCast(fd)),
         @intFromPtr(iov),
         count,
         // See comments in preadv
-        @truncate(offset_u),
-        if (@sizeOf(syscall_arg_t) < @sizeOf(u64)) @truncate(offset_u >> 32) else 0,
+        @as(usize, @truncate(offset_u)),
+        if (@sizeOf(usize) < @sizeOf(u64)) @as(usize, @truncate(offset_u >> 32)) else 0,
     );
 }
 
 pub fn pwritev2(fd: fd_t, iov: [*]const iovec_const, count: usize, offset: off_t, flags: kernel_rwf) usize {
     const offset_u: u64 = @bitCast(offset);
+    if (native_abi.isX32()) {
+        return syscall5(
+            .pwritev2,
+            @as(u32, @bitCast(fd)),
+            @intFromPtr(iov),
+            count,
+            offset_u,
+            flags,
+        );
+    }
     return syscall6(
         .pwritev2,
         @as(u32, @bitCast(fd)),
         @intFromPtr(iov),
         count,
         // See comments in preadv
-        @truncate(offset_u),
-        if (@sizeOf(syscall_arg_t) < @sizeOf(u64)) @truncate(offset_u >> 32) else 0,
+        @as(usize, @truncate(offset_u)),
+        if (@sizeOf(usize) < @sizeOf(u64)) @as(usize, @truncate(offset_u >> 32)) else 0,
         flags,
     );
 }
@@ -7586,7 +7624,7 @@ pub const MINSIGSTKSZ = switch (native_arch) {
     .sparc64,
     => 4096,
     .aarch64,
-    .aarch64_be,
+    .aarch64be,
     => 5120,
     .powerpc64,
     .powerpc64le,
@@ -7637,7 +7675,7 @@ pub const SIGSTKSZ = switch (native_arch) {
     .xtensaeb,
     => 8192,
     .aarch64,
-    .aarch64_be,
+    .aarch64be,
     .loongarch32,
     .loongarch64,
     .sparc,

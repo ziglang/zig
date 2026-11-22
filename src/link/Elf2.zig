@@ -71,9 +71,7 @@ shndx: struct {
     debug_frame: Section.Index,
     debug_info: Section.Index,
     debug_line: Section.Index,
-    debug_line_str: Section.Index,
     debug_rnglists: Section.Index,
-    debug_str: Section.Index,
     debug_str_offsets: Section.Index,
     bss: Section.Index,
     tbss: Section.Index,
@@ -81,12 +79,13 @@ shndx: struct {
     init_array: Section.Index,
     fini_array: Section.Index,
     preinit_array: Section.Index,
+    symtab_shndx: Section.Index,
 },
 dynamic: struct {
     flags: u32,
     flags_1: u32,
-    rpath: String(.dynstr),
-    soname: String(.dynstr),
+    rpath: Section.Merge.Entry.Ref(.dynstr),
+    soname: Section.Merge.Entry.Ref(.dynstr),
 },
 symtab: std.ArrayList(Symbol),
 globals: std.ArrayList(Symbol.Global),
@@ -156,16 +155,10 @@ bss_moved: bool,
 /// it only applies to input `SHT_NOBITS` and a few other fixed sections.
 section_first_target_reloc: std.array_hash_map.Auto(Section.Index, Reloc.Index),
 
-init_fini_priorities: struct {
-    /// Arena-allocated.
-    init_array: *InitFiniPriorities,
-    /// Arena-allocated.
-    fini_array: *InitFiniPriorities,
-},
-
-shstrtab: StringTable,
-strtab: StringTable,
-dynstr: StringTable,
+/// Arena-allocated.
+init_array_priorities: *InitFiniPriorities,
+/// Arena-allocated.
+fini_array_priorities: *InitFiniPriorities,
 
 /// Indices map 1--1 to indices into the actual `.got` section.
 ///
@@ -185,7 +178,7 @@ plt_first_reloc: Reloc.Index,
 /// The `.eh_frame_hdr` section contains zero or more symbol relocations starting at this index.
 eh_frame_hdr_first_reloc: Reloc.Index,
 
-needed: std.array_hash_map.Auto(String(.dynstr), void),
+needed: std.array_hash_map.Auto(Section.Merge.Entry.Ref(.dynstr), void),
 inputs: std.ArrayList(Input),
 input_pending_index: u32,
 input_sections: std.ArrayList(Input.Section),
@@ -215,7 +208,7 @@ got_relocs: std.array_hash_map.Auto(Reloc.Index, void),
 /// Set of relocations which must be re-applied if the size of the TLS segment changes.
 tls_size_relocs: std.array_hash_map.Auto(Reloc.Index, void),
 /// Index matches the index into `shdrs`. Like `shdrs`, this map excludes `SHN_UNDEF`.
-section_by_name: std.array_hash_map.Auto(String(.shstrtab), void),
+section_by_name: std.array_hash_map.Auto(Section.Merge.Entry.Ref(.shstrtab), void),
 /// Key is a global symbol which has been moved to a new index in the symbol table. Any relocation
 /// entries which target that symbol must be updated to reference the correct symbol index.
 ///
@@ -232,6 +225,8 @@ entry_gsi: Symbol.Global.Index.Optional,
 dwarf: Dwarf,
 dwarf_shared: std.enums.EnumArray(Dwarf.SharedSection, dwarf_relocs.Shared),
 dwarf_addr: dwarf_relocs.Addr,
+debug_line_str_msi: Section.Merge.Index,
+debug_str_msi: Section.Merge.Index,
 dwarf_str_offsets: dwarf_relocs.StrOffsets,
 dwarf_units: []dwarf_relocs.Unit,
 dwarf_consts: std.array_hash_map.Auto(link.ConstPool.Index, dwarf_relocs.Const),
@@ -249,7 +244,7 @@ input_prog_node: std.Progress.Node,
 
 const Error = link.Error || error{MappedFileIo};
 
-pub const Node = union(enum) {
+const Node = union(enum) {
     deleted,
 
     /// Only used when emitting a static library.
@@ -383,7 +378,7 @@ pub const Node = union(enum) {
         return @bitCast(ni);
     }
     /// In this linker implementation, `link.File.AtomId` is a type-erased `MappedFile.Node.Index`.
-    pub fn fromAtom(atom: link.File.AtomId) MappedFile.Node.Index {
+    fn fromAtom(atom: link.File.AtomId) MappedFile.Node.Index {
         return @bitCast(atom);
     }
 
@@ -870,11 +865,12 @@ const Section = struct {
         }
     };
 
-    pub const Index = enum(Tag) {
+    const Index = enum(Tag) {
         UNDEF = std.elf.SHN_UNDEF,
         LIVEPATCH = reserve(std.elf.SHN_LIVEPATCH),
         ABS = reserve(std.elf.SHN_ABS),
         COMMON = reserve(std.elf.SHN_COMMON),
+        XINDEX = reserve(std.elf.SHN_XINDEX),
 
         symtab = 1,
         shstrtab,
@@ -883,13 +879,12 @@ const Section = struct {
         text,
         data,
         data_rel_ro,
-
         _,
 
-        pub const Tag = u32;
+        const Tag = u32;
 
-        pub const LORESERVE: Index = .fromSection(std.elf.SHN_LORESERVE);
-        pub const HIRESERVE: Index = .fromSection(std.elf.SHN_HIRESERVE);
+        const LORESERVE: Index = .fromSection(std.elf.SHN_LORESERVE);
+        const HIRESERVE: Index = .fromSection(std.elf.SHN_HIRESERVE);
         comptime {
             assert(@backingInt(HIRESERVE) == std.math.maxInt(Tag));
         }
@@ -899,19 +894,44 @@ const Section = struct {
             return @as(Tag, std.math.maxInt(Tag) - std.elf.SHN_HIRESERVE) + sec;
         }
 
-        pub fn fromSection(sec: std.elf.Section) Index {
+        fn fromSection(sec: std.elf.Section) Index {
             return switch (sec) {
                 std.elf.SHN_UNDEF...std.elf.SHN_LORESERVE - 1 => @fromBackingInt(sec),
                 std.elf.SHN_LORESERVE...std.elf.SHN_HIRESERVE => @fromBackingInt(reserve(sec)),
             };
         }
-        pub fn toSection(shndx: Index) ?std.elf.Section {
+        fn toSection(shndx: Index, elf: *Elf) Error!std.elf.Section {
             return switch (@backingInt(shndx)) {
                 std.elf.SHN_UNDEF...std.elf.SHN_LORESERVE - 1 => |sec| @intCast(sec),
-                std.elf.SHN_LORESERVE...reserve(std.elf.SHN_LORESERVE) - 1 => null,
+                std.elf.SHN_LORESERVE...reserve(std.elf.SHN_LORESERVE) - 1 => {
+                    if (elf.shndx.symtab_shndx == .UNDEF) {
+                        @branchHint(.unlikely);
+                        const section_size = @sizeOf(u32) * elf.symtab.items.len;
+                        elf.shndx.symtab_shndx = try elf.addSection(elf.ni.elf, .{
+                            .name = ".symtab_shndx",
+                            .type = .SYMTAB_SHNDX,
+                            .size = section_size,
+                            .addralign = .@"4",
+                            .entsize = @sizeOf(u32),
+                            .node_align = elf.mf.flags.block_size,
+                            .link = Section.Index.symtab.toSectionIndex().?,
+                            .manual_size = true,
+                        });
+                        @memset(elf.shndx.symtab_shndx.node(elf).slice(&elf.mf)[0..section_size], 0);
+                    }
+                    return std.elf.SHN_XINDEX;
+                },
                 reserve(std.elf.SHN_LORESERVE)...reserve(std.elf.SHN_HIRESERVE) => |sec| @intCast(
                     sec - reserve(std.elf.SHN_LORESERVE) + std.elf.SHN_LORESERVE,
                 ),
+            };
+        }
+        fn toSectionIndex(shndx: Index) ?u32 {
+            return switch (@backingInt(shndx)) {
+                std.elf.SHN_UNDEF,
+                reserve(std.elf.SHN_LORESERVE)...reserve(std.elf.SHN_HIRESERVE),
+                => null,
+                std.elf.SHN_UNDEF + 1...reserve(std.elf.SHN_LORESERVE) - 1 => |sec| sec,
             };
         }
 
@@ -957,16 +977,16 @@ const Section = struct {
             };
         }
 
-        fn name(shndx: Index, elf: *const Elf) String(.shstrtab) {
-            return switch (elf.shdrPtr(shndx)) {
-                inline else => |shdr| @fromBackingInt(elf.targetLoad(&shdr.name)),
-            };
+        fn name(shndx: Index, elf: *const Elf) Section.Merge.Entry.Ref(.shstrtab) {
+            return .{ .entry = @fromBackingInt(switch (elf.shdrPtr(shndx)) {
+                inline else => |shdr| elf.targetLoad(&shdr.name),
+            }) };
         }
 
         fn rename(shndx: Index, elf: *Elf, new_name: []const u8) Error!void {
-            const shstrtab_entry = try elf.string(.shstrtab, new_name);
+            const name_ref: Section.Merge.Entry.Ref(.shstrtab) = try .fromSlice(.@"1", new_name, elf);
             switch (elf.shdrPtr(shndx)) {
-                inline else => |shdr| elf.targetStore(&shdr.name, @backingInt(shstrtab_entry)),
+                inline else => |shdr| elf.targetStore(&shdr.name, @backingInt(name_ref)),
             }
         }
 
@@ -1288,86 +1308,170 @@ const Section = struct {
             elf: *const Elf,
             shndx: Section.Index,
 
-            pub fn eql(adapter: Adapter, lhs_key: Key, rhs_key: Key, rhs_index: usize) bool {
-                const rhs_msi: Merge.Index = @fromBackingInt(@intCast(rhs_index));
+            pub fn eql(
+                adapter: Section.Merge.Adapter,
+                lhs_key: Section.Merge.Key,
+                rhs_key: Section.Merge.Key,
+                rhs_index: usize,
+            ) bool {
+                const rhs_msi: Section.Merge.Index = @fromBackingInt(@intCast(rhs_index));
                 return lhs_key == rhs_key and adapter.shndx == rhs_msi.shndx(adapter.elf);
             }
 
-            pub fn hash(adapter: Adapter, key: Key) u32 {
+            pub fn hash(adapter: Section.Merge.Adapter, key: Section.Merge.Key) u32 {
                 return @truncate(std.hash.Wyhash.hash(@backingInt(key), @ptrCast(&adapter.shndx)));
             }
         };
 
-        const Key = bitpack struct(u8) {
-            entry_size_minus_one: u7,
+        const Key = bitpack struct(u4) {
+            log2_entry_size: u3,
             kind: Kind,
 
             const Kind = enum(u1) { cst, str };
 
-            fn get(entry_size: u64, kind: Kind) ?Key {
+            const strtab: Key = .{ .log2_entry_size = 0, .kind = .str };
+
+            fn get(entry_size: u64, kind: Kind) ?Section.Merge.Key {
                 if (entry_size == 0) return null;
-                return .{
-                    .entry_size_minus_one = std.math.cast(u7, entry_size - 1) orelse return null,
+                const key: Section.Merge.Key = .{
+                    .log2_entry_size = std.math.log2_int(
+                        u8,
+                        std.math.cast(u8, entry_size) orelse return null,
+                    ),
                     .kind = kind,
+                };
+                return if (key.entrySize() == entry_size) key else null;
+            }
+
+            fn entrySize(key: Section.Merge.Key) u8 {
+                return @as(u8, 1) << key.log2_entry_size;
+            }
+        };
+
+        const Entry = enum(u32) {
+            empty = 0,
+            null = std.math.maxInt(u32),
+            _,
+
+            fn slice(mse: Entry, msi: Section.Merge.Index, elf: *const Elf) []const u8 {
+                const merge_key = msi.key(elf);
+                const entry_size = merge_key.entrySize();
+                const entry = msi.ptr(elf).node.sliceConst(&elf.mf)[@backingInt(mse)..];
+                return switch (merge_key.kind) {
+                    .cst => entry[0..entry_size],
+                    .str => {
+                        var end: u32 = 0;
+                        while (true) : (end += entry_size)
+                            if (std.mem.allEqual(u8, entry[end..][0..entry_size], 0))
+                                return entry[0..end];
+                    },
                 };
             }
 
-            fn entrySize(key: Key) u8 {
-                return @as(u8, key.entry_size_minus_one) + 1;
-            }
-        };
+            fn Ref(comptime msi: Section.Merge.Index) type {
+                return bitpack struct(u32) {
+                    entry: Entry,
 
-        const EntryAdapter = struct {
-            key: Key,
-            slice: []const u8,
+                    const empty: @This() = .{ .entry = .empty };
+                    const @"null": @This() = .{ .entry = .null };
 
-            pub fn eql(
-                adapter: EntryAdapter,
-                lhs_key: []const u8,
-                rhs_key: u32,
-                rhs_index: usize,
-            ) bool {
-                _ = rhs_index;
-                return std.mem.startsWith(u8, adapter.slice[rhs_key..], lhs_key) and
-                    switch (adapter.key.kind) {
-                        .cst => true,
-                        .str => std.mem.allEqual(
-                            u8,
-                            adapter.slice[rhs_key + lhs_key.len ..][0..adapter.key.entrySize()],
-                            0,
-                        ),
-                    };
+                    fn fromString(entry: []const u8, elf: *Elf) Error!@This() {
+                        return fromSlice(.@"1", entry, elf);
+                    }
+                    fn fromStringAssumeCapacity(entry: []const u8, elf: *const Elf) @This() {
+                        return fromSliceAssumeCapacity(.@"1", entry, elf);
+                    }
+
+                    fn fromSlice(need_align: Alignment, entry: []const u8, elf: *Elf) Error!@This() {
+                        try msi.ensureAdditionalCapacity(need_align, entry.len, elf);
+                        return fromSliceAssumeCapacity(need_align, entry, elf);
+                    }
+                    fn fromSliceAssumeCapacity(
+                        need_align: Alignment,
+                        entry: []const u8,
+                        elf: *const Elf,
+                    ) @This() {
+                        return .{ .entry = msi.getOrPutEntryAssumeCapacity(need_align, entry, elf) };
+                    }
+
+                    fn slice(mse_ref: @This(), elf: *const Elf) []const u8 {
+                        return mse_ref.entry.slice(msi, elf);
+                    }
+                };
             }
 
-            pub fn hash(_: EntryAdapter, key: []const u8) u32 {
-                return std.array_hash_map.hashString(key);
-            }
+            const Adapter = struct {
+                key: Section.Merge.Key,
+                slice: []const u8,
+
+                pub fn eql(
+                    adapter: Section.Merge.Entry.Adapter,
+                    lhs_key: []const u8,
+                    rhs_key: u32,
+                    rhs_index: usize,
+                ) bool {
+                    _ = rhs_index;
+                    return std.mem.startsWith(u8, adapter.slice[rhs_key..], lhs_key) and
+                        switch (adapter.key.kind) {
+                            .cst => true,
+                            .str => std.mem.allEqual(
+                                u8,
+                                adapter.slice[rhs_key + lhs_key.len ..][0..adapter.key.entrySize()],
+                                0,
+                            ),
+                        };
+                }
+
+                pub fn hash(_: Section.Merge.Entry.Adapter, key: []const u8) u32 {
+                    return std.array_hash_map.hashString(key);
+                }
+            };
         };
 
         const Index = enum(u32) {
+            shstrtab,
+            strtab,
+            dynstr,
             _,
 
-            fn key(msi: Merge.Index, elf: *const Elf) Key {
+            fn key(msi: Section.Merge.Index, elf: *const Elf) Section.Merge.Key {
                 return elf.merge_sections.keys()[@backingInt(msi)];
             }
 
-            fn ptr(msi: Merge.Index, elf: *const Elf) *Merge {
+            pub fn ptr(msi: Section.Merge.Index, elf: *const Elf) *Section.Merge {
                 return &elf.merge_sections.values()[@backingInt(msi)];
             }
 
-            fn shndx(msi: Merge.Index, elf: *const Elf) Section.Index {
+            fn shndx(msi: Section.Merge.Index, elf: *const Elf) Section.Index {
                 return elf.getNodeShndx(msi.ptr(elf).node);
             }
 
-            fn entryOffset(
-                msi: Merge.Index,
-                entry: []const u8,
+            pub fn ensureAdditionalCapacity(
+                msi: Section.Merge.Index,
                 need_align: Alignment,
+                entry_len: usize,
                 elf: *Elf,
-            ) Error!u32 {
+            ) Error!void {
                 const gpa = elf.base.comp.gpa;
-                const merge = msi.ptr(elf);
                 const merge_key = msi.key(elf);
+                const merge = msi.ptr(elf);
+                try merge.entry_map.ensureUnusedCapacity(gpa, 1);
+                try merge.free_list.ensureUnusedCapacity(gpa, 1);
+                try merge.node.ensureMinimumSize(gpa, &elf.mf, merge.free_list.items[0] +
+                    need_align.toByteUnits() - 1 + entry_len + switch (merge_key.kind) {
+                    .cst => 0,
+                    .str => merge_key.entrySize(),
+                });
+            }
+
+            pub fn getOrPutEntryAssumeCapacity(
+                msi: Section.Merge.Index,
+                need_align: Alignment,
+                entry: []const u8,
+                elf: *const Elf,
+            ) Entry {
+                const merge_key = msi.key(elf);
+                const merge = msi.ptr(elf);
                 const entry_size = merge_key.entrySize();
                 switch (merge_key.kind) {
                     .cst => assert(entry.len == entry_size),
@@ -1380,14 +1484,16 @@ const Section = struct {
                     },
                 }
 
-                const entry_gop = try merge.entry_map.getOrPutAdapted(gpa, entry, EntryAdapter{
-                    .key = merge_key,
-                    .slice = merge.node.sliceConst(&elf.mf),
-                });
+                const entry_gop = merge.entry_map.getOrPutAssumeCapacityAdapted(
+                    entry,
+                    Section.Merge.Entry.Adapter{
+                        .key = merge_key,
+                        .slice = merge.node.sliceConst(&elf.mf),
+                    },
+                );
                 if (entry_gop.found_existing and need_align.check(entry_gop.key_ptr.*))
-                    return entry_gop.key_ptr.*;
+                    return @fromBackingInt(entry_gop.key_ptr.*);
                 errdefer _ = merge.entry_map.pop().?;
-                try merge.free_list.ensureUnusedCapacity(gpa, 1);
 
                 const old_end = merge.free_list.items[0];
                 var free_index = merge.free_list.items.len;
@@ -1400,25 +1506,27 @@ const Section = struct {
                         .cst => 0,
                         .str => entry_size,
                     });
-                    const slice = switch (free_index) {
-                        0 => slice: {
-                            try merge.node.ensureMinimumSize(gpa, &elf.mf, next_offset);
-                            const slice = merge.node.slice(&elf.mf);
+                    const slice = merge.node.slice(&elf.mf);
+                    switch (free_index) {
+                        0 => {
                             @memset(slice[free_offset..offset], 0);
-                            break :slice slice;
-                        },
-                        else => slice: {
-                            const slice = merge.node.slice(&elf.mf);
-                            if (offset >= old_end or !std.mem.allEqual(u8, switch (merge_key.kind) {
-                                .cst => slice[offset..][0..entry_size],
-                                .str => slice[offset - entry_size ..][0 .. entry_size * 2],
-                            }, 0)) {
-                                if (!free_offset_is_free) _ = merge.free_list.swapRemove(free_index);
-                                continue;
+                            switch (elf.getNode(merge.node.parent(&elf.mf).unwrap().?)) {
+                                else => unreachable,
+                                .section => {},
+                                .section_manual_size,
+                                => |parent_shndx| switch (elf.shdrPtr(parent_shndx)) {
+                                    inline else => |shdr| elf.targetStore(&shdr.size, next_offset),
+                                },
                             }
-                            break :slice slice;
                         },
-                    };
+                        else => if (offset >= old_end or !std.mem.allEqual(u8, switch (merge_key.kind) {
+                            .cst => slice[offset..][0..entry_size],
+                            .str => slice[offset - entry_size ..][0 .. entry_size * 2],
+                        }, 0)) {
+                            if (!free_offset_is_free) _ = merge.free_list.swapRemove(free_index);
+                            continue;
+                        },
+                    }
 
                     entry_gop.key_ptr.* = offset;
                     @memcpy(slice[offset..][0..entry.len], entry);
@@ -1434,15 +1542,78 @@ const Section = struct {
                         if (free_offset_is_free) merge.free_list.appendAssumeCapacity(free_offset);
                     } else if (!free_offset_is_free) _ = merge.free_list.swapRemove(free_index);
 
-                    return offset;
+                    return @fromBackingInt(offset);
                 }
             }
         };
 
-        fn deinit(merge: *Merge, gpa: std.mem.Allocator) void {
+        fn deinit(merge: *Section.Merge, gpa: std.mem.Allocator) void {
             merge.entry_map.deinit(gpa);
             merge.free_list.deinit(gpa);
             merge.* = undefined;
+        }
+
+        fn getOrCreateAssumeCapacity(
+            shndx: Section.Index,
+            merge_key: Section.Merge.Key,
+            need_align: Alignment,
+            elf: *Elf,
+        ) Error!Section.Merge.Index {
+            const gpa = elf.base.comp.gpa;
+            const entry_size = merge_key.entrySize();
+
+            const merge_gop = elf.merge_sections.getOrPutAssumeCapacityAdapted(
+                merge_key,
+                Section.Merge.Adapter{ .elf = elf, .shndx = shndx },
+            );
+            const msi: Section.Merge.Index = @fromBackingInt(@intCast(merge_gop.index));
+            if (merge_gop.found_existing) {
+                const merge_ni = merge_gop.value_ptr.node;
+                if (need_align.compare(.gt, merge_ni.alignment(&elf.mf)))
+                    try merge_ni.realign(gpa, &elf.mf, need_align);
+                return msi;
+            }
+            errdefer _ = elf.merge_sections.pop().?;
+
+            merge_gop.key_ptr.* = merge_key;
+            merge_gop.value_ptr.* = .{
+                .node = undefined,
+                // The section vaddr is initially 0, because the symbol
+                // addresses are zero-based. This will eventually be updated
+                // by `flushMoved`.
+                .vaddr = 0,
+                .entry_map = .empty,
+                .free_list = .empty,
+                .first_symbol = .null,
+                .first_target_reloc = .none,
+            };
+            errdefer merge_gop.value_ptr.deinit(gpa);
+            try merge_gop.value_ptr.entry_map.ensureUnusedCapacity(gpa, 1);
+            try merge_gop.value_ptr.free_list.ensureUnusedCapacity(gpa, 1);
+
+            merge_gop.value_ptr.node = elf.addNodeAssumeCapacity(
+                try shndx.node(elf).addFloatingChild(gpa, &elf.mf, .{
+                    .size = need_align.forward(entry_size),
+                    .alignment = need_align,
+                    .moved = true,
+                }),
+                .{ .merge_section = msi },
+            );
+            errdefer comptime unreachable;
+
+            const slice = merge_gop.value_ptr.node.slice(&elf.mf);
+            @memset(slice[0..entry_size], 0);
+            const entry_gop = merge_gop.value_ptr.entry_map.getOrPutAssumeCapacityAdapted(
+                slice[0..switch (merge_key.kind) {
+                    .cst => entry_size,
+                    .str => 0,
+                }],
+                Section.Merge.Entry.Adapter{ .key = merge_key, .slice = slice },
+            );
+            assert(!entry_gop.found_existing);
+            entry_gop.key_ptr.* = 0;
+            merge_gop.value_ptr.free_list.appendAssumeCapacity(entry_size);
+            return msi;
         }
     };
 };
@@ -1519,7 +1690,7 @@ const dwarf_relocs = struct {
     };
 };
 
-pub const MachineRelocType = union {
+const MachineRelocType = union {
     AARCH64: std.elf.R_AARCH64,
     LARCH: std.elf.R_LARCH,
     PPC64: std.elf.R_PPC64,
@@ -1527,7 +1698,7 @@ pub const MachineRelocType = union {
     SPARC: std.elf.R_SPARC,
     X86_64: std.elf.R_X86_64,
 
-    pub const Format = struct {
+    const Format = struct {
         rt: MachineRelocType,
         elf: *const Elf,
 
@@ -1543,11 +1714,11 @@ pub const MachineRelocType = union {
         }
     };
 
-    pub fn fmt(rt: MachineRelocType, elf: *const Elf) Format {
+    fn fmt(rt: MachineRelocType, elf: *const Elf) Format {
         return .{ .rt = rt, .elf = elf };
     }
 
-    pub fn none(elf: *const Elf) MachineRelocType {
+    fn none(elf: *const Elf) MachineRelocType {
         return switch (elf.ehdrMachine()) {
             .AARCH64 => .{ .AARCH64 = .NONE },
             .LOONGARCH => .{ .LARCH = .NONE },
@@ -1557,7 +1728,7 @@ pub const MachineRelocType = union {
             .X86_64 => .{ .X86_64 = .NONE },
         };
     }
-    pub fn copy(elf: *const Elf) MachineRelocType {
+    fn copy(elf: *const Elf) MachineRelocType {
         return switch (elf.ehdrMachine()) {
             .AARCH64 => .{ .AARCH64 = .COPY },
             .LOONGARCH => .{ .LARCH = .COPY },
@@ -1567,7 +1738,7 @@ pub const MachineRelocType = union {
             .X86_64 => .{ .X86_64 = .COPY },
         };
     }
-    pub fn relative(elf: *const Elf) MachineRelocType {
+    fn relative(elf: *const Elf) MachineRelocType {
         return switch (elf.ehdrMachine()) {
             .AARCH64 => .{ .AARCH64 = .RELATIVE },
             .LOONGARCH => .{ .LARCH = .RELATIVE },
@@ -1577,7 +1748,7 @@ pub const MachineRelocType = union {
             .X86_64 => .{ .X86_64 = .RELATIVE },
         };
     }
-    pub fn jumpSlot(elf: *const Elf) MachineRelocType {
+    fn jumpSlot(elf: *const Elf) MachineRelocType {
         return switch (elf.ehdrMachine()) {
             .AARCH64 => .{ .AARCH64 = .JUMP_SLOT },
             .LOONGARCH => .{ .LARCH = .JUMP_SLOT },
@@ -1587,7 +1758,7 @@ pub const MachineRelocType = union {
             .X86_64 => .{ .X86_64 = .JUMP_SLOT },
         };
     }
-    pub fn globDat(elf: *const Elf) MachineRelocType {
+    fn globDat(elf: *const Elf) MachineRelocType {
         return switch (elf.ehdrMachine()) {
             .AARCH64 => .{ .AARCH64 = .GLOB_DAT },
             .LOONGARCH => .{ .LARCH = switch (elf.identClass()) {
@@ -1605,7 +1776,7 @@ pub const MachineRelocType = union {
             .X86_64 => .{ .X86_64 = .GLOB_DAT },
         };
     }
-    pub fn dtpMod(elf: *const Elf) MachineRelocType {
+    fn dtpMod(elf: *const Elf) MachineRelocType {
         return switch (elf.ehdrMachine()) {
             .AARCH64 => .{ .AARCH64 = switch (elf.identClass()) {
                 .NONE, _ => unreachable,
@@ -1631,7 +1802,7 @@ pub const MachineRelocType = union {
             .X86_64 => .{ .X86_64 = .DTPMOD64 },
         };
     }
-    pub fn dtpOff(elf: *const Elf) MachineRelocType {
+    fn dtpOff(elf: *const Elf) MachineRelocType {
         return switch (elf.ehdrMachine()) {
             .AARCH64 => .{ .AARCH64 = switch (elf.identClass()) {
                 .NONE, _ => unreachable,
@@ -1657,7 +1828,7 @@ pub const MachineRelocType = union {
             .X86_64 => .{ .X86_64 = .DTPOFF64 },
         };
     }
-    pub fn tpOff(elf: *const Elf) MachineRelocType {
+    fn tpOff(elf: *const Elf) MachineRelocType {
         return switch (elf.ehdrMachine()) {
             .AARCH64 => .{ .AARCH64 = switch (elf.identClass()) {
                 .NONE, _ => unreachable,
@@ -1720,7 +1891,7 @@ pub const MachineRelocType = union {
             .X86_64 => .{ .X86_64 = .PC32 },
         };
     }
-    pub fn rel64(elf: *const Elf) MachineRelocType {
+    fn rel64(elf: *const Elf) MachineRelocType {
         return switch (elf.ehdrMachine()) {
             .AARCH64 => .{ .AARCH64 = .PREL64 },
             .LOONGARCH => unreachable,
@@ -1730,7 +1901,7 @@ pub const MachineRelocType = union {
             .X86_64 => .{ .X86_64 = .PC64 },
         };
     }
-    pub fn size32(elf: *const Elf) ?MachineRelocType {
+    fn size32(elf: *const Elf) ?MachineRelocType {
         return switch (elf.ehdrMachine()) {
             .AARCH64,
             .LOONGARCH,
@@ -1742,7 +1913,7 @@ pub const MachineRelocType = union {
             .X86_64 => .{ .X86_64 = .SIZE32 },
         };
     }
-    pub fn size64(elf: *const Elf) ?MachineRelocType {
+    fn size64(elf: *const Elf) ?MachineRelocType {
         return switch (elf.ehdrMachine()) {
             .AARCH64,
             .LOONGARCH,
@@ -1755,7 +1926,7 @@ pub const MachineRelocType = union {
         };
     }
 
-    pub fn wrap(int: u32, elf: *const Elf) MachineRelocType {
+    fn wrap(int: u32, elf: *const Elf) MachineRelocType {
         return switch (elf.ehdrMachine()) {
             .AARCH64 => .{ .AARCH64 = @fromBackingInt(int) },
             .LOONGARCH => .{ .LARCH = @fromBackingInt(int) },
@@ -1765,7 +1936,7 @@ pub const MachineRelocType = union {
             .X86_64 => .{ .X86_64 = @fromBackingInt(int) },
         };
     }
-    pub fn unwrap(rt: MachineRelocType, elf: *const Elf) u32 {
+    fn unwrap(rt: MachineRelocType, elf: *const Elf) u32 {
         return switch (elf.ehdrMachine()) {
             .AARCH64 => @backingInt(rt.AARCH64),
             .LOONGARCH => @backingInt(rt.LARCH),
@@ -1794,13 +1965,13 @@ const Reloc = struct {
     /// The target of the relocation.
     ///
     /// Precise meaning depends on `bits.@"type"`.
-    target_payload: Target.Payload,
+    target_payload: Reloc.Target.Payload,
     /// A signed constant used to compute the relocated value.
     ///
     /// Precise meaning depends on `bits.@"type"`.
-    addend: Addend,
+    addend: Reloc.Addend,
     bits: bitpack struct(u32) {
-        target_tag: Target.Tag,
+        target_tag: Reloc.Target.Tag,
         /// Specifies how to apply the relocation.
         ///
         /// When emitting a relocatable, this field is `.none`.
@@ -1841,16 +2012,16 @@ const Reloc = struct {
         section: Section.Index,
         node: MappedFile.Node.Index,
 
-        const @"null": Target = .{ .symbol = .null };
+        const @"null": Reloc.Target = .{ .symbol = .null };
 
-        const Tag = @typeInfo(Target).@"union".tag_type.?;
+        const Tag = @typeInfo(Reloc.Target).@"union".tag_type.?;
         const Payload = Payload: {
-            const info = @typeInfo(Target).@"union";
+            const info = @typeInfo(Reloc.Target).@"union";
             break :Payload @Union(.auto, null, info.field_names, info.field_types, &@splat(.{}));
         };
 
-        fn hasMoved(t: Target, elf: *const Elf) bool {
-            return switch (t) {
+        fn hasMoved(reloc_target: Reloc.Target, elf: *const Elf) bool {
+            return switch (reloc_target) {
                 .symbol => |sym_id| sym_id.hasMoved(elf),
                 .section => |shndx| if (shndx.ptr(elf).node.unwrap()) |node|
                     node.hasMoved(&elf.mf)
@@ -1860,8 +2031,8 @@ const Reloc = struct {
             };
         }
 
-        fn getOrCreateSymbol(t: Target, elf: *Elf) Error!Symbol.Id {
-            const shndx = switch (t) {
+        fn getOrCreateSymbol(reloc_target: Reloc.Target, elf: *Elf) Error!Symbol.Id {
+            const shndx = switch (reloc_target) {
                 .symbol => |sym_id| return sym_id,
                 .section => |shndx| shndx,
                 .node => |ni| elf.getNodeShndx(ni),
@@ -1869,8 +2040,8 @@ const Reloc = struct {
             return shndx.getOrCreateSymbol(elf);
         }
 
-        fn classifyValue(t: Target, elf: *const Elf) Symbol.ValueClass {
-            const shndx = switch (t) {
+        fn classifyValue(reloc_target: Reloc.Target, elf: *const Elf) Symbol.ValueClass {
+            const shndx = switch (reloc_target) {
                 .symbol => |sym_id| return sym_id.classifyValue(elf),
                 .section => |shndx| shndx,
                 .node => |ni| elf.getNodeShndx(ni),
@@ -1883,16 +2054,16 @@ const Reloc = struct {
             return .static;
         }
 
-        fn value(t: Target, elf: *const Elf) u64 {
-            return switch (t) {
+        fn value(reloc_target: Reloc.Target, elf: *const Elf) u64 {
+            return switch (reloc_target) {
                 .symbol => |sym_id| sym_id.value(elf),
                 .section => |shndx| shndx.vaddr(elf),
                 .node => |ni| elf.getNodeVAddr(ni),
             };
         }
 
-        fn pltEntry(t: Target, elf: *const Elf) ?PltEntry {
-            return switch (t) {
+        fn pltEntry(reloc_target: Reloc.Target, elf: *const Elf) ?PltEntry {
+            return switch (reloc_target) {
                 .symbol => |sym_id| switch (sym_id.unwrap()) {
                     .local => null,
                     .global => |gsi| gsi.pltEntry(elf),
@@ -1901,8 +2072,8 @@ const Reloc = struct {
             };
         }
 
-        fn firstReloc(t: Target, elf: *Elf) *Reloc.Index {
-            return switch (t) {
+        fn firstReloc(reloc_target: Reloc.Target, elf: *Elf) *Reloc.Index {
+            return switch (reloc_target) {
                 .symbol => |sym_id| &sym_id.index(elf).ptr(elf).first_target_reloc,
                 .section => |shndx| elf.section_first_target_reloc.getPtr(shndx).?,
                 .node => |ni| switch (elf.getNode(ni)) {
@@ -1946,43 +2117,44 @@ const Reloc = struct {
     /// "Simple" relocations are designed to cover the majority of cases. They can represent most
     /// relocations which either write 8-bit, 16-bit, 32-bit, or 64-bit integers, or which write one
     /// contiguous bit-field within such an integer (e.g. an instruction operand). For more details,
-    /// see `Simple`.
+    /// see `Reloc.Type.Simple`.
     ///
     /// "Special" relocations handle anything which does not fit into the above category, such as
     /// relocations which write multiple sequences of bits or which need to do unusual arithmetic on
     /// a symbol value. The representation is simply a big enum containing all of these exceptional
-    /// cases---see `Special`. This representation is in use when `Type.target == .special`.
+    /// cases---see `Reloc.Type.Special`. This representation is in use when
+    /// `Reloc.Type.target == .special`.
     const Type = bitpack struct(u18) {
         const none: Reloc.Type = .{ .target = .special, .action = .{ .special = .none } };
 
         /// Helper function for constructing a "simple" relocation type. This mainly exists to
         /// improve readability in the relocation lowering logic in `addRelocAssumeCapacity`.
-        fn simple(type_target: Reloc.Type.Target, action: Simple) Reloc.Type {
+        fn simple(type_target: Reloc.Type.Target, action: Reloc.Type.Simple) Reloc.Type {
             assert(type_target != .special);
             return .{ .target = type_target, .action = .{ .simple = action } };
         }
 
         /// Helper function for constructing a "special" relocation type. This mainly exists to
         /// improve readability in the relocation lowering logic in `addRelocAssumeCapacity`.
-        fn special(s: Special) Reloc.Type {
+        fn special(s: Reloc.Type.Special) Reloc.Type {
             return .{ .target = .special, .action = .{ .special = s } };
         }
 
-        /// See doc comment on `Target`.
+        /// See doc comment on `Reloc.Type.Target`.
         target: Reloc.Type.Target,
         /// If `target == .special`, the `special` field is used.
         ///
         /// Otherwise, the `.simple` field is used.
         action: bitpack union {
-            simple: Simple,
-            special: Special,
+            simple: Reloc.Type.Simple,
+            special: Reloc.Type.Special,
         },
 
         /// If a relocation is "special", indicates that using the value `.@"special"`.
         ///
-        /// Otherwise (for "simple" relocations), `Target` indicates the first step in computing the
-        /// relocation---whether we care about the target symbol's absolute address, its PC-relative
-        /// address, its PLT entry, etc.
+        /// Otherwise (for "simple" relocations), `Reloc.Type.Target` indicates the first step in
+        /// computing the relocation---whether we care about the target symbol's absolute address,
+        /// its PC-relative address, its PLT entry, etc.
         const Target = enum(u5) {
             /// This is a "special" relocation whose specific type is in the `action.special` field.
             special,
@@ -2031,8 +2203,9 @@ const Reloc = struct {
             gotoff_tlsgd,
         };
 
-        /// For a "simple" relocation, after the initial value is computed according to `Target`, a
-        /// `Simple` value communicates how to shift, truncate, and store that value into memory.
+        /// For a "simple" relocation, after the initial value is computed according to
+        /// `Reloc.Type.Target`, a `Reloc.Type.Simple` value communicates how to shift, truncate,
+        /// and store that value into memory.
         const Simple = bitpack struct(u13) {
             /// The field being written to, represented as a sequence of bits in a backing integer
             /// of 8, 16, 32, or 64 bits.
@@ -2054,7 +2227,7 @@ const Reloc = struct {
             /// This enum is not intended to be able to represent every possible bit field in the
             /// backing integer types. Instead, to keep `Reloc.Type` compact, fields are added to
             /// this enum only as needed. If the enum ever becomes full, some lesser-used tags can
-            /// have their handling moved into `Special` to free up space.
+            /// have their handling moved into `Reloc.Type.Special` to free up space.
             dest: enum(u6) {
                 @"8",
                 @"16",
@@ -2101,10 +2274,10 @@ const Reloc = struct {
                 signed,
             },
 
-            /// The relocation value (computed based on the `Target`) gets shifted to the right by
-            /// this amount. By default, the shifted-out bits can be anything, but tags ending in
-            /// "_exact" introduce a check that the shifted-out bits are all zeroes (an error is
-            /// emitted if not), similar to the behavior of `@shrExact`.
+            /// The relocation value (computed based on the `Reloc.Type.Target`) gets shifted to the
+            /// right by this amount. By default, the shifted-out bits can be anything, but tags
+            /// ending in "_exact" introduce a check that the shifted-out bits are all zeroes (an
+            /// error is emitted if not), similar to the behavior of `@shrExact`.
             shift: enum(u5) {
                 @"0",
                 @"2_exact",
@@ -2116,11 +2289,11 @@ const Reloc = struct {
                 @"52",
             },
 
-            /// Given a value (computed based on the `Target`), applies the shift and truncation
-            /// operations specified by `s`, then writes the result to the start of `dest_slice` as
-            /// specified by `s.dest`.
+            /// Given a value (computed based on the `Reloc.Type.Target`), applies the shift and
+            /// truncation operations specified by `s`, then writes the result to the start of
+            /// `dest_slice` as specified by `s.dest`.
             fn write(
-                s: Simple,
+                s: Reloc.Type.Simple,
                 val: u64,
                 dest_slice: []u8,
                 target_endian: std.lang.Endian,
@@ -2206,8 +2379,8 @@ const Reloc = struct {
         };
 
         /// Enum representing "special" relocation types, i.e. those which cannot be represented
-        /// just with `Target` and `Simple`. These relocations have completely custom handling in
-        /// the `Special.applyInner` function.
+        /// just with `Reloc.Type.Target` and `Reloc.Type.Simple`. These relocations have completely
+        /// custom handling in the `Reloc.Type.Special.applyInner` function.
         const Special = enum(u13) {
             none,
 
@@ -2230,10 +2403,10 @@ const Reloc = struct {
             sparc_got_op_hix22,
 
             fn applyInner(
-                s: Special,
+                s: Reloc.Type.Special,
                 elf: *Elf,
                 reloc_target: Reloc.Target,
-                reloc_addend: Addend,
+                reloc_addend: Reloc.Addend,
                 dest_vaddr: u64,
                 dest_slice: []u8,
             ) error{ RelocationMisaligned, RelocationOverflow }!void {
@@ -2958,10 +3131,10 @@ const Reloc = struct {
         }
     };
 
-    fn target(reloc: *const Reloc) Target {
+    fn target(reloc: *const Reloc) Reloc.Target {
         return switch (reloc.bits.target_tag) {
             inline else => |tag| @unionInit(
-                Target,
+                Reloc.Target,
                 @tagName(tag),
                 @field(reloc.target_payload, @tagName(tag)),
             ),
@@ -3273,7 +3446,7 @@ const DsoGlobals = struct {
         /// `.none` if the symbol is unversioned.
         version: DsoGlobals.String.Optional,
         type: std.elf.STT,
-        soname: Elf.String(.dynstr),
+        soname: Section.Merge.Entry.Ref(.dynstr),
         size: u64,
         /// This is usually unnecessary, but if a symbol is given a copy relocation (`R_*_COPY`) and
         /// so becomes a part of the executable's address space despite being defined by a different
@@ -3413,10 +3586,11 @@ fn ensureDynsymHashCapacity(elf: *Elf, max_dynsym_count: u32) Error!void {
             chains[0] = 0;
             for (1..cur_dynsym_count, chains[1..]) |dynsym_index_usize, *chain| {
                 const dynsym_index: u32 = @intCast(dynsym_index_usize);
-                const dynsym_name: String(.dynstr) = switch (elf.dynsymPtr(dynsym_index)) {
-                    inline else => |sym| @fromBackingInt(elf.targetLoad(&sym.name)),
-                };
-                const b = std.elf.hash.calculate(dynsym_name.slice(elf)) % buckets.len;
+                const dynsym_name_ref: Section.Merge.Entry.Ref(.dynstr) =
+                    @fromBackingInt(switch (elf.dynsymPtr(dynsym_index)) {
+                        inline else => |sym| elf.targetLoad(&sym.name),
+                    });
+                const b = std.elf.hash.calculate(dynsym_name_ref.slice(elf)) % buckets.len;
                 // Make this symbol the head of that bucket, and chain to the old head.
                 chain.* = buckets[b];
                 elf.targetStore(&buckets[b], dynsym_index);
@@ -3456,10 +3630,11 @@ fn populateDynsymHashEntry(elf: *Elf, dynsym_index: u32) void {
             const buckets: []info.Int() = trailing[0..@intCast(elf.targetLoad(&header.nbucket))];
             const chains: []info.Int() = trailing[@intCast(elf.targetLoad(&header.nbucket))..][0..@intCast(elf.targetLoad(&header.nchain))];
 
-            const dynsym_name: String(.dynstr) = switch (elf.dynsymPtr(dynsym_index)) {
-                inline else => |sym| @fromBackingInt(elf.targetLoad(&sym.name)),
-            };
-            const b = std.elf.hash.calculate(dynsym_name.slice(elf)) % buckets.len;
+            const dynsym_name_ref: Section.Merge.Entry.Ref(.dynstr) =
+                @fromBackingInt(switch (elf.dynsymPtr(dynsym_index)) {
+                    inline else => |sym| elf.targetLoad(&sym.name),
+                });
+            const b = std.elf.hash.calculate(dynsym_name_ref.slice(elf)) % buckets.len;
             // Make this symbol the head of that bucket, and chain to the old head.
             chains[dynsym_index] = buckets[b];
             elf.targetStore(&buckets[b], dynsym_index);
@@ -3497,10 +3672,11 @@ fn clearDynsymHashEntry(elf: *Elf, dynsym_index: u32) void {
             const buckets: []info.Int() = trailing[0..@intCast(elf.targetLoad(&header.nbucket))];
             const chains: []info.Int() = trailing[@intCast(elf.targetLoad(&header.nbucket))..][0..@intCast(elf.targetLoad(&header.nchain))];
 
-            const dynsym_name: String(.dynstr) = switch (elf.dynsymPtr(dynsym_index)) {
-                inline else => |sym| @fromBackingInt(elf.targetLoad(&sym.name)),
-            };
-            const b = std.elf.hash.calculate(dynsym_name.slice(elf)) % buckets.len;
+            const dynsym_name_ref: Section.Merge.Entry.Ref(.dynstr) =
+                @fromBackingInt(switch (elf.dynsymPtr(dynsym_index)) {
+                    inline else => |sym| elf.targetLoad(&sym.name),
+                });
+            const b = std.elf.hash.calculate(dynsym_name_ref.slice(elf)) % buckets.len;
 
             const next_dynsym_index = elf.targetLoad(&chains[dynsym_index]);
             elf.targetStore(&chains[dynsym_index], 0);
@@ -3544,34 +3720,60 @@ fn addLocalSymbol(elf: *Elf, opts: AddLocalSymbolOptions) Error!Symbol.LocalInde
     }});
 
     assert(opts.shndx != .UNDEF);
+    const shndx = try opts.shndx.toSection(elf);
 
     try elf.symtab.ensureUnusedCapacity(gpa, 1);
-    try elf.changed_symtab_index.ensureUnusedCapacity(gpa, 1);
-    try Section.Index.symtab.node(elf).ensureMinimumSize(gpa, &elf.mf, switch (elf.shdrPtr(.symtab)) {
-        inline else => |shdr, class| elf.targetLoad(&shdr.size) + @sizeOf(class.ElfN().Sym),
-    });
+    const new_symtab_len = elf.symtab.items.len + 1;
+    try elf.changed_symtab_index.ensureTotalCapacity(gpa, new_symtab_len);
+    try Section.Index.symtab.node(elf).ensureMinimumSize(
+        gpa,
+        &elf.mf,
+        @as(usize, switch (elf.identClass()) {
+            .NONE, _ => unreachable,
+            inline else => |class| @sizeOf(class.ElfN().Sym),
+        }) * new_symtab_len,
+    );
+    switch (elf.shndx.symtab_shndx) {
+        .UNDEF => {},
+        else => |symtab_shndx| try symtab_shndx.node(elf).ensureMinimumSize(
+            gpa,
+            &elf.mf,
+            @sizeOf(u32) * new_symtab_len,
+        ),
+    }
 
-    const name = try elf.string(.strtab, opts.name);
+    const name_ref: Section.Merge.Entry.Ref(.strtab) = try .fromString(opts.name, elf);
 
+    const new_index: Symbol.Index = @fromBackingInt(@intCast(elf.symtab.items.len));
     switch (elf.shdrPtr(.symtab)) {
         inline else => |shdr, class| {
-            const ent_size = @sizeOf(class.ElfN().Sym);
+            const Sym = class.ElfN().Sym;
+            const old_size = @as(usize, @sizeOf(Sym)) * @backingInt(new_index);
+            assert(old_size == elf.targetLoad(&shdr.size));
+            const new_size = old_size + @sizeOf(Sym);
+            const maybe_symtab_shndx: ?[]u32 = switch (elf.shndx.symtab_shndx) {
+                .UNDEF => null,
+                else => |symtab_shndx| symtab_shndx: {
+                    const shndx_size_ptr = &@field(elf.shdrPtr(symtab_shndx), @tagName(class)).size;
+                    const shndx_old_size = @as(usize, @sizeOf(u32)) * @backingInt(new_index);
+                    assert(shndx_old_size == elf.targetLoad(shndx_size_ptr));
+                    const shndx_new_size = shndx_old_size + @sizeOf(u32);
+                    elf.targetStore(shndx_size_ptr, @intCast(shndx_new_size));
+                    break :symtab_shndx @ptrCast(@alignCast(
+                        symtab_shndx.node(elf).slice(&elf.mf)[0..shndx_new_size],
+                    ));
+                },
+            };
 
             // `shdr.info` stores the index of the first global symbol. We will replace it with our
             // new local symbol, and move the global symbol to a new index at the end of the symtab.
             const local_index: Symbol.LocalIndex = @fromBackingInt(elf.targetLoad(&shdr.info));
             const target_index = local_index.index();
 
-            const old_size = elf.targetLoad(&shdr.size);
-            const new_size = old_size + ent_size;
-
-            assert(elf.symtab.items.len == @divExact(old_size, ent_size));
-
             elf.targetStore(&shdr.info, @backingInt(target_index) + 1);
-            elf.targetStore(&shdr.size, new_size);
+            elf.targetStore(&shdr.size, @intCast(new_size));
 
-            const new_index: Symbol.Index = @fromBackingInt(@intCast(elf.symtab.items.len));
-            elf.symtab.appendAssumeCapacity(undefined);
+            _ = elf.symtab.addOneAssumeCapacity();
 
             const target_sym = @field(elf.symPtr(target_index), @tagName(class));
 
@@ -3579,6 +3781,8 @@ fn addLocalSymbol(elf: *Elf, opts: AddLocalSymbolOptions) Error!Symbol.LocalInde
                 // Move the global at `target_index` to `new_index`. First the symtab entry...
                 const new_sym = @field(elf.symPtr(new_index), @tagName(class));
                 new_sym.* = target_sym.*;
+                if (maybe_symtab_shndx) |symtab_shndx|
+                    symtab_shndx[@backingInt(new_index)] = symtab_shndx[@backingInt(target_index)];
                 // ...then the `elf.symtab` metadata...
                 new_index.ptr(elf).* = target_index.ptr(elf).*;
                 // ...then update the `elf.globals` tracking.
@@ -3598,16 +3802,23 @@ fn addLocalSymbol(elf: *Elf, opts: AddLocalSymbolOptions) Error!Symbol.LocalInde
                 .next_sibling = .null,
             };
             target_sym.* = .{
-                .name = @backingInt(name),
+                .name = @backingInt(name_ref),
                 .value = @intCast(opts.value),
                 .size = @intCast(opts.size),
                 .info = .{ .type = opts.type, .bind = .LOCAL },
                 .other = .{ .visibility = .DEFAULT },
-                .shndx = opts.shndx.toSection().?,
+                .shndx = shndx,
             };
             if (elf.targetEndian() != std.lang.Endian.native) {
-                std.mem.byteSwap(class.ElfN().Sym, target_sym);
+                std.mem.byteSwap(Sym, target_sym);
             }
+            if (maybe_symtab_shndx) |symtab_shndx| elf.targetStore(
+                &symtab_shndx[@backingInt(target_index)],
+                switch (shndx) {
+                    else => 0,
+                    std.elf.SHN_XINDEX => opts.shndx.toSectionIndex().?,
+                },
+            ) else assert(shndx != std.elf.SHN_XINDEX);
 
             if (target_index.firstSibling(elf)) |first_sibling| {
                 switch (first_sibling.unwrap()) {
@@ -3642,13 +3853,26 @@ fn addGlobalSymbol(elf: *Elf, opts: Symbol.Global.AddOptions) (error{
 
     const gpa = elf.base.comp.gpa;
 
-    try elf.symtab.ensureUnusedCapacity(gpa, 1);
+    const new_symtab_len = elf.symtab.items.len + 1;
+    try elf.symtab.ensureTotalCapacity(gpa, new_symtab_len);
     try elf.globals.ensureUnusedCapacity(gpa, 1);
     try elf.globals_by_name.ensureUnusedCapacity(gpa, 1);
-
-    try Section.Index.symtab.node(elf).ensureMinimumSize(gpa, &elf.mf, switch (elf.shdrPtr(.symtab)) {
-        inline else => |shdr, class| elf.targetLoad(&shdr.size) + @sizeOf(class.ElfN().Sym),
-    });
+    try Section.Index.symtab.node(elf).ensureMinimumSize(
+        gpa,
+        &elf.mf,
+        @as(usize, switch (elf.identClass()) {
+            .NONE, _ => unreachable,
+            inline else => |class| @sizeOf(class.ElfN().Sym),
+        }) * new_symtab_len,
+    );
+    switch (elf.shndx.symtab_shndx) {
+        .UNDEF => {},
+        else => |symtab_shndx| try symtab_shndx.node(elf).ensureMinimumSize(
+            gpa,
+            &elf.mf,
+            @sizeOf(u32) * new_symtab_len,
+        ),
+    }
 
     const name = parseVersionedSymbolName(opts.name);
 
@@ -3676,9 +3900,9 @@ fn addGlobalSymbol(elf: *Elf, opts: Symbol.Global.AddOptions) (error{
             if (!default_gop.found_existing) {
                 // This symbol is becoming a default version.
                 default_gop.key_ptr.* = gsi;
-                const new_strtab_name = try elf.string(.strtab, opts.name);
+                const name_ref: Section.Merge.Entry.Ref(.strtab) = try .fromString(opts.name, elf);
                 switch (elf.symPtr(gsi.ptr(elf).symtab_index)) {
-                    inline else => |sym| elf.targetStore(&sym.name, @backingInt(new_strtab_name)),
+                    inline else => |sym| elf.targetStore(&sym.name, @backingInt(name_ref)),
                 }
                 force_apply_relocs = true;
             } else if (default_gop.key_ptr.* != gsi) {
@@ -3808,7 +4032,7 @@ fn addGlobalSymbol(elf: *Elf, opts: Symbol.Global.AddOptions) (error{
     assert(elf.globals.items.len == @backingInt(gsi));
     assert(elf.globals.addOneAssumeCapacity() == gsi.ptr(elf)); // populated later
 
-    const strtab_name = try elf.string(.strtab, opts.name);
+    const name_ref: Section.Merge.Entry.Ref(.strtab) = try .fromString(opts.name, elf);
 
     // Create a symbol in a default state: SHN_UNDEF STB_WEAK STV_DEFAULT. After that we'll populate
     // the correct values using `mergeGlobalSymbolVisibility` and `setGlobalSymbolValue`.
@@ -3822,13 +4046,13 @@ fn addGlobalSymbol(elf: *Elf, opts: Symbol.Global.AddOptions) (error{
         inline else => |shdr, class| {
             const Sym = class.ElfN().Sym;
             // Increase the symtab size...
-            const old_size = elf.targetLoad(&shdr.size);
-            assert(old_size == @backingInt(sym_index) * @sizeOf(Sym));
-            elf.targetStore(&shdr.size, old_size + @sizeOf(Sym));
+            const old_size = @as(usize, @sizeOf(Sym)) * @backingInt(sym_index);
+            assert(old_size == elf.targetLoad(&shdr.size));
+            elf.targetStore(&shdr.size, @intCast(old_size + @sizeOf(Sym)));
             // ...then populate the newly-valid symbol pointer
             const sym = @field(elf.symPtr(sym_index), @tagName(class));
             sym.* = .{
-                .name = @backingInt(strtab_name),
+                .name = @backingInt(name_ref),
                 .value = 0,
                 .size = 0,
                 .info = .{ .type = .NOTYPE, .bind = .WEAK },
@@ -3837,6 +4061,17 @@ fn addGlobalSymbol(elf: *Elf, opts: Symbol.Global.AddOptions) (error{
             };
             if (elf.targetEndian() != std.lang.Endian.native) {
                 std.mem.byteSwap(Sym, sym);
+            }
+            switch (elf.shndx.symtab_shndx) {
+                .UNDEF => {},
+                else => |symtab_shndx| {
+                    const shndx_size_ptr = &@field(elf.shdrPtr(symtab_shndx), @tagName(class)).size;
+                    const shndx_old_size = @as(usize, @sizeOf(u32)) * @backingInt(sym_index);
+                    assert(shndx_old_size == elf.targetLoad(shndx_size_ptr));
+                    const shndx_new_size = shndx_old_size + @sizeOf(u32);
+                    elf.targetStore(shndx_size_ptr, @intCast(shndx_new_size));
+                    @memset(symtab_shndx.node(elf).slice(&elf.mf)[shndx_old_size..shndx_new_size], 0);
+                },
             }
         },
     }
@@ -4097,11 +4332,10 @@ fn updateGlobalDynamic(elf: *Elf, orig_gsi: Symbol.Global.Index, force_apply_rel
         try elf.shndx.gnu_version.node(elf).ensureMinimumSize(gpa, &elf.mf, need_dynsym_len * 2);
         try elf.ensureDynsymHashCapacity(need_dynsym_len);
 
-        const dynstr_name: String(.dynstr) = name: {
-            // Explicitly reserve space first because that reservation could invalidate the name slice.
-            try elf.ensureAdditionalStringCapacity(.dynstr, gsi.name(elf).len);
-            break :name elf.stringAssumeCapacity(.dynstr, gsi.name(elf));
-        };
+        // Explicitly reserve space first because that reservation could invalidate the name slice.
+        try Section.Merge.Index.dynstr.ensureAdditionalCapacity(.@"1", gsi.name(elf).len, elf);
+        const name_ref: Section.Merge.Entry.Ref(.dynstr) =
+            .fromStringAssumeCapacity(gsi.name(elf), elf);
 
         const dynsym_index: u32 = switch (elf.shdrPtr(elf.shndx.dynsym)) {
             inline else => |shdr, class| new_dynsym_index: {
@@ -4119,7 +4353,7 @@ fn updateGlobalDynamic(elf: *Elf, orig_gsi: Symbol.Global.Index, force_apply_rel
 
                 // Populate the symbol name (the other fields are set later).
                 const sym = @field(elf.dynsymPtr(dynsym_index), @tagName(class));
-                elf.targetStore(&sym.name, @backingInt(dynstr_name));
+                elf.targetStore(&sym.name, @backingInt(name_ref));
 
                 break :new_dynsym_index dynsym_index;
             },
@@ -4246,6 +4480,7 @@ fn updateGlobalDynamic(elf: *Elf, orig_gsi: Symbol.Global.Index, force_apply_rel
             }
         },
         .copy_reloc => {
+            const bss_shndx = try elf.shndx.bss.toSection(elf);
             const dso_global = maybe_dso_global.?;
 
             try elf.shndx.bss.ensureAligned(elf, dso_global.alignment);
@@ -4307,7 +4542,7 @@ fn updateGlobalDynamic(elf: *Elf, orig_gsi: Symbol.Global.Index, force_apply_rel
             // table. We don't do it in the symtab, because if we did, `Symbol.Global.Index.defined`
             // would incorrectly believe there was actually a local definition.
             switch (elf.dynsymPtr(new_dynsym_index)) {
-                inline else => |dynsym| elf.targetStore(&dynsym.shndx, elf.shndx.bss.toSection().?),
+                inline else => |dynsym| elf.targetStore(&dynsym.shndx, bss_shndx),
             }
         },
         .canonical_plt => {
@@ -4337,13 +4572,12 @@ fn updateGlobalDynamic(elf: *Elf, orig_gsi: Symbol.Global.Index, force_apply_rel
         const dynsym_versym: std.elf.Versym = versym: {
             // If there's a definition, just use the version in the symbol name.
             if (gsi.defined(elf)) {
-                if (gsi.version(elf)) |orig_version_slice| {
+                if (gsi.version(elf)) |version| {
                     // We want to add the version to dynstr, but we need to explicitly reserve space
                     // first because that reservation could invalidate the version slice.
-                    try elf.ensureAdditionalStringCapacity(.dynstr, orig_version_slice.len);
-                    const version_dynstr = elf.stringAssumeCapacity(.dynstr, gsi.version(elf).?);
+                    try Section.Merge.Index.dynstr.ensureAdditionalCapacity(.@"1", version.len, elf);
                     break :versym .{
-                        .VERSION = try elf.verdefId(version_dynstr),
+                        .VERSION = try elf.verdefId(.fromStringAssumeCapacity(gsi.version(elf).?, elf)),
                         .HIDDEN = !gsi.isDefaultDefinition(elf),
                     };
                 }
@@ -4352,13 +4586,13 @@ fn updateGlobalDynamic(elf: *Elf, orig_gsi: Symbol.Global.Index, force_apply_rel
 
             // ...but if it's undefined, we need to consult the matching input DSO global.
             if (maybe_dso_global) |dso_global| {
-                if (dso_global.version.unwrap()) |version| {
-                    const version_dynstr = try elf.string(.dynstr, version.slice(&elf.dso_globals));
-                    break :versym .{
-                        .VERSION = try elf.verneedId(dso_global.soname, version_dynstr),
-                        .HIDDEN = false,
-                    };
-                }
+                if (dso_global.version.unwrap()) |version| break :versym .{
+                    .VERSION = try elf.verneedId(
+                        dso_global.soname,
+                        try .fromString(version.slice(&elf.dso_globals), elf),
+                    ),
+                    .HIDDEN = false,
+                };
             }
 
             // Otherwise, use `.LOCAL`, unless we emitted a copy relocation or canonical PLT entry,
@@ -4409,6 +4643,7 @@ fn setGlobalSymbolValue(elf: *Elf, gsi: Symbol.Global.Index, new: struct {
     shndx: Section.Index,
     is_common: bool,
 }) Error!void {
+    const shndx = try new.shndx.toSection(elf);
     const global_ptr = gsi.ptr(elf);
     const symbol_ptr = global_ptr.symtab_index.ptr(elf);
 
@@ -4443,7 +4678,20 @@ fn setGlobalSymbolValue(elf: *Elf, gsi: Symbol.Global.Index, new: struct {
         inline else => |sym| {
             elf.targetStore(&sym.value, @intCast(new.value));
             if (new.size) |size| elf.targetStore(&sym.size, @intCast(size));
-            elf.targetStore(&sym.shndx, new.shndx.toSection().?);
+            elf.targetStore(&sym.shndx, shndx);
+            switch (elf.shndx.symtab_shndx) {
+                .UNDEF => assert(shndx != std.elf.SHN_XINDEX),
+                else => |symtab_shndx| elf.targetStore(
+                    @as(*u32, @ptrCast(@alignCast(
+                        symtab_shndx.node(elf).slice(&elf.mf)[@as(usize, @sizeOf(u32)) *
+                            @backingInt(global_ptr.symtab_index) ..][0..4],
+                    ))),
+                    switch (shndx) {
+                        else => 0,
+                        std.elf.SHN_XINDEX => new.shndx.toSectionIndex().?,
+                    },
+                ),
+            }
             if (new.type) |@"type"| {
                 const old_bind = elf.targetLoad(&sym.info).bind;
                 elf.targetStore(&sym.info, .{
@@ -4712,24 +4960,25 @@ const Symbol = struct {
     /// If `node` is not `.none`, this list contains all symbols within that node.
     /// Otherwise if this is a bss/tbss symbol, this list contains all bss/tbss symbols.
     /// Otherwise this is `.null` for absolute and undefined symbols.
-    next_sibling: Id,
+    next_sibling: Symbol.Id,
 
     const Global = struct {
         status: bitpack struct(u8) {
             /// We cannot reliably recover this information from the symbol table, because symbols
             /// with visibility `STV_HIDDEN` are "demoted" to `STB_LOCAL` binding, yet we must still
             /// consider them strong or weak for the purposes of the link.
-            bind: Global.Bind,
+            bind: Symbol.Global.Bind,
             is_common: bool,
             /// Initially set to `false`. If a relocation is added which targets this symbol and
             /// wants it to have a statically-known value, this flag is set to signal to
             /// `updateGlobalDynamic` that it may need to create a copy relocation.
             want_static_value: bool,
-            /// Every entry in `.dynsym` is "owned" by exactly one `Global`. If this flag is set,
-            /// then `Global.dynsym_index` is non-zero and refers to a dynsym entry owned by this
-            /// global. Otherwise, if `Global.dynsym_index` is non-zero, this `Global` is an "alias"
-            /// of a default version of this symbol (e.g. 'foo' is an alias of 'foo@@version') and
-            /// `Global.dynsym_index` refers to that symbol's dynsym entry
+            /// Every entry in `.dynsym` is "owned" by exactly one `Symbol.Global`. If this flag is
+            /// set, then `Symbol.Global.dynsym_index` is non-zero and refers to a dynsym entry
+            /// owned by this global. Otherwise, if `Symbol.Global.dynsym_index` is non-zero, this
+            /// `Symbol.Global` is an "alias" of a default version of this symbol (e.g. 'foo' is an
+            /// alias of 'foo@@version') and `Symbol.Global.dynsym_index` refers to that symbol's
+            /// dynsym entry
             owns_dynsym: bool,
             any_static_target_relocs: bool,
             any_static_relative_target_relocs: bool,
@@ -4744,7 +4993,7 @@ const Symbol = struct {
 
         /// The previous entry in the same linked list as `Symbol.next_sibling`. This only exists
         /// for global symbols because local symbols never need to be removed.
-        prev_sibling: Id,
+        prev_sibling: Symbol.Id,
 
         /// The logical key of `Elf.globals_by_name`. Although versioned symbol names are stored in
         /// the form "foo@version" or "foo@@version" in the symbol table, it is generally convenient
@@ -4757,7 +5006,7 @@ const Symbol = struct {
                 elf: *const Elf,
                 pub fn eql(ctx: Adapter, lhs_key: VersionedName, _: void, rhs_index: usize) bool {
                     const elf = ctx.elf;
-                    const rhs_gsi: Global.Index = @fromBackingInt(@intCast(rhs_index));
+                    const rhs_gsi: Symbol.Global.Index = @fromBackingInt(@intCast(rhs_index));
 
                     if (!std.mem.eql(u8, lhs_key.name, rhs_gsi.name(elf))) return false;
 
@@ -4786,7 +5035,7 @@ const Symbol = struct {
             pub fn eql(
                 ctx: DefaultVersionAdapter,
                 lhs_name: []const u8,
-                rhs_gsi: Global.Index,
+                rhs_gsi: Symbol.Global.Index,
                 _: usize,
             ) bool {
                 const elf = ctx.elf;
@@ -4801,15 +5050,15 @@ const Symbol = struct {
         const Index = enum(u32) {
             _,
 
-            fn ptr(gsi: Global.Index, elf: *const Elf) *Global {
+            fn ptr(gsi: Symbol.Global.Index, elf: *const Elf) *Symbol.Global {
                 return &elf.globals.items[@backingInt(gsi)];
             }
 
-            fn id(gsi: Global.Index) Id {
+            fn id(gsi: Symbol.Global.Index) Symbol.Id {
                 return .{ .kind = .global, .raw = @intCast(@backingInt(gsi)) };
             }
 
-            fn pltEntry(gsi: Global.Index, elf: *const Elf) ?PltEntry {
+            fn pltEntry(gsi: Symbol.Global.Index, elf: *const Elf) ?PltEntry {
                 const plt_entry: PltEntry = @fromBackingInt(@intCast(
                     elf.plt.getIndex(gsi.resolveAlias(elf)) orelse return null,
                 ));
@@ -4818,26 +5067,26 @@ const Symbol = struct {
 
             /// Does not traverse aliases: if 'foo' is an alias for 'foo@@version', then `false`
             /// will be returned for 'foo', even though 'foo@@version' is defined.
-            fn defined(gsi: Global.Index, elf: *const Elf) bool {
+            fn defined(gsi: Symbol.Global.Index, elf: *const Elf) bool {
                 return gsi.ptr(elf).symtab_index.shndx(elf) != .UNDEF;
             }
 
-            fn rawName(gsi: Global.Index, elf: *const Elf) String(.strtab) {
-                return switch (elf.symPtr(gsi.ptr(elf).symtab_index)) {
-                    inline else => |sym| @fromBackingInt(elf.targetLoad(&sym.name)),
-                };
+            fn rawName(gsi: Symbol.Global.Index, elf: *const Elf) Section.Merge.Entry.Ref(.strtab) {
+                return @fromBackingInt(switch (elf.symPtr(gsi.ptr(elf).symtab_index)) {
+                    inline else => |sym| elf.targetLoad(&sym.name),
+                });
             }
-            fn name(gsi: Global.Index, elf: *const Elf) []const u8 {
+            fn name(gsi: Symbol.Global.Index, elf: *const Elf) []const u8 {
                 return parseVersionedSymbolName(gsi.rawName(elf).slice(elf)).name;
             }
-            fn version(gsi: Global.Index, elf: *const Elf) ?[]const u8 {
+            fn version(gsi: Symbol.Global.Index, elf: *const Elf) ?[]const u8 {
                 return parseVersionedSymbolName(gsi.rawName(elf).slice(elf)).version;
             }
-            fn isDefaultDefinition(gsi: Global.Index, elf: *const Elf) bool {
+            fn isDefaultDefinition(gsi: Symbol.Global.Index, elf: *const Elf) bool {
                 return parseVersionedSymbolName(gsi.rawName(elf).slice(elf)).is_default_version;
             }
 
-            fn dynsymIndex(gsi: Global.Index, elf: *const Elf) ?u32 {
+            fn dynsymIndex(gsi: Symbol.Global.Index, elf: *const Elf) ?u32 {
                 const dynsym_index = gsi.ptr(elf).dynsym_index;
                 if (dynsym_index == 0) {
                     return null;
@@ -4864,7 +5113,7 @@ const Symbol = struct {
             ///
             /// See also `findAliaser`, which maps in the opposite direction, i.e. given a global,
             /// returns all globals which alias it.
-            fn resolveAlias(gsi: Global.Index, elf: *const Elf) Global.Index {
+            fn resolveAlias(gsi: Symbol.Global.Index, elf: *const Elf) Symbol.Global.Index {
                 if (elf.ehdrType() == .REL) {
                     // It's too early to combine 'foo@@v' with 'foo'---let the final static linker
                     // invocation do that.
@@ -4876,10 +5125,10 @@ const Symbol = struct {
                     return gsi;
                 }
 
-                const default_gsi: Global.Index = default_gsi: {
+                const default_gsi: Symbol.Global.Index = default_gsi: {
                     if (elf.default_version_globals.getIndexAdapted(
                         gsi.name(elf),
-                        @as(Global.DefaultVersionAdapter, .{ .elf = elf }),
+                        @as(Symbol.Global.DefaultVersionAdapter, .{ .elf = elf }),
                     )) |index| {
                         break :default_gsi elf.default_version_globals.keys()[index];
                     }
@@ -4920,7 +5169,7 @@ const Symbol = struct {
             /// Effectively the opposite of `resolveAlias`; given a global symbol, returns the index
             /// of the single other global which aliases it, if any. The signature of this function
             /// implies that each global may have at most one global which is an alias for it.
-            fn findAliaser(gsi: Global.Index, elf: *Elf) ?Global.Index {
+            fn findAliaser(gsi: Symbol.Global.Index, elf: *Elf) ?Symbol.Global.Index {
                 if (gsi.version(elf) == null) {
                     return null;
                 }
@@ -4939,8 +5188,8 @@ const Symbol = struct {
 
             /// Like `dynsymIndex`, except also returns `null` if `gsi` is the unversioned alias for
             /// a default symbol version. This means that for each dynsym entry, there is exactly
-            /// one `Global` which will return that dynsym index here.
-            fn ownedDynsymIndex(gsi: Global.Index, elf: *Elf) ?u32 {
+            /// one `Symbol.Global` which will return that dynsym index here.
+            fn ownedDynsymIndex(gsi: Symbol.Global.Index, elf: *Elf) ?u32 {
                 if (gsi.ptr(elf).status.owns_dynsym) {
                     const dynsym_index = gsi.ptr(elf).dynsym_index;
                     assert(dynsym_index != 0);
@@ -4954,7 +5203,7 @@ const Symbol = struct {
             ///
             /// Returns `true` if any relocations were updated, in which case relocations targeting
             /// `gsi` must be re-applied by the caller.
-            fn updateDynamicTargetRelocs(gsi: Global.Index, elf: *Elf) Error!bool {
+            fn updateDynamicTargetRelocs(gsi: Symbol.Global.Index, elf: *Elf) Error!bool {
                 const trace = tracy.trace(@src());
                 defer trace.end();
 
@@ -5003,10 +5252,10 @@ const Symbol = struct {
                 none = std.math.maxInt(u32),
                 _,
 
-                fn wrap(gsi: Global.Index) Global.Index.Optional {
+                fn wrap(gsi: Symbol.Global.Index) Symbol.Global.Index.Optional {
                     return @bitCast(gsi);
                 }
-                fn unwrap(ogsi: Global.Index.Optional) ?Global.Index {
+                fn unwrap(ogsi: Symbol.Global.Index.Optional) ?Symbol.Global.Index {
                     return switch (ogsi) {
                         .none => null,
                         _ => @bitCast(ogsi),
@@ -5024,7 +5273,7 @@ const Symbol = struct {
             value: u64,
             size: u64,
             type: std.elf.STT,
-            bind: Global.Bind,
+            bind: Symbol.Global.Bind,
             visibility: std.elf.STV,
             shndx: Section.Index,
         };
@@ -5033,9 +5282,9 @@ const Symbol = struct {
     /// An index directly into the symtab. These values are not stable (global symbols are sometimes
     /// moved to new locations in the symtab) and therefore should only be used ephemerally.
     ///
-    /// Local symbols *do* have stable indices into the symtab; see `LocalIndex`.
+    /// Local symbols *do* have stable indices into the symtab; see `Symbol.LocalIndex`.
     ///
-    /// For a stable reference to an arbitrary symbol, see `Id`.
+    /// For a stable reference to an arbitrary symbol, see `Symbol.Id`.
     const Index = enum(u32) {
         null = 0,
         _,
@@ -5057,7 +5306,7 @@ const Symbol = struct {
         }
 
         /// Returns the head of the linked list of symbols containing this symbol.
-        fn firstSibling(symbol: Symbol.Index, elf: *const Elf) ?*Id {
+        fn firstSibling(symbol: Symbol.Index, elf: *const Elf) ?*Symbol.Id {
             const symbol_ptr = symbol.ptr(elf);
             const parent_shndx = parent_shndx: {
                 const symbol_ni = symbol_ptr.node.unwrap() orelse switch (symbol.shndx(elf)) {
@@ -5088,9 +5337,9 @@ const Symbol = struct {
         }
     };
 
-    /// A `LocalIndex` is a raw index into the symtab like `Index`, but it guarantees that the
-    /// symbol in question has STB_LOCAL binding, which guarantees that its symtab index is stable
-    /// so can be stored long-term without needing to be updated
+    /// A `Symbol.LocalIndex` is a raw index into the symtab like `Symbol.Index`, but it guarantees
+    /// that the symbol in question has STB_LOCAL binding, which guarantees that its symtab index is
+    /// stable so can be stored long-term without needing to be updated
     ///
     /// This is because symbols which have STB_LOCAL binding in the output file gain fixed symtab
     /// indices, thanks to a combination of a few factors:
@@ -5102,11 +5351,11 @@ const Symbol = struct {
         null = 0,
         _,
 
-        fn index(lsi: LocalIndex) Index {
+        fn index(lsi: Symbol.LocalIndex) Symbol.Index {
             return @bitCast(lsi);
         }
 
-        fn id(lsi: LocalIndex) Id {
+        fn id(lsi: Symbol.LocalIndex) Symbol.Id {
             return .{ .kind = .local, .raw = @intCast(@backingInt(lsi)) };
         }
     };
@@ -5116,7 +5365,7 @@ const Symbol = struct {
         kind: enum(u1) { local, global },
         raw: u31,
 
-        const @"null" = LocalIndex.null.id();
+        const @"null" = Symbol.LocalIndex.null.id();
 
         fn unwrap(symbol: Symbol.Id) union(enum) {
             local: Symbol.LocalIndex,
@@ -5128,7 +5377,7 @@ const Symbol = struct {
             };
         }
 
-        pub fn toTypeErased(symbol: Symbol.Id) link.File.SymbolId {
+        fn toTypeErased(symbol: Symbol.Id) link.File.SymbolId {
             return @bitCast(symbol);
         }
         pub fn fromTypeErased(symbol: link.File.SymbolId) Symbol.Id {
@@ -5234,7 +5483,7 @@ const Symbol = struct {
             return false;
         }
 
-        fn classifyValue(symbol: Symbol.Id, elf: *const Elf) ValueClass {
+        fn classifyValue(symbol: Symbol.Id, elf: *const Elf) Symbol.ValueClass {
             const comp = elf.base.comp;
 
             const resolved_sym = symbol.resolveAlias(elf);
@@ -5307,10 +5556,10 @@ fn globalByName(elf: *const Elf, name: Symbol.Global.VersionedName) ?Symbol.Glob
     return @fromBackingInt(@intCast(index_raw));
 }
 fn globalBySym(elf: *Elf, sym_index: Symbol.Index) Symbol.Global.Index {
-    const raw_name: String(.strtab) = switch (elf.symPtr(sym_index)) {
-        inline else => |sym| @fromBackingInt(elf.targetLoad(&sym.name)),
-    };
-    const name = parseVersionedSymbolName(raw_name.slice(elf));
+    const name_ref: Section.Merge.Entry.Ref(.strtab) = @fromBackingInt(switch (elf.symPtr(sym_index)) {
+        inline else => |sym| elf.targetLoad(&sym.name),
+    });
+    const name = parseVersionedSymbolName(name_ref.slice(elf));
     return elf.globalByName(.{ .name = name.name, .version = name.version }).?;
 }
 fn globalByDynsym(elf: *Elf, dynsym_index: u32) Symbol.Global.Index {
@@ -5322,10 +5571,11 @@ fn globalByDynsym(elf: *Elf, dynsym_index: u32) Symbol.Global.Index {
     }
     // For all other symbols, we can just take the name of the dynamic symbol table entry, and look
     // up the global with that name.
-    const name: String(.dynstr) = switch (elf.dynsymPtr(dynsym_index)) {
-        inline else => |dynsym| @fromBackingInt(elf.targetLoad(&dynsym.name)),
-    };
-    const gsi = elf.globalByName(.{ .name = name.slice(elf), .version = null }).?;
+    const name_ref: Section.Merge.Entry.Ref(.dynstr) =
+        @fromBackingInt(switch (elf.dynsymPtr(dynsym_index)) {
+            inline else => |dynsym| elf.targetLoad(&dynsym.name),
+        });
+    const gsi = elf.globalByName(.{ .name = name_ref.slice(elf), .version = null }).?;
     assert(gsi.ownedDynsymIndex(elf) == dynsym_index);
     return gsi;
 }
@@ -5541,115 +5791,6 @@ pub fn uavSymbol(
     return umi.zav(elf).symbol().id().toTypeErased();
 }
 
-const StringSection = enum {
-    shstrtab,
-    strtab,
-    dynstr,
-    fn shndx(s: StringSection, elf: *const Elf) Section.Index {
-        return switch (s) {
-            .strtab => .strtab,
-            .shstrtab => .shstrtab,
-            .dynstr => elf.shndx.dynstr,
-        };
-    }
-};
-fn String(section: StringSection) type {
-    return enum(u32) {
-        empty = 0,
-        _,
-
-        fn slice(str: @This(), elf: *const Elf) [:0]const u8 {
-            const section_node = section.shndx(elf).node(elf);
-            const overlong = section_node.sliceConst(&elf.mf)[@backingInt(str)..];
-            return overlong[0..std.mem.findScalar(u8, overlong, 0).? :0];
-        }
-    };
-}
-fn string(elf: *Elf, comptime section: StringSection, key: []const u8) Error!String(section) {
-    if (key.len == 0) {
-        // Special case to allow calls from `initHeaders` before the strtab is initialized.
-        return .empty;
-    }
-    const st: *StringTable = &@field(elf, @tagName(section));
-    try st.ensureAdditionalCapacity(elf, section.shndx(elf), key.len);
-    return @fromBackingInt(st.getAssumeCapacity(elf, section.shndx(elf), key));
-}
-fn ensureAdditionalStringCapacity(elf: *Elf, comptime section: StringSection, string_len: usize) Error!void {
-    const st: *StringTable = &@field(elf, @tagName(section));
-    try st.ensureAdditionalCapacity(elf, section.shndx(elf), string_len);
-}
-fn stringAssumeCapacity(elf: *Elf, comptime section: StringSection, key: []const u8) String(section) {
-    const st: *StringTable = &@field(elf, @tagName(section));
-    return @fromBackingInt(st.getAssumeCapacity(elf, section.shndx(elf), key));
-}
-/// Like `string`, but asserts that the string is already in `section`.
-fn stringExisting(elf: *Elf, comptime section: StringSection, key: []const u8) String(section) {
-    const st: *StringTable = &@field(elf, @tagName(section));
-    return @fromBackingInt(st.getExisting(elf, section.shndx(elf), key));
-}
-
-const StringTable = struct {
-    map: std.array_hash_map.Custom(u32, void, void, true),
-
-    const Adapter = struct {
-        slice: []const u8,
-
-        pub fn eql(adapter: Adapter, lhs_key: []const u8, rhs_key: u32, rhs_index: usize) bool {
-            _ = rhs_index;
-            return std.mem.startsWith(u8, adapter.slice[rhs_key..], lhs_key) and
-                adapter.slice[rhs_key + lhs_key.len] == 0;
-        }
-
-        pub fn hash(_: Adapter, key: []const u8) u32 {
-            assert(std.mem.findScalar(u8, key, 0) == null);
-            return std.array_hash_map.hashString(key);
-        }
-    };
-
-    fn getExisting(st: *StringTable, elf: *Elf, shndx: Section.Index, key: []const u8) u32 {
-        if (key.len == 0) return 0;
-        const slice_const = shndx.node(elf).sliceConst(&elf.mf);
-        const adapter: StringTable.Adapter = .{ .slice = slice_const };
-        return st.map.getKeyAdapted(key, adapter).?;
-    }
-
-    fn ensureAdditionalCapacity(st: *StringTable, elf: *Elf, shndx: Section.Index, string_len: usize) Error!void {
-        const gpa = elf.base.comp.gpa;
-        const ni = shndx.node(elf);
-        try st.map.ensureUnusedCapacity(gpa, 1);
-        const size: u64 = switch (elf.shdrPtr(shndx)) {
-            inline else => |shdr| elf.targetLoad(&shdr.size),
-        };
-        try ni.ensureMinimumSize(gpa, &elf.mf, size + string_len + 1);
-    }
-
-    fn getAssumeCapacity(st: *StringTable, elf: *Elf, shndx: Section.Index, key: []const u8) u32 {
-        // If we are in `initHeaders` the strtab might not be initalized yet, so we need to special
-        // case the empty string.
-        if (key.len == 0) return 0;
-
-        const ni = shndx.node(elf);
-        const slice_const = ni.sliceConst(&elf.mf);
-        const gop = st.map.getOrPutAssumeCapacityAdapted(
-            key,
-            StringTable.Adapter{ .slice = slice_const },
-        );
-        if (gop.found_existing) return gop.key_ptr.*;
-        const offset: u32 = switch (elf.shdrPtr(shndx)) {
-            inline else => |shdr| offset: {
-                const old_size = elf.targetLoad(&shdr.size);
-                elf.targetStore(&shdr.size, @intCast(old_size + key.len + 1));
-                break :offset @intCast(old_size);
-            },
-        };
-        const slice = ni.slice(&elf.mf)[offset..];
-        @memcpy(slice[0..key.len], key);
-        slice[key.len] = 0;
-        gop.key_ptr.* = offset;
-        return offset;
-    }
-};
-
 pub fn open(
     arena: std.mem.Allocator,
     comp: *Compilation,
@@ -5782,15 +5923,14 @@ fn create(
             .debug_frame = .UNDEF,
             .debug_info = .UNDEF,
             .debug_line = .UNDEF,
-            .debug_line_str = .UNDEF,
             .debug_rnglists = .UNDEF,
-            .debug_str = .UNDEF,
             .debug_str_offsets = .UNDEF,
+            .bss = .UNDEF,
+            .tbss = .UNDEF,
             .init_array = .UNDEF,
             .fini_array = .UNDEF,
             .preinit_array = .UNDEF,
-            .bss = .UNDEF,
-            .tbss = .UNDEF,
+            .symtab_shndx = .UNDEF,
         },
         .dynamic = .{
             .flags = 0,
@@ -5822,13 +5962,9 @@ fn create(
         .bss_moved = false,
         .section_first_target_reloc = .empty,
 
-        .init_fini_priorities = .{
-            .init_array = try .create(arena),
-            .fini_array = try .create(arena),
-        },
-        .shstrtab = .{ .map = .empty },
-        .strtab = .{ .map = .empty },
-        .dynstr = .{ .map = .empty },
+        .init_array_priorities = try .create(arena),
+        .fini_array_priorities = try .create(arena),
+
         .got = .empty,
         .plt = .empty,
         .plt_first_reloc = .none,
@@ -5868,6 +6004,8 @@ fn create(
             .relocs = .empty,
             .pending_reloc_index = 0,
         },
+        .debug_line_str_msi = undefined,
+        .debug_str_msi = undefined,
         .dwarf_str_offsets = .{
             .first_target_reloc = .none,
             .relocs = .empty,
@@ -5913,9 +6051,6 @@ pub fn deinit(elf: *Elf) void {
     elf.dso_globals.string_bytes.deinit(gpa);
     elf.dso_globals.symbols.deinit(gpa);
     elf.dso_globals.default_sym_vers.deinit(gpa);
-    elf.shstrtab.map.deinit(gpa);
-    elf.strtab.map.deinit(gpa);
-    elf.dynstr.map.deinit(gpa);
     elf.got.deinit(gpa);
     elf.plt.deinit(gpa);
     elf.needed.deinit(gpa);
@@ -6123,10 +6258,18 @@ fn initHeaders(
     const nobits_shnum: u32 =
         @as(u32, 1) + @intFromBool(comp.config.any_non_single_threaded);
 
+    const expected_merge_sections_len = @as(usize, 2) + // .shstrtab, .strtab
+        @intFromBool(have_dynamic) + // .dynstr
+        @as(usize, switch (comp.config.debug_format) {
+            .strip => 0,
+            .dwarf => 2, // .debug_line_str, .debug_str
+            .code_view, .nsdi => unreachable,
+        });
     const expected_nodes_len = @as(usize, if (is_archive) 3 else 0) + // .archive, .archive_header, .archive_elf_member_header
         3 + // `.elf`, `.ehdr`, and `.shdr` nodes
         (shnum - 1 - nobits_shnum) + // -1 because the SHN_UNDEF shdr does not have a `.section` node
         (phnum -| 1) + // -1 because the GNU_STACK phdr does not have a `.segment` node
+        expected_merge_sections_len +
         @intFromBool(have_eh_frame and @"type" != .REL); // eh_frame_footer
 
     try elf.nodes.ensureTotalCapacity(gpa, expected_nodes_len);
@@ -6134,6 +6277,7 @@ fn initHeaders(
     try elf.phdrs.resize(gpa, phnum);
     try elf.symtab.ensureTotalCapacity(gpa, 1);
     try elf.section_first_target_reloc.ensureUnusedCapacity(gpa, 3); // .got_plt, .eh_frame, .got
+    try elf.merge_sections.ensureUnusedCapacity(gpa, expected_merge_sections_len);
     try elf.section_by_name.ensureUnusedCapacity(gpa, shnum - 1); // -1 to exclude SHN_UNDEF
 
     if (is_archive) {
@@ -6381,7 +6525,7 @@ fn initHeaders(
                 // Any which end up non-empty will have their size populated (and their type set to
                 // `PT_LOAD`) by the segment virtual address space allocation logic.
                 const phdr: []ElfN.Phdr = @ptrCast(@alignCast(
-                    elf.ni.phdr.slice(&elf.mf)[0 .. phnum * @sizeOf(ElfN.Phdr)],
+                    elf.ni.phdr.slice(&elf.mf)[0 .. @as(usize, @sizeOf(ElfN.Phdr)) * phnum],
                 ));
 
                 phdr[phndx.phdr] = .{
@@ -6512,7 +6656,7 @@ fn initHeaders(
 
             const sh_undef: *ElfN.Shdr = @ptrCast(@alignCast(elf.ni.shdr.slice(&elf.mf)));
             sh_undef.* = .{
-                .name = @backingInt(String(.shstrtab).empty),
+                .name = @backingInt(Section.Merge.Entry.Ref(.shstrtab).empty),
                 .type = .NULL,
                 .flags = .{ .shf = .{} },
                 .addr = 0,
@@ -6541,7 +6685,7 @@ fn initHeaders(
             }));
             const symtab_null = @field(elf.symPtr(.null), @tagName(ct_class));
             symtab_null.* = .{
-                .name = @backingInt(String(.strtab).empty),
+                .name = @backingInt(Section.Merge.Entry.Ref(.strtab).empty),
                 .value = 0,
                 .size = 0,
                 .info = .{ .type = .NOTYPE, .bind = .LOCAL },
@@ -6561,7 +6705,7 @@ fn initHeaders(
         .node_align = node_block_align,
         .manual_size = true,
     }));
-    Section.Index.shstrtab.node(elf).slice(&elf.mf)[0] = 0;
+    assert(.shstrtab == try Section.Merge.getOrCreateAssumeCapacity(.shstrtab, .strtab, .@"1", elf));
 
     try Section.Index.symtab.rename(elf, ".symtab");
     try Section.Index.shstrtab.rename(elf, ".shstrtab");
@@ -6574,7 +6718,7 @@ fn initHeaders(
         .node_align = node_block_align,
         .manual_size = true,
     }));
-    Section.Index.strtab.node(elf).slice(&elf.mf)[0] = 0;
+    assert(.strtab == try Section.Merge.getOrCreateAssumeCapacity(.strtab, .strtab, .@"1", elf));
     switch (elf.shdrPtr(.symtab)) {
         inline else => |shdr| elf.targetStore(&shdr.link, @backingInt(Section.Index.strtab)),
     }
@@ -6710,7 +6854,8 @@ fn initHeaders(
                 .node_align = node_block_align,
                 .manual_size = true,
             });
-            dynstr_shndx.node(elf).slice(&elf.mf)[0] = 0;
+            assert(.dynstr ==
+                try Section.Merge.getOrCreateAssumeCapacity(dynstr_shndx, .strtab, .@"1", elf));
             elf.shndx.dynstr = dynstr_shndx;
 
             switch (class) {
@@ -6722,7 +6867,7 @@ fn initHeaders(
                         .type = .DYNSYM,
                         .flags = .{ .ALLOC = true },
                         .size = @sizeOf(Sym) * 1,
-                        .link = dynstr_shndx.toSection().?,
+                        .link = dynstr_shndx.toSectionIndex().?,
                         .info = 1,
                         .addralign = addr_align,
                         .entsize = @sizeOf(Sym),
@@ -6731,7 +6876,7 @@ fn initHeaders(
                     });
                     const dynsym_null = @field(elf.dynsymPtr(0), @tagName(ct_class));
                     dynsym_null.* = .{
-                        .name = @backingInt(String(.dynstr).empty),
+                        .name = @backingInt(Section.Merge.Entry.Ref(.dynstr).empty),
                         .value = 0,
                         .size = 0,
                         .info = .{ .type = .NOTYPE, .bind = .LOCAL },
@@ -6752,7 +6897,7 @@ fn initHeaders(
                 .name = ".rela.dyn",
                 .type = .RELA,
                 .flags = .{ .ALLOC = true },
-                .link = elf.shndx.dynsym.toSection().?,
+                .link = elf.shndx.dynsym.toSectionIndex().?,
                 .addralign = addr_align,
                 .entsize = rela_size,
                 .node_align = node_block_align,
@@ -6762,8 +6907,9 @@ fn initHeaders(
                 .name = ".rela.plt",
                 .type = .RELA,
                 .flags = .{ .ALLOC = true, .INFO_LINK = true },
-                .link = elf.shndx.dynsym.toSection().?,
-                .info = (if (plt.got_plt != null) elf.shndx.got_plt else elf.shndx.plt).toSection().?,
+                .link = elf.shndx.dynsym.toSectionIndex().?,
+                .info = (if (plt.got_plt != null) elf.shndx.got_plt else elf.shndx.plt)
+                    .toSectionIndex().?,
                 .addralign = addr_align,
                 .entsize = rela_size,
                 .node_align = node_block_align,
@@ -6773,7 +6919,7 @@ fn initHeaders(
                 .name = ".dynamic",
                 .type = .DYNAMIC,
                 .flags = .{ .ALLOC = true, .WRITE = true },
-                .link = dynstr_shndx.toSection().?,
+                .link = dynstr_shndx.toSectionIndex().?,
                 .entsize = @intCast(addr_align.toByteUnits() * 2),
                 .addralign = addr_align,
                 .manual_size = true,
@@ -6784,7 +6930,7 @@ fn initHeaders(
                 .type = .GNU_VERSYM,
                 .flags = .{ .ALLOC = true },
                 .size = @sizeOf(std.elf.Versym), // "null" dynsym entry
-                .link = elf.shndx.dynsym.toSection().?,
+                .link = elf.shndx.dynsym.toSectionIndex().?,
                 .addralign = .@"2",
                 .entsize = @sizeOf(std.elf.Versym),
                 .manual_size = true,
@@ -6795,7 +6941,7 @@ fn initHeaders(
                 .name = ".gnu.version_d",
                 .type = .GNU_VERDEF,
                 .flags = .{ .ALLOC = true },
-                .link = elf.shndx.dynstr.toSection().?,
+                .link = elf.shndx.dynstr.toSectionIndex().?,
                 // It's completely undocumented outside of source code, but `sh_info` for this
                 // section must hold the number of `Verdef` entries.
                 .info = 1,
@@ -6805,6 +6951,8 @@ fn initHeaders(
             });
             {
                 const base_version_name: []const u8 = elf.options.soname orelse comp.root_name;
+                const base_version_name_ref: Section.Merge.Entry.Ref(.dynstr) =
+                    try .fromString(base_version_name, elf);
                 const entry_ptr = &elf.verdefSlice()[0];
                 entry_ptr.* = .{
                     .def = .{
@@ -6817,7 +6965,7 @@ fn initHeaders(
                         .next = 0,
                     },
                     .aux = .{
-                        .name = @backingInt(try elf.string(.dynstr, base_version_name)),
+                        .name = @backingInt(base_version_name_ref),
                         .next = 0,
                     },
                 };
@@ -6830,7 +6978,7 @@ fn initHeaders(
                 .name = ".gnu.version_r",
                 .type = .GNU_VERNEED,
                 .flags = .{ .ALLOC = true },
-                .link = elf.shndx.dynstr.toSection().?,
+                .link = elf.shndx.dynstr.toSectionIndex().?,
                 // It's completely undocumented outside of source code, but `sh_info` for this
                 // section must hold the number of `Verneed` entries.
                 .info = 0,
@@ -6845,7 +6993,7 @@ fn initHeaders(
                         .name = ".hash",
                         .type = .HASH,
                         .flags = .{ .ALLOC = true },
-                        .link = elf.shndx.dynsym.toSection().?,
+                        .link = elf.shndx.dynsym.toSectionIndex().?,
                         // It's unclear what value is correct for the alignment. binutils uses 8 everywhere,
                         // while lld uses 4 everywhere (but lld lacks support for the alpha/s390x special
                         // case). Matching the hash word (= entry) size seems like the actually sane choice,
@@ -7046,7 +7194,7 @@ fn initHeaders(
         switch (elf.shdrPtr(elf.shndx.got)) {
             inline else => |shdr, ct_class| {
                 const Addr = ct_class.ElfN().Addr;
-                assert(elf.targetLoad(&shdr.size) == elf.got.count() * @sizeOf(Addr));
+                assert(elf.targetLoad(&shdr.size) == @as(usize, @sizeOf(Addr)) * elf.got.count());
             },
         }
         if (elf.shndx.dynamic != .UNDEF) {
@@ -7057,8 +7205,8 @@ fn initHeaders(
         }
 
         // Create any always-provided linker-defined symbols. The symbols marking the `INIT_ARRAY`/
-        // `FINI_ARRAY`/`PREINIT_ARRAY` sections are instead created by `createInitFiniArraySection`
-        // when needed (it seems to be legal to leave those undefined if the section doesn't exist).
+        // `FINI_ARRAY`/`PREINIT_ARRAY` sections are created here with initial values, then updated
+        // by `getOrCreateInitFiniArraySection` if/when the corresponding sections are created.
 
         // Despite the name, `__dso_handle` is necessary even in static binaries.
         _ = elf.addGlobalSymbol(.{
@@ -7273,18 +7421,22 @@ fn initHeaders(
                 .name = ".debug_line",
                 .node_align = elf.mf.flags.block_size,
             });
-            elf.shndx.debug_line_str = try elf.addSection(elf.ni.elf, .{
+            const debug_line_str_shndx = try elf.addSection(elf.ni.elf, .{
                 .name = ".debug_line_str",
                 .flags = .{ .MERGE = true, .STRINGS = true },
             });
+            elf.debug_line_str_msi =
+                try Section.Merge.getOrCreateAssumeCapacity(debug_line_str_shndx, .strtab, .@"1", elf);
             elf.shndx.debug_rnglists = try elf.addSection(elf.ni.elf, .{
                 .name = ".debug_rnglists",
                 .node_align = elf.mf.flags.block_size,
             });
-            elf.shndx.debug_str = try elf.addSection(elf.ni.elf, .{
+            const debug_str_shndx = try elf.addSection(elf.ni.elf, .{
                 .name = ".debug_str",
                 .flags = .{ .MERGE = true, .STRINGS = true },
             });
+            elf.debug_str_msi =
+                try Section.Merge.getOrCreateAssumeCapacity(debug_str_shndx, .strtab, .@"1", elf);
             elf.shndx.debug_str_offsets = try elf.addSection(elf.ni.elf, .{
                 .name = ".debug_str_offsets",
                 .addralign = switch (elf.dwarf.format) {
@@ -7332,24 +7484,24 @@ fn initHeaders(
 
     if (have_dynamic) elf.dynamic = .{
         .flags = if (elf.options.z_now) std.elf.DF_BIND_NOW else 0,
-        .flags_1 = f: {
-            var f: u32 = 0;
-            if (elf.options.z_now) f |= std.elf.DF_1_NOW;
-            if (comp.config.output_mode == .Exe and comp.config.pie) f |= std.elf.DF_1_PIE;
-            break :f f;
+        .flags_1 = flags_1: {
+            var flags_1: u32 = 0;
+            if (elf.options.z_now) flags_1 |= std.elf.DF_1_NOW;
+            if (comp.config.output_mode == .Exe and comp.config.pie) flags_1 |= std.elf.DF_1_PIE;
+            break :flags_1 flags_1;
         },
-        .rpath = str: {
-            var buf: std.ArrayList(u8) = .empty;
-            defer buf.deinit(gpa);
-            for (elf.options.rpath_list, 0..) |path, i| {
-                if (i > 0) try buf.append(gpa, ':');
-                try buf.appendSlice(gpa, path);
+        .rpath = rpath: {
+            var rpath: std.ArrayList(u8) = .empty;
+            defer rpath.deinit(gpa);
+            for (elf.options.rpath_list, 0..) |path, rpath_index| {
+                if (rpath_index > 0) try rpath.append(gpa, ':');
+                try rpath.appendSlice(gpa, path);
             }
-            break :str try elf.string(.dynstr, buf.items);
+            break :rpath try .fromString(rpath.items, elf);
         },
-        .soname = str: {
-            const slice = elf.options.soname orelse break :str .empty;
-            break :str try elf.string(.dynstr, slice);
+        .soname = soname: {
+            const soname = elf.options.soname orelse break :soname .empty;
+            break :soname try .fromString(soname, elf);
         },
     };
 
@@ -8026,9 +8178,13 @@ fn mapInputSection(elf: *Elf, opts: struct {
     flags: std.elf.SHF,
     entsize: std.elf.Xword,
     /// Must be one of:
+    /// * `.NULL`
     /// * `.PROGBITS`
     /// * `.NOBITS`
     /// * `.X86_64_UNWIND`
+    /// * `.INIT_ARRAY`
+    /// * `.FINI_ARRAY`
+    /// * `.PREINIT_ARRAY`
     type: std.elf.SHT,
 }) (Error || error{
     UnsupportedSectionFlags,
@@ -8053,35 +8209,66 @@ fn mapInputSection(elf: *Elf, opts: struct {
     }
 
     if (elf.base.comp.config.debug_format == .strip and
+        (opts.type == .PROGBITS or opts.type == .NULL) and
         std.mem.startsWith(u8, opts.name, ".debug_") and
         !opts.flags.ALLOC)
     {
         return error.StripSection;
     }
 
-    const name: []const u8 = switch (elf.ehdrType()) {
-        .REL => opts.name,
-        .EXEC, .DYN => name: {
-            if (std.mem.startsWith(u8, opts.name, ".text.")) break :name ".text";
-            if (std.mem.startsWith(u8, opts.name, ".rodata.")) break :name ".rodata";
-            if (std.mem.startsWith(u8, opts.name, ".data.rel.ro.")) break :name ".data.rel.ro";
-            if (std.mem.startsWith(u8, opts.name, ".data.")) break :name ".data";
-            if (std.mem.startsWith(u8, opts.name, ".tdata.")) break :name ".tdata";
-            if (std.mem.startsWith(u8, opts.name, ".gcc_except_table.")) break :name ".gcc_except_table";
-            if (std.mem.eql(u8, opts.name, ".bss")) break :name ".bss";
-            if (std.mem.startsWith(u8, opts.name, ".bss.")) break :name ".bss";
-            if (std.mem.eql(u8, opts.name, ".tbss")) break :name ".tbss";
-            if (std.mem.startsWith(u8, opts.name, ".tbss.")) break :name ".tbss";
-            break :name opts.name;
-        },
-    };
+    if (!elf.base.comp.config.any_unwind_tables and
+        (opts.type == .PROGBITS or opts.type == .NULL or opts.type == std.elf.SHT.X86_64_UNWIND) and
+        std.mem.eql(u8, opts.name, ".eh_frame"))
+    {
+        return error.StripSection;
+    }
+
     const existing_shndx: Section.Index = existing: {
-        const name_shstrtab = try elf.string(.shstrtab, name);
-        const gop = try elf.section_by_name.getOrPut(gpa, name_shstrtab);
+        const name: []const u8 = switch (elf.ehdrType()) {
+            .REL => opts.name,
+            .EXEC, .DYN => switch (opts.type) {
+                .INIT_ARRAY => break :existing try elf.getOrCreateInitFiniArraySection(
+                    &elf.shndx.init_array,
+                    .INIT_ARRAY,
+                    ".init_array",
+                    "__init_array_start",
+                    "__init_array_end",
+                ),
+                .FINI_ARRAY => break :existing try elf.getOrCreateInitFiniArraySection(
+                    &elf.shndx.fini_array,
+                    .FINI_ARRAY,
+                    ".fini_array",
+                    "__fini_array_start",
+                    "__fini_array_end",
+                ),
+                .PREINIT_ARRAY => break :existing try elf.getOrCreateInitFiniArraySection(
+                    &elf.shndx.preinit_array,
+                    .PREINIT_ARRAY,
+                    ".preinit_array",
+                    "__preinit_array_start",
+                    "__preinit_array_end",
+                ),
+                else => name: {
+                    if (std.mem.startsWith(u8, opts.name, ".text.")) break :name ".text";
+                    if (std.mem.startsWith(u8, opts.name, ".rodata.")) break :name ".rodata";
+                    if (std.mem.startsWith(u8, opts.name, ".data.rel.ro.")) break :name ".data.rel.ro";
+                    if (std.mem.startsWith(u8, opts.name, ".data.")) break :name ".data";
+                    if (std.mem.startsWith(u8, opts.name, ".tdata.")) break :name ".tdata";
+                    if (std.mem.startsWith(u8, opts.name, ".gcc_except_table.")) break :name ".gcc_except_table";
+                    if (std.mem.eql(u8, opts.name, ".bss")) break :name ".bss";
+                    if (std.mem.startsWith(u8, opts.name, ".bss.")) break :name ".bss";
+                    if (std.mem.eql(u8, opts.name, ".tbss")) break :name ".tbss";
+                    if (std.mem.startsWith(u8, opts.name, ".tbss.")) break :name ".tbss";
+                    break :name opts.name;
+                },
+            },
+        };
+        const name_ref: Section.Merge.Entry.Ref(.shstrtab) = try .fromString(name, elf);
+        const gop = try elf.section_by_name.getOrPut(gpa, name_ref);
         if (gop.found_existing) {
             break :existing @fromBackingInt(@intCast(gop.index + 1)); // +1 to account for SHN_UDNEF
         }
-        errdefer assert(elf.section_by_name.pop().?.key == name_shstrtab);
+        errdefer assert(elf.section_by_name.pop().?.key == name_ref);
         const parent_node: MappedFile.Node.Index = parent: {
             if (!opts.flags.ALLOC) break :parent elf.ni.elf;
             if (opts.flags.EXECINSTR) break :parent elf.ni.text;
@@ -8093,10 +8280,16 @@ fn mapInputSection(elf: *Elf, opts: struct {
         return elf.addSection(parent_node, .{
             .name = name,
             .type = switch (opts.type) {
-                .PROGBITS => .NULL, // size is 0
-                .X86_64_UNWIND => .X86_64_UNWIND,
+                .NULL, .PROGBITS => .NULL, // size is 0
                 .NOBITS => if (elf.ehdrType() == .REL) .NOBITS else return error.UnsupportedNobitsSection,
-                else => unreachable,
+
+                .X86_64_UNWIND,
+                .INIT_ARRAY,
+                .FINI_ARRAY,
+                .PREINIT_ARRAY,
+                => |t| t,
+
+                else => unreachable, // unsupported section type
             },
             .flags = flags: {
                 // We need to decompress the section for linking.
@@ -8104,7 +8297,18 @@ fn mapInputSection(elf: *Elf, opts: struct {
                 flags.COMPRESSED = false;
                 break :flags flags;
             },
-            .entsize = std.math.lossyCast(u32, opts.entsize),
+            .entsize = switch (opts.type) {
+                .INIT_ARRAY, .FINI_ARRAY, .PREINIT_ARRAY => elf.targetPtrSize(),
+                else => std.math.lossyCast(u32, opts.entsize),
+            },
+            .addralign = switch (opts.type) {
+                .INIT_ARRAY, .FINI_ARRAY, .PREINIT_ARRAY => .fromByteUnits(elf.targetPtrSize()),
+                else => .@"1",
+            },
+            .manual_size = switch (opts.type) {
+                .INIT_ARRAY, .FINI_ARRAY, .PREINIT_ARRAY => true,
+                else => false,
+            },
         });
     };
     switch (elf.shdrPtr(existing_shndx)) {
@@ -8121,15 +8325,18 @@ fn mapInputSection(elf: *Elf, opts: struct {
             const existing_type = elf.targetLoad(&shdr.type);
 
             switch (opts.type) {
-                .PROGBITS, .X86_64_UNWIND => switch (existing_type) {
+                .NULL, .PROGBITS, .X86_64_UNWIND => switch (existing_type) {
                     .NULL, .PROGBITS, .X86_64_UNWIND => {},
                     else => return error.SectionTypeConflict,
                 },
-                .NOBITS => switch (existing_type) {
-                    .NOBITS => {},
-                    else => return error.SectionTypeConflict,
-                },
-                else => unreachable,
+
+                .NOBITS,
+                .INIT_ARRAY,
+                .FINI_ARRAY,
+                .PREINIT_ARRAY,
+                => |t| if (existing_type != t) return error.SectionTypeConflict,
+
+                else => unreachable, // unsupported section type
             }
 
             // All okay, combine the section flags
@@ -8476,11 +8683,7 @@ fn loadObject(
     log.debug("loadObject({f}{f})", .{ path.fmtEscapeString(), fmtMemberString(member) });
     elf.checkInputIdent(path, r) catch |err| switch (err) {
         else => |e| return e,
-        error.BadMagic => return diags.failParse(
-            path,
-            "bad ELF magic",
-            .{},
-        ),
+        error.BadMagic => return diags.failParse(path, "bad ELF magic", .{}),
     };
 
     const input = try elf.inputs.addOne(gpa);
@@ -8573,15 +8776,26 @@ fn loadObject(
             if (ehdr.type != .REL) return diags.failParse(path, "unsupported object type", .{});
             if (ehdr.machine != elf.ehdrMachine().toElf())
                 return diags.failParse(path, "bad machine", .{});
-            if (ehdr.shoff == 0 or ehdr.shnum <= 1) return;
-            if (ehdr.shoff + @as(u64, ehdr.shentsize) * @as(u64, ehdr.shnum) > fl.size)
-                return diags.failParse(path, "bad section header location", .{});
+            if (ehdr.shoff == 0) return diags.failParse(path, "missing section headers", .{});
+            try fr.seekTo(fl.offset + ehdr.shoff);
+            const shnum = std.math.cast(usize, switch (ehdr.shnum) {
+                0 => shnum: {
+                    if (ehdr.shoff + @sizeOf(ElfN.Shdr) > fl.size) return error.EndOfStream;
+                    const null_shdr = try r.peekStruct(ElfN.Shdr, target_endian);
+                    break :shnum null_shdr.size;
+                },
+                1...std.elf.SHN_LORESERVE - 1 => |shnum| shnum,
+                std.elf.SHN_LORESERVE...std.elf.SHN_HIRESERVE => return,
+            }) orelse return error.OutOfMemory;
+            if (shnum <= 1) return;
+            if (ehdr.shoff + @as(u64, ehdr.shentsize) * @as(u64, shnum) > fl.size)
+                return error.EndOfStream;
             if (ehdr.shentsize < @sizeOf(ElfN.Shdr))
                 return diags.failParse(path, "unsupported shentsize", .{});
 
             const OffsetMap = struct {
                 entries: []const Entry,
-                const Entry = struct { input_offset: u32, output_offset: u32 };
+                const Entry = struct { input_offset: u32, output_offset: Section.Merge.Entry };
                 const FindEntryContext = struct {
                     input_offset: u32,
                     fn order(lhs: @This(), rhs: Entry) std.math.Order {
@@ -8593,10 +8807,10 @@ fn loadObject(
                         .input_offset = std.math.lossyCast(u32, input_offset),
                     }, FindEntryContext.order) - 1; // safe because index 0 is at offset 0 so never >rhs
                     const entry = &map.entries[entry_index];
-                    return input_offset - entry.input_offset + entry.output_offset;
+                    return input_offset - entry.input_offset + @backingInt(entry.output_offset);
                 }
             };
-            const sections = try gpa.alloc(struct {
+            const InputSection = struct {
                 shdr: ElfN.Shdr,
                 placement: union(enum) {
                     none,
@@ -8610,7 +8824,8 @@ fn loadObject(
                         offset: u64,
                     },
                 },
-            }, ehdr.shnum);
+            };
+            const sections = try gpa.alloc(InputSection, shnum);
             defer {
                 for (sections) |section| switch (section.placement) {
                     else => {},
@@ -8619,7 +8834,6 @@ fn loadObject(
                 gpa.free(sections);
             }
 
-            try fr.seekTo(fl.offset + ehdr.shoff);
             for (sections) |*section| {
                 section.* = .{
                     .shdr = try r.peekStruct(ElfN.Shdr, target_endian),
@@ -8633,9 +8847,15 @@ fn loadObject(
                 }
             }
             const shstrtab = shstrtab: {
-                if (ehdr.shstrndx == std.elf.SHN_UNDEF or ehdr.shstrndx >= ehdr.shnum)
-                    return diags.failParse(path, "missing section names", .{});
-                const shdr = &sections[ehdr.shstrndx].shdr;
+                const shstrndx = switch (ehdr.shstrndx) {
+                    std.elf.SHN_UNDEF,
+                    std.elf.SHN_LORESERVE...std.elf.SHN_HIRESERVE - 1,
+                    => return diags.failParse(path, "missing section names", .{}),
+                    std.elf.SHN_UNDEF + 1...std.elf.SHN_LORESERVE - 1 => |shndx| shndx,
+                    std.elf.SHN_XINDEX => sections[0].shdr.link,
+                };
+                if (shstrndx >= shnum) return diags.failParse(path, "missing section names", .{});
+                const shdr = &sections[shstrndx].shdr;
                 if (shdr.type != .STRTAB) return diags.failParse(path, "invalid shstrtab type", .{});
                 const shstrtab = try gpa.alloc(u8, @intCast(shdr.size));
                 errdefer gpa.free(shstrtab);
@@ -8645,75 +8865,130 @@ fn loadObject(
             };
             defer gpa.free(shstrtab);
 
-            try elf.nodes.ensureUnusedCapacity(gpa, ehdr.shnum - 1);
-            try elf.input_sections.ensureUnusedCapacity(gpa, ehdr.shnum - 1);
+            try elf.nodes.ensureUnusedCapacity(gpa, shnum - 1);
+            try elf.input_sections.ensureUnusedCapacity(gpa, shnum - 1);
 
             {
                 const sections_trace = tracy.traceNamed(@src(), "scan input sections");
                 defer sections_trace.end();
 
                 for (sections[1..]) |*section| {
-                    const section_trace = tracy.traceNamed(@src(), "input section");
-                    defer section_trace.end();
                     if (section.shdr.name >= shstrtab.len) continue;
                     const name = std.mem.sliceTo(shstrtab[section.shdr.name..], 0);
-                    section_trace.addText(name);
-                    if (!comp.config.any_unwind_tables and std.mem.eql(u8, name, ".eh_frame")) continue;
 
                     switch (section.shdr.type) {
-                        else => continue,
+                        .REL,
+                        .RELA,
+                        .STRTAB,
+                        .SYMTAB,
+                        .SYMTAB_SHNDX,
+                        => continue, // special section, handled elsewhere
+
+                        .HASH,
+                        .DYNAMIC,
+                        .SHLIB,
+                        .DYNSYM,
+                        .RELR,
+                        .GNU_HASH,
+                        .GNU_VERDEF,
+                        .GNU_VERNEED,
+                        .GNU_VERSYM,
+                        => |sht| return diags.failParse(
+                            path,
+                            "section {q} has type SHT_{s} which is illegal in relocatables",
+                            .{ name, std.enums.tagName(std.elf.SHT, sht) orelse switch (sht) {
+                                .GNU_HASH => "GNU_HASH",
+                                .GNU_VERDEF => "GNU_VERDEF",
+                                .GNU_VERNEED => "GNU_VERNEED",
+                                .GNU_VERSYM => "GNU_VERSYM",
+                                else => unreachable,
+                            } },
+                        ),
+
+                        else => |sht| return diags.failParse(
+                            path,
+                            "section {q} has unknown type '0x{x}'",
+                            .{ name, sht },
+                        ),
+
+                        .NOTE,
+                        .GROUP,
+                        .LLVM_ADDRSIG,
+                        .GNU_SFRAME,
+                        => continue, // TODO
+
+                        .NULL,
+                        .PROGBITS,
+                        .NOBITS,
+                        .X86_64_UNWIND,
+                        .INIT_ARRAY,
+                        .FINI_ARRAY,
+                        .PREINIT_ARRAY,
+                        => {},
+                    }
+
+                    const section_trace = tracy.traceNamed(@src(), "input section");
+                    defer section_trace.end();
+                    section_trace.addText(name);
+
+                    const shndx = elf.mapInputSection(.{
+                        .name = name,
+                        .flags = section.shdr.flags.shf,
+                        .entsize = section.shdr.entsize,
+                        .type = section.shdr.type,
+                    }) catch |err| switch (err) {
+                        else => |e| return e,
+                        error.StripSection => continue,
+                        error.TlsSectionUnavailable => switch (section.shdr.size) {
+                            0 => continue,
+                            else => return diags.failParse(
+                                path,
+                                "thread-local storage section {q} is incompatible with -fsingle-threaded",
+                                .{name},
+                            ),
+                        },
+                        error.UnsupportedSectionFlags => return diags.failParse(
+                            path,
+                            "unsupported flags for section {q}",
+                            .{name},
+                        ),
+                        error.SectionTypeConflict => return diags.failParse(
+                            path,
+                            "type of section {q} conflicts with other inputs",
+                            .{name},
+                        ),
+                        error.SectionFlagsConflict => return diags.failParse(
+                            path,
+                            "flags of section {q} conflict with other inputs",
+                            .{name},
+                        ),
+                        error.UnsupportedNobitsSection => return diags.failParse(
+                            path,
+                            "unsupported section type SHT_NOBITS for non-bss section {q}",
+                            .{name},
+                        ),
+                    };
+
+                    if (section.shdr.flags.shf.COMPRESSED) {
+                        // SHF_COMPRESSED is only allowed on non-alloc sections.
+                        if (section.shdr.flags.shf.ALLOC) return diags.failParse(
+                            path,
+                            "section {q} has conflicting flags SHF_ALLOC and SHF_COMPRESSED",
+                            .{name},
+                        );
+                        if (section.shdr.type != .PROGBITS) return diags.failParse(
+                            path,
+                            "section {q} has flag SHF_COMPRESSED but is not SHT_PROGBITS",
+                            .{name},
+                        );
+                    }
+
+                    switch (section.shdr.type) {
+                        else => unreachable, // handled above
+
+                        .NULL => continue,
+
                         .NOBITS => {
-                            if (section.shdr.flags.shf.COMPRESSED) {
-                                return diags.failParse(path, "SHT_NOBITS section cannot be compressed", .{});
-                            }
-
-                            const shndx = elf.mapInputSection(.{
-                                .name = name,
-                                .flags = section.shdr.flags.shf,
-                                .entsize = section.shdr.entsize,
-                                .type = section.shdr.type,
-                            }) catch |err| switch (err) {
-                                else => |e| return e,
-                                error.StripSection => continue,
-                                error.TlsSectionUnavailable => {
-                                    if (section.shdr.size == 0) continue;
-
-                                    return diags.failParse(
-                                        path,
-                                        "thread-local storage section {q} is incompatible with '-fsingle-threaded'",
-                                        .{name},
-                                    );
-                                },
-                                error.UnsupportedSectionFlags => if (!section.shdr.flags.shf.ALLOC) {
-                                    // It probably doesn't matter, just skip this section.
-                                    continue;
-                                } else return diags.failParse(
-                                    path,
-                                    "unsupported flags for section {q}",
-                                    .{name},
-                                ),
-                                error.SectionTypeConflict => if (!section.shdr.flags.shf.ALLOC) {
-                                    // It probably doesn't matter, just skip this section.
-                                    continue;
-                                } else return diags.failParse(
-                                    path,
-                                    "type of section {q} conflicts with other inputs",
-                                    .{name},
-                                ),
-                                error.SectionFlagsConflict => if (!section.shdr.flags.shf.ALLOC) {
-                                    // It probably doesn't matter, just skip this section.
-                                    continue;
-                                } else return diags.failParse(
-                                    path,
-                                    "flags of section {q} conflict with other inputs",
-                                    .{name},
-                                ),
-                                error.UnsupportedNobitsSection => return diags.failParse(
-                                    path,
-                                    "unsupported section type SHT_NOBITS for non-bss section {q}",
-                                    .{name},
-                                ),
-                            };
                             _ = try elf.section_first_target_reloc.getOrPutValue(gpa, shndx, .none);
                             section.placement = .{ .nobits = .{
                                 .shndx = shndx,
@@ -8735,47 +9010,6 @@ fn loadObject(
                             }
                         },
                         .PROGBITS, .X86_64_UNWIND => {
-                            const shndx = elf.mapInputSection(.{
-                                .name = name,
-                                .flags = section.shdr.flags.shf,
-                                .entsize = section.shdr.entsize,
-                                .type = section.shdr.type,
-                            }) catch |err| switch (err) {
-                                else => |e| return e,
-                                error.StripSection => continue,
-                                error.TlsSectionUnavailable => {
-                                    if (section.shdr.size == 0) continue;
-                                    return diags.failParse(path, "thread-local storage section " ++
-                                        "{q} is incompatible with '-fsingle-threaded'", .{name});
-                                },
-                                error.UnsupportedSectionFlags => return diags.failParse(
-                                    path,
-                                    "unsupported flags for section {q}",
-                                    .{name},
-                                ),
-                                error.SectionTypeConflict => return diags.failParse(
-                                    path,
-                                    "type of section {q} conflicts with other inputs",
-                                    .{name},
-                                ),
-                                error.SectionFlagsConflict => return diags.failParse(
-                                    path,
-                                    "flags of section {q} conflict with other inputs",
-                                    .{name},
-                                ),
-                                error.UnsupportedNobitsSection => unreachable, // not SHT_NOBITS
-                            };
-                            const shndx_ni = shndx.node(elf);
-
-                            // For well-known sections, we know that it's fine to have e.g. random
-                            // padding, so there's no need to make the sections fixed. For custom
-                            // sections, however, we do want fixed nodes to avoid padding.
-                            const header_node = shndx != .text and
-                                shndx != .rodata and
-                                shndx != .data and
-                                shndx != .data_rel_ro and
-                                shndx != elf.shndx.tdata;
-
                             const opts: struct {
                                 compression: Input.Section.Compression,
                                 addralign: u64,
@@ -8791,12 +9025,6 @@ fn loadObject(
                                     .output_size = section.shdr.size,
                                 },
                                 true => opts: {
-                                    // SHF_COMPRESSED is only allowed on non-alloc sections.
-                                    if (section.shdr.flags.shf.ALLOC) return diags.failParse(
-                                        path,
-                                        "section {q} has conflicting flags SHF_ALLOC and SHF_COMPRESSED",
-                                        .{name},
-                                    );
                                     try fr.seekTo(fl.offset + section.shdr.offset);
                                     const chdr = try r.peekStruct(ElfN.Chdr, target_endian);
                                     break :opts .{
@@ -8849,93 +9077,21 @@ fn loadObject(
                                     error.WriteFailed => unreachable,
                                 };
 
-                                const entry_size = merge_key.entrySize();
-                                const msi = msi: {
-                                    const merge_gop = try elf.merge_sections.getOrPutAdapted(
-                                        gpa,
-                                        merge_key,
-                                        Section.Merge.Adapter{ .elf = elf, .shndx = shndx },
-                                    );
-                                    const msi: Section.Merge.Index =
-                                        @fromBackingInt(@intCast(merge_gop.index));
-
-                                    if (merge_gop.found_existing) {
-                                        const merge_ni = merge_gop.value_ptr.node;
-                                        if (need_align.compare(.gt, merge_ni.alignment(&elf.mf)))
-                                            try merge_ni.realign(gpa, &elf.mf, need_align);
-                                        break :msi msi;
-                                    }
-                                    errdefer _ = elf.merge_sections.pop().?;
-
-                                    merge_gop.key_ptr.* = merge_key;
-                                    merge_gop.value_ptr.* = .{
-                                        .node = undefined,
-                                        // The section vaddr is initially 0, because the symbol
-                                        // addresses are zero-based. This will eventually be updated
-                                        // by `flushMoved`.
-                                        .vaddr = 0,
-                                        .entry_map = .empty,
-                                        .free_list = .empty,
-                                        .first_symbol = .null,
-                                        .first_target_reloc = .none,
-                                    };
-                                    errdefer merge_gop.value_ptr.deinit(gpa);
-                                    try merge_gop.value_ptr.entry_map.ensureUnusedCapacity(gpa, 1);
-                                    try merge_gop.value_ptr.free_list.ensureUnusedCapacity(gpa, 1);
-
-                                    const add_node_opts: MappedFile.Node.AddOptions = .{
-                                        .size = need_align.forward(entry_size),
-                                        .alignment = need_align,
-                                        .moved = true, // see assert at end of `Input.Section.flush`
-                                    };
-                                    merge_gop.value_ptr.node = elf.addNodeAssumeCapacity(
-                                        if (header_node) try shndx_ni.addHeaderChildAfter(
-                                            gpa,
-                                            &elf.mf,
-                                            after: {
-                                                var node_it = shndx_ni.last(&elf.mf);
-                                                while (node_it.unwrap()) |ni| : ({
-                                                    node_it = ni.prev(&elf.mf);
-                                                }) switch (ni.position(&elf.mf)) {
-                                                    .header => break :after .wrap(ni), // last header
-                                                    .footer, .floating => {},
-                                                };
-                                                break :after .none;
-                                            },
-                                            add_node_opts,
-                                        ) else try shndx_ni.addFloatingChild(
-                                            gpa,
-                                            &elf.mf,
-                                            add_node_opts,
-                                        ),
-                                        .{ .merge_section = msi },
-                                    );
-                                    errdefer comptime unreachable;
-
-                                    const slice = merge_gop.value_ptr.node.slice(&elf.mf);
-                                    @memset(slice[0..entry_size], 0);
-                                    const entry_gop =
-                                        merge_gop.value_ptr.entry_map.getOrPutAssumeCapacityAdapted(
-                                            slice[0..switch (merge_key.kind) {
-                                                .cst => entry_size,
-                                                .str => 0,
-                                            }],
-                                            Section.Merge.EntryAdapter{
-                                                .key = merge_key,
-                                                .slice = slice,
-                                            },
-                                        );
-                                    assert(!entry_gop.found_existing);
-                                    entry_gop.key_ptr.* = 0;
-                                    merge_gop.value_ptr.free_list.appendAssumeCapacity(entry_size);
-                                    break :msi msi;
-                                };
+                                try elf.merge_sections.ensureUnusedCapacity(gpa, 1);
+                                const msi = try Section.Merge.getOrCreateAssumeCapacity(
+                                    shndx,
+                                    merge_key,
+                                    need_align,
+                                    elf,
+                                );
 
                                 var offset_map: std.ArrayList(OffsetMap.Entry) = .empty;
                                 defer offset_map.deinit(gpa);
 
+                                const entry_size = merge_key.entrySize();
                                 var offset: u32 = 0;
                                 while (offset + entry_size <= w.buffer.len) {
+                                    const entry_align = need_align.offset(offset);
                                     const entry = switch (merge_key.kind) {
                                         .cst => w.buffer[offset..][0..entry_size],
                                         .str => entry: {
@@ -8950,11 +9106,12 @@ fn loadObject(
                                             break :entry w.buffer[offset..end];
                                         },
                                     };
+                                    try msi.ensureAdditionalCapacity(entry_align, entry.len, elf);
                                     try offset_map.append(gpa, .{
                                         .input_offset = offset,
-                                        .output_offset = try msi.entryOffset(
+                                        .output_offset = msi.getOrPutEntryAssumeCapacity(
+                                            entry_align,
                                             entry,
-                                            need_align.offset(offset),
                                             elf,
                                         ),
                                     });
@@ -8962,7 +9119,6 @@ fn loadObject(
                                         .cst => 0,
                                         .str => entry_size,
                                     });
-                                    continue;
                                 }
 
                                 section.placement = .{ .merge = .{
@@ -8972,13 +9128,26 @@ fn loadObject(
                                 continue;
                             }
 
+                            // For well-known sections, we know that it's fine to have e.g. random
+                            // padding, so there's no need to make the sections fixed. For custom
+                            // sections, however, we do want fixed nodes to avoid padding.
+                            const use_header_node = shndx != .text and
+                                shndx != .rodata and
+                                shndx != .data and
+                                shndx != .data_rel_ro and
+                                shndx != elf.shndx.tdata;
+
+                            const shndx_ni = shndx.node(elf);
                             const add_node_opts: MappedFile.Node.AddOptions = .{
                                 .size = need_align.forward(opts.output_size),
                                 .alignment = need_align,
                                 .moved = true, // see assert at end of `Input.Section.flush`
                             };
+                            const isi: Input.Section.Index = @fromBackingInt(@intCast(
+                                elf.input_sections.items.len,
+                            ));
                             const ni = elf.addNodeAssumeCapacity(
-                                if (header_node) try shndx_ni.addHeaderChildAfter(
+                                if (use_header_node) try shndx_ni.addHeaderChildAfter(
                                     gpa,
                                     &elf.mf,
                                     after: {
@@ -8993,13 +9162,8 @@ fn loadObject(
                                     },
                                     add_node_opts,
                                 ) else try shndx_ni.addFloatingChild(gpa, &elf.mf, add_node_opts),
-                                .{ .input_section = @fromBackingInt(@intCast(
-                                    elf.input_sections.items.len,
-                                )) },
+                                .{ .input_section = isi },
                             );
-                            section.placement = .{
-                                .progbits = @fromBackingInt(@intCast(elf.input_sections.items.len)),
-                            };
                             elf.input_sections.addOneAssumeCapacity().* = .{
                                 .input = ii,
                                 .file_location = .{
@@ -9017,134 +9181,61 @@ fn loadObject(
                                 .first_reloc = .none,
                             };
                             elf.input_prog_node.increaseEstimatedTotalItems(1);
+                            section.placement = .{ .progbits = isi };
                         },
-                        inline .INIT_ARRAY, .FINI_ARRAY => |@"type"| {
-                            if (section.shdr.flags.shf.COMPRESSED) {
-                                return diags.failParse(path, "SHT_{t} section cannot be compressed", .{@"type"});
-                            }
+                        .INIT_ARRAY => {
                             switch (section.shdr.entsize) {
                                 0, class.size() => {},
-                                else => return diags.failParse(path, "bad entsize on SHT_{t} shdr", .{@"type"}),
+                                else => return diags.failParse(path, "bad entsize on SHT_INIT_ARRAY shdr", .{}),
                             }
                             if (section.shdr.addralign > class.size()) {
-                                return diags.failParse(path, "bad addralign on SHT_{t} shdr", .{@"type"});
+                                return diags.failParse(path, "bad addralign on SHT_INIT_ARRAY shdr", .{});
                             }
                             if (section.shdr.size % class.size() != 0) {
-                                return diags.failParse(path, "bad size on SHT_{t} shdr", .{@"type"});
+                                return diags.failParse(path, "bad size on SHT_INIT_ARRAY shdr", .{});
                             }
-
-                            const output_section_name: []const u8 = switch (@"type") {
-                                .INIT_ARRAY => "init_array",
-                                .FINI_ARRAY => "fini_array",
-                                .PREINIT_ARRAY => "preinit_array",
-                                else => comptime unreachable,
-                            };
-
-                            const shndx: *Section.Index = &@field(elf.shndx, output_section_name);
-                            if (shndx.* == .UNDEF) {
-                                try elf.createInitFiniArraySection(shndx, output_section_name, @"type");
-                            }
-                            switch (elf.shdrPtr(shndx.*)) {
-                                inline else => |shdr| {
-                                    const old_size = elf.targetLoad(&shdr.size);
-                                    const new_size = old_size + section.shdr.size;
-                                    elf.targetStore(&shdr.size, @intCast(new_size));
-                                    elf.updateInitFiniArraySectionSize(shndx.*, output_section_name);
-                                },
-                            }
-                            const shndx_ni = shndx.node(elf);
-
-                            const priorities: *InitFiniPriorities = @field(elf.init_fini_priorities, output_section_name);
-
-                            const priority: ?u16 = priority: {
-                                const dot_index = std.mem.findScalarLast(u8, name, '.') orelse {
-                                    break :priority null;
-                                };
-                                break :priority std.fmt.parseInt(
-                                    u16,
-                                    name[dot_index + 1 ..],
-                                    10,
-                                ) catch |err| switch (err) {
-                                    error.Overflow, error.InvalidCharacter => null,
-                                };
-                            };
-
-                            const after_oni: MappedFile.Node.Index.Optional = after: {
-                                const p = priority orelse {
-                                    break :after shndx_ni.last(&elf.mf);
-                                };
-
-                                const chunk_start = (p >> 8) << 8;
-                                var cur_priority = @as(u32, p) + 1;
-                                while (cur_priority > chunk_start) {
-                                    cur_priority -= 1;
-                                    if (priorities.all[cur_priority].unwrap()) |last| {
-                                        break :after .wrap(last);
-                                    }
-                                }
-
-                                var cur_chunk: u8 = @intCast(p >> 8);
-                                while (cur_chunk > 0) {
-                                    cur_chunk -= 1;
-                                    if (priorities.last_in_chunk[cur_chunk].unwrap()) |last| {
-                                        break :after .wrap(last);
-                                    }
-                                }
-
-                                break :after .none;
-                            };
-
-                            const ni = elf.addNodeAssumeCapacity(
-                                try shndx_ni.addHeaderChildAfter(gpa, &elf.mf, after_oni, .{
-                                    .size = section.shdr.size,
-                                    .alignment = .fromByteUnits(class.size()),
-                                    .moved = true, // see assert at end of `Input.Section.flush`
-                                }),
-                                .{ .input_section = @fromBackingInt(@intCast(
-                                    elf.input_sections.items.len,
-                                )) },
-                            );
-                            section.placement = .{
-                                .progbits = @fromBackingInt(@intCast(elf.input_sections.items.len)),
-                            };
-                            elf.input_sections.addOneAssumeCapacity().* = .{
+                            const isi = try elf.addInitFiniArrayInputSectionAssumeCapacity(.{
+                                .shndx = shndx,
                                 .input = ii,
-                                .file_location = .{
+                                .input_section_file_location = .{
                                     .offset = fl.offset + section.shdr.offset,
                                     .size = section.shdr.size,
                                 },
-                                // The section vaddr is initially 0, because the symbol addresses are
-                                // zero-based. This will eventually be updated by `flushMoved`.
-                                .vaddr = 0,
-                                .size = section.shdr.size,
-                                .compression = .none,
-                                .node = ni,
-                                .first_symbol = .null,
-                                .first_target_reloc = .none,
-                                .first_reloc = .none,
-                            };
-                            elf.input_prog_node.increaseEstimatedTotalItems(1);
-
-                            if (priority) |p| {
-                                priorities.all[p] = .wrap(ni);
-                                const chunk: u8 = @intCast(p >> 8);
-                                const chunk_end = (@as(u32, chunk) << 8) + 256;
-                                var cur = chunk_end;
-                                priorities.last_in_chunk[chunk] = while (cur > p) {
-                                    cur -= 1;
-                                    if (priorities.all[cur].unwrap()) |last| {
-                                        break .wrap(last);
-                                    }
-                                } else unreachable;
-                            }
+                                .input_section_name = name,
+                                .priorities = switch (elf.ehdrType()) {
+                                    .REL => null,
+                                    .DYN, .EXEC => elf.init_array_priorities,
+                                },
+                            });
+                            section.placement = .{ .progbits = isi };
                         },
-                        // Unlike `SHT_INIT_ARRAY` and `SHT_FINI_ARRAY`, `SHT_PREINIT_ARRAY` does
-                        // not support specifying "priority" values via section names such as
-                        // `.preinit_array.00000` and `.preinit_array.12345`.
-                        .PREINIT_ARRAY => {
-                            if (section.shdr.flags.shf.COMPRESSED) {
-                                return diags.failParse(path, "SHT_PREINIT_ARRAY section cannot be compressed", .{});
+                        .FINI_ARRAY => {
+                            switch (section.shdr.entsize) {
+                                0, class.size() => {},
+                                else => return diags.failParse(path, "bad entsize on SHT_FINI_ARRAY shdr", .{}),
                             }
+                            if (section.shdr.addralign > class.size()) {
+                                return diags.failParse(path, "bad addralign on SHT_FINI_ARRAY shdr", .{});
+                            }
+                            if (section.shdr.size % class.size() != 0) {
+                                return diags.failParse(path, "bad size on SHT_FINI_ARRAY shdr", .{});
+                            }
+                            const isi = try elf.addInitFiniArrayInputSectionAssumeCapacity(.{
+                                .shndx = shndx,
+                                .input = ii,
+                                .input_section_file_location = .{
+                                    .offset = fl.offset + section.shdr.offset,
+                                    .size = section.shdr.size,
+                                },
+                                .input_section_name = name,
+                                .priorities = switch (elf.ehdrType()) {
+                                    .REL => null,
+                                    .DYN, .EXEC => elf.fini_array_priorities,
+                                },
+                            });
+                            section.placement = .{ .progbits = isi };
+                        },
+                        .PREINIT_ARRAY => {
                             switch (section.shdr.entsize) {
                                 0, class.size() => {},
                                 else => return diags.failParse(path, "bad entsize on SHT_PREINIT_ARRAY shdr", .{}),
@@ -9155,50 +9246,20 @@ fn loadObject(
                             if (section.shdr.size % class.size() != 0) {
                                 return diags.failParse(path, "bad size on SHT_PREINIT_ARRAY shdr", .{});
                             }
-
-                            if (elf.shndx.preinit_array == .UNDEF) {
-                                try elf.createInitFiniArraySection(&elf.shndx.preinit_array, "preinit_array", .PREINIT_ARRAY);
-                            }
-                            switch (elf.shdrPtr(elf.shndx.preinit_array)) {
-                                inline else => |shdr| {
-                                    const old_size = elf.targetLoad(&shdr.size);
-                                    const new_size = old_size + section.shdr.size;
-                                    elf.targetStore(&shdr.size, @intCast(new_size));
-                                    elf.updateInitFiniArraySectionSize(elf.shndx.preinit_array, "preinit_array");
-                                },
-                            }
-
-                            const after_oni = elf.shndx.preinit_array.node(elf).last(&elf.mf);
-                            const ni = elf.addNodeAssumeCapacity(
-                                try elf.shndx.preinit_array.node(elf).addHeaderChildAfter(gpa, &elf.mf, after_oni, .{
-                                    .size = section.shdr.size,
-                                    .alignment = .fromByteUnits(class.size()),
-                                    .moved = true, // see assert at end of `Input.Section.flush`
-                                }),
-                                .{ .input_section = @fromBackingInt(@intCast(
-                                    elf.input_sections.items.len,
-                                )) },
-                            );
-                            section.placement = .{
-                                .progbits = @fromBackingInt(@intCast(elf.input_sections.items.len)),
-                            };
-                            elf.input_sections.addOneAssumeCapacity().* = .{
+                            const isi = try elf.addInitFiniArrayInputSectionAssumeCapacity(.{
+                                .shndx = shndx,
                                 .input = ii,
-                                .file_location = .{
+                                .input_section_file_location = .{
                                     .offset = fl.offset + section.shdr.offset,
                                     .size = section.shdr.size,
                                 },
-                                // The section vaddr is initially 0, because the symbol addresses are
-                                // zero-based. This will eventually be updated by `flushMoved`.
-                                .vaddr = 0,
-                                .size = section.shdr.size,
-                                .compression = .none,
-                                .node = ni,
-                                .first_symbol = .null,
-                                .first_target_reloc = .none,
-                                .first_reloc = .none,
-                            };
-                            elf.input_prog_node.increaseEstimatedTotalItems(1);
+                                .input_section_name = name,
+                                // Unlike `SHT_INIT_ARRAY` and `SHT_FINI_ARRAY`, `SHT_PREINIT_ARRAY`
+                                // does not support specifying "priority" values via section names
+                                // like `.preinit_array.00000` and `.preinit_array.12345`.
+                                .priorities = null,
+                            });
+                            section.placement = .{ .progbits = isi };
                         },
                     }
                 }
@@ -9211,27 +9272,72 @@ fn loadObject(
             }) = .empty;
             defer symmap.deinit(gpa);
 
-            const maybe_symtab_shndx: ?usize = for (sections[1..], 1..) |*symtab, symtab_shndx| {
-                if (symtab.shdr.type == .SYMTAB) break symtab_shndx;
-            } else null;
+            const symtab_shndx, const symtab_xindices: []const u32 = symtab: {
+                var symtab_shndx: u32 = std.elf.SHN_UNDEF;
+                var symtab_shndx_section: ?*const InputSection = null;
+                for (sections[1..], 1..) |*section, shndx| switch (section.shdr.type) {
+                    else => {},
+                    .SYMTAB => {
+                        if (symtab_shndx == std.elf.SHN_UNDEF) symtab_shndx = @intCast(shndx);
+                        if (symtab_shndx != shndx) return diags.failParse(
+                            path,
+                            "multiple SHT_SYMTAB sections",
+                            .{},
+                        );
+                    },
+                    .SYMTAB_SHNDX => {
+                        if (symtab_shndx == std.elf.SHN_UNDEF) {
+                            if (section.shdr.link == std.elf.SHN_UNDEF) continue;
+                            if (section.shdr.link >= shnum) continue;
+                            if (sections[section.shdr.link].shdr.type != .SYMTAB) continue;
+                            symtab_shndx = section.shdr.link;
+                        } else if (section.shdr.link != symtab_shndx) continue;
+                        if (symtab_shndx_section) |_| return diags.failParse(
+                            path,
+                            "multiple SHT_SYMTAB_SHNDX sections target the same SHT_SYMTAB section",
+                            .{},
+                        );
+                        symtab_shndx_section = section;
+                    },
+                };
+                if (symtab_shndx == std.elf.SHN_UNDEF) break :symtab .{ std.elf.SHN_UNDEF, &.{} };
+                const section = symtab_shndx_section orelse break :symtab .{ symtab_shndx, &.{} };
+                try fr.seekTo(fl.offset + section.shdr.offset);
+                if (section.shdr.entsize != @sizeOf(u32)) return diags.failParse(
+                    path,
+                    "unsupported symtab shndx entsize '{d}'",
+                    .{section.shdr.entsize},
+                );
+                const symnum = std.math.divExact(
+                    u32,
+                    @intCast(section.shdr.size),
+                    @intCast(section.shdr.entsize),
+                ) catch return diags.failParse(
+                    path,
+                    "symtab shndx section size (0x{x}) is not a multiple of entsize (0x{x})",
+                    .{ section.shdr.size, section.shdr.entsize },
+                );
+                break :symtab .{
+                    symtab_shndx,
+                    try r.readSliceEndianAlloc(gpa, u32, symnum, target_endian),
+                };
+            };
+            defer gpa.free(symtab_xindices);
 
-            if (maybe_symtab_shndx) |symtab_shndx| {
+            if (symtab_shndx != std.elf.SHN_UNDEF) {
                 const symtab = &sections[symtab_shndx];
 
                 const symbols_trace = tracy.traceNamed(@src(), "scan input symbols");
                 defer symbols_trace.end();
 
-                for (sections[symtab_shndx + 1 ..]) |*other_section| {
-                    if (other_section.shdr.type == .SYMTAB) {
-                        return diags.failParse(path, "multiple SHT_SYMTAB sections", .{});
-                    }
-                }
-
-                if (symtab.shdr.entsize < @sizeOf(ElfN.Sym))
-                    return diags.failParse(path, "unsupported symtab entsize", .{});
+                if (symtab.shdr.entsize < @sizeOf(ElfN.Sym)) return diags.failParse(
+                    path,
+                    "unsupported symtab entsize '{d}'",
+                    .{symtab.shdr.entsize},
+                );
 
                 const strtab = strtab: {
-                    if (symtab.shdr.link == std.elf.SHN_UNDEF or symtab.shdr.link >= ehdr.shnum)
+                    if (symtab.shdr.link == std.elf.SHN_UNDEF or symtab.shdr.link >= shnum)
                         return diags.failParse(path, "missing symbol names", .{});
                     const shdr = &sections[symtab.shdr.link].shdr;
                     if (shdr.type != .STRTAB)
@@ -9253,24 +9359,38 @@ fn loadObject(
                     "symtab section size (0x{x}) is not a multiple of entsize (0x{x})",
                     .{ symtab.shdr.size, symtab.shdr.entsize },
                 );
+                if (symtab_xindices.len > 0 and symtab_xindices.len != symnum) return diags.failParse(
+                    path,
+                    "symtab shndx count '{d}' does not match symtab count '{d}'",
+                    .{ symtab_xindices.len, symnum },
+                );
 
                 try symmap.resize(gpa, symnum -| 1); // -1 to exclude "null" symbol
                 try fr.seekTo(fl.offset + symtab.shdr.offset + symtab.shdr.entsize); // +entsize to skip "null" symbol
-                for (symmap.items) |*symbol| {
+                for (symmap.items, 1..) |*symbol, symndx| {
                     symbol.* = .{ .symbol = .null };
                     const input_symbol = try r.peekStruct(ElfN.Sym, target_endian);
                     try r.discardAll64(symtab.shdr.entsize);
 
-                    if (input_symbol.name >= strtab.len) {
-                        continue;
-                    }
+                    if (input_symbol.name >= strtab.len) return diags.failParse(
+                        path,
+                        "symbol '{d}' invalid name",
+                        .{symndx},
+                    );
 
-                    if (input_symbol.shndx >= ehdr.shnum and
-                        input_symbol.shndx != std.elf.SHN_ABS and
-                        input_symbol.shndx != std.elf.SHN_COMMON)
-                    {
-                        continue;
-                    }
+                    const input_shndx = switch (input_symbol.shndx) {
+                        std.elf.SHN_UNDEF...std.elf.SHN_LORESERVE - 1 => |shndx| shndx,
+                        std.elf.SHN_LORESERVE...std.elf.SHN_HIRESERVE - 1 => std.elf.SHN_UNDEF,
+                        std.elf.SHN_XINDEX => if (symtab_xindices.len > 0)
+                            symtab_xindices[symndx]
+                        else
+                            return diags.failParse(path, "missing symtab shndx table", .{}),
+                    };
+                    if (input_shndx >= shnum) return diags.failParse(
+                        path,
+                        "invalid symbol '{d}' shndx '{d}'",
+                        .{ symndx, input_symbol.shndx },
+                    );
 
                     const name = std.mem.sliceTo(strtab[input_symbol.name..], 0);
 
@@ -9294,7 +9414,7 @@ fn loadObject(
                                 );
                             },
                             else => {
-                                symbol.* = .{ .input_section = input_symbol.shndx };
+                                symbol.* = .{ .input_section = input_shndx };
                                 continue;
                             },
                         },
@@ -9367,7 +9487,7 @@ fn loadObject(
                         std.elf.SHN_ABS => .{ .none, .ABS, input_symbol.value },
 
                         else => sym: {
-                            const node, const value = switch (sections[input_symbol.shndx].placement) {
+                            const node, const value = switch (sections[input_shndx].placement) {
                                 .none => continue,
                                 .progbits => |isi| .{ isi.ptr(elf).node, input_symbol.value },
                                 .merge => |merge| .{
@@ -9459,13 +9579,10 @@ fn loadObject(
                         const relocs_trace = tracy.traceNamed(@src(), "input relocation section");
                         defer relocs_trace.end();
 
-                        const link_is_symtab: bool = if (maybe_symtab_shndx) |symtab_shndx| s: {
-                            break :s rel_sec.shdr.link == symtab_shndx;
-                        } else false;
-                        if (!link_is_symtab) {
+                        if (symtab_shndx == std.elf.SHN_UNDEF or rel_sec.shdr.link != symtab_shndx) {
                             return diags.failParse(path, "relocation section does not link to SHT_SYMTAB section", .{});
                         }
-                        if (rel_sec.shdr.info == std.elf.SHN_UNDEF or rel_sec.shdr.info >= ehdr.shnum) {
+                        if (rel_sec.shdr.info == std.elf.SHN_UNDEF or rel_sec.shdr.info >= shnum) {
                             return diags.failParse(
                                 path,
                                 "relocation section 'sh_info' refers to invalid section index '{d}'",
@@ -9671,8 +9788,18 @@ fn loadDso(
             if (ehdr.type != .DYN) return diags.failParse(path, "unsupported dso type", .{});
             if (ehdr.machine != elf.ehdrMachine().toElf())
                 return diags.failParse(path, "bad machine", .{});
+            if (ehdr.shoff == 0) return diags.failParse(path, "missing section headers", .{});
+            try fr.seekTo(ehdr.shoff);
+            const shnum = std.math.cast(usize, switch (ehdr.shnum) {
+                0 => shnum: {
+                    const null_shdr = try r.peekStruct(ElfN.Shdr, target_endian);
+                    break :shnum null_shdr.size;
+                },
+                1...std.elf.SHN_LORESERVE - 1 => |shnum| shnum,
+                std.elf.SHN_LORESERVE...std.elf.SHN_HIRESERVE => return,
+            }) orelse return error.OutOfMemory;
             // We're going to need to know the alignment of every section later.
-            const section_aligns = try gpa.alloc(Alignment, ehdr.shnum);
+            const section_aligns = try gpa.alloc(Alignment, shnum);
             defer gpa.free(section_aligns);
             const shdr: struct {
                 dynamic: ElfN.Shdr,
@@ -9681,7 +9808,6 @@ fn loadDso(
                 verdef: ?ElfN.Shdr,
                 versym: ?ElfN.Shdr,
             } = shdr: {
-                if (ehdr.shnum > 0) try fr.seekTo(ehdr.shoff);
                 const InputSh = struct {
                     shndx: u32,
                     sh: ElfN.Shdr,
@@ -9718,7 +9844,7 @@ fn loadDso(
                 };
 
                 const dynstr_shndx = dynamic.sh.link;
-                if (dynstr_shndx >= ehdr.shnum) {
+                if (dynstr_shndx >= shnum) {
                     return diags.failParse(path, "SHT_DYNAMIC section does not link to a valid section", .{});
                 }
                 try fr.seekTo(ehdr.shoff + dynstr_shndx * ehdr.shentsize);
@@ -9866,7 +9992,7 @@ fn loadDso(
 
             // Find the DT_SONAME dynamic entry so that it can become our DT_NEEDED entry.
             try fr.seekTo(shdr.dynamic.offset);
-            const soname_slice: []const u8 = for (0..dynnum) |_| {
+            const soname: []const u8 = for (0..dynnum) |_| {
                 const tag = try r.takeInt(ElfN.Addr, target_endian);
                 const val = try r.takeInt(ElfN.Addr, target_endian);
                 if (tag == std.elf.DT_SONAME) {
@@ -9880,8 +10006,8 @@ fn loadDso(
                 .basename => std.fs.path.basename(path.sub_path),
                 .full_path => try path.toString(comp.arena),
             };
-            const soname = try elf.string(.dynstr, soname_slice);
-            try elf.needed.put(gpa, soname, {});
+            const soname_ref: Section.Merge.Entry.Ref(.dynstr) = try .fromString(soname, elf);
+            try elf.needed.put(gpa, soname_ref, {});
 
             const symbols_trace = tracy.traceNamed(@src(), "dso symbols");
             defer symbols_trace.end();
@@ -9906,7 +10032,7 @@ fn loadDso(
                 }
 
                 if (sym.shndx == std.elf.SHN_UNDEF) continue;
-                if (sym.shndx >= ehdr.shnum) continue;
+                if (sym.shndx >= shnum) continue;
 
                 if (sym.name >= dynstr.len) {
                     return diags.failParse(path, "bad symbol name string", .{});
@@ -9956,7 +10082,7 @@ fn loadDso(
                             break :name @fromBackingInt(@intCast(name_str_off));
                         },
                         .version = maybe_version,
-                        .soname = soname,
+                        .soname = soname_ref,
                         .type = sym.info.type,
                         .size = sym.size,
                         .alignment = sym_align,
@@ -10059,73 +10185,180 @@ fn checkInputIdent(
     );
 }
 
-fn createInitFiniArraySection(
+fn getOrCreateInitFiniArraySection(
     elf: *Elf,
     shndx: *Section.Index,
-    comptime name: []const u8,
     @"type": std.elf.SHT,
-) Error!void {
-    assert(shndx.* == .UNDEF);
-    const gpa = elf.base.comp.gpa;
-    assert(elf.section_by_name.count() == elf.shdrs.items.len);
-    try elf.section_by_name.ensureUnusedCapacity(gpa, 1);
-    shndx.* = try elf.addSection(elf.ni.data_rel_ro, .{
-        .name = "." ++ name,
-        .type = @"type",
-        .flags = .{ .WRITE = true, .ALLOC = true },
-        .addralign = switch (elf.identClass()) {
-            .NONE, _ => unreachable,
-            .@"32" => .@"4",
-            .@"64" => .@"8",
-        },
-        .entsize = elf.identClass().size(),
-        .manual_size = true,
-    });
-    const shndx_ni = shndx.node(elf);
-    const shndx_vaddr = shndx.vaddr(elf);
-    elf.section_by_name.putAssumeCapacityNoClobber(shndx.name(elf), {});
-    // These symbols definitely already exist with strong definitions, because we added them
-    // alongside the other linker-defined symbols, all the way back in `initHeaders`.
-    const start_gsi = elf.globalByName(.{
-        .name = "__" ++ name ++ "_start",
-        .version = null,
-    }).?;
-    const end_gsi = elf.globalByName(.{
-        .name = "__" ++ name ++ "_end",
-        .version = null,
-    }).?;
-    try elf.setGlobalSymbolValue(start_gsi, .{
-        .node = .wrap(shndx_ni),
-        .value = shndx_vaddr,
-        .size = 0,
-        .type = .NOTYPE,
-        .shndx = shndx.*,
-        .is_common = false,
-    });
-    try elf.updateGlobalDynamic(start_gsi, true);
-    try elf.setGlobalSymbolValue(end_gsi, .{
-        .node = .wrap(shndx_ni),
-        .value = shndx_vaddr,
-        .size = 0,
-        .type = .NOTYPE,
-        .shndx = shndx.*,
-        .is_common = false,
-    });
-    try elf.updateGlobalDynamic(end_gsi, true);
+    name: []const u8,
+    start_sym_name: []const u8,
+    end_sym_name: []const u8,
+) Error!Section.Index {
+    assert(elf.ehdrType() != .REL);
+    if (shndx.* == .UNDEF) {
+        const gpa = elf.base.comp.gpa;
+        assert(elf.section_by_name.count() == elf.shdrs.items.len);
+        try elf.section_by_name.ensureUnusedCapacity(gpa, 1);
+        shndx.* = try elf.addSection(elf.ni.data_rel_ro, .{
+            .name = name,
+            .type = @"type",
+            .flags = .{ .WRITE = true, .ALLOC = true },
+            .addralign = switch (elf.identClass()) {
+                .NONE, _ => unreachable,
+                .@"32" => .@"4",
+                .@"64" => .@"8",
+            },
+            .entsize = elf.identClass().size(),
+            .manual_size = true,
+        });
+        const shndx_ni = shndx.node(elf);
+        const shndx_vaddr = shndx.vaddr(elf);
+        elf.section_by_name.putAssumeCapacityNoClobber(shndx.name(elf), {});
+        // These symbols definitely already exist with strong definitions, because we added them
+        // alongside the other linker-defined symbols, all the way back in `initHeaders`.
+        const start_gsi = elf.globalByName(.{ .name = start_sym_name, .version = null }).?;
+        const end_gsi = elf.globalByName(.{ .name = end_sym_name, .version = null }).?;
+        try elf.setGlobalSymbolValue(start_gsi, .{
+            .node = .wrap(shndx_ni),
+            .value = shndx_vaddr,
+            .size = 0,
+            .type = .NOTYPE,
+            .shndx = shndx.*,
+            .is_common = false,
+        });
+        try elf.updateGlobalDynamic(start_gsi, true);
+        try elf.setGlobalSymbolValue(end_gsi, .{
+            .node = .wrap(shndx_ni),
+            .value = shndx_vaddr,
+            .size = 0,
+            .type = .NOTYPE,
+            .shndx = shndx.*,
+            .is_common = false,
+        });
+        try elf.updateGlobalDynamic(end_gsi, true);
+    }
+    return shndx.*;
 }
-fn updateInitFiniArraySectionSize(
-    elf: *Elf,
+fn addInitFiniArrayInputSectionAssumeCapacity(elf: *Elf, opts: struct {
     shndx: Section.Index,
-    comptime name: []const u8,
-) void {
-    const end_vaddr: u64 = switch (elf.shdrPtr(shndx)) {
-        inline else => |shdr| shndx.vaddr(elf) + elf.targetLoad(&shdr.size),
+    input: Input.Index,
+    input_section_file_location: MappedFile.Node.FileLocation,
+    input_section_name: []const u8,
+    priorities: ?*InitFiniPriorities,
+}) Error!Input.Section.Index {
+    const gpa = elf.base.comp.gpa;
+    const shndx = opts.shndx;
+
+    {
+        const new_size: u64 = switch (elf.shdrPtr(shndx)) {
+            inline else => |shdr| new_size: {
+                const old_size = elf.targetLoad(&shdr.size);
+                const new_size = old_size + opts.input_section_file_location.size;
+                elf.targetStore(&shdr.size, @intCast(new_size));
+                break :new_size new_size;
+            },
+        };
+        if (elf.ehdrType() != .REL) {
+            const section_end_sym: []const u8 = name: {
+                if (shndx == elf.shndx.init_array) break :name "__init_array_end";
+                if (shndx == elf.shndx.fini_array) break :name "__fini_array_end";
+                if (shndx == elf.shndx.preinit_array) break :name "__preinit_array_end";
+                unreachable;
+            };
+            // The symbol was created back in `initHeaders`, we just need to update its value to the new
+            // end of the section.
+            elf.globalByName(.{
+                .name = section_end_sym,
+                .version = null,
+            }).?.id().flushMoved(
+                elf,
+                shndx.vaddr(elf) + new_size,
+            );
+        }
+    }
+
+    const priority: ?u16 = priority: {
+        if (opts.priorities == null) {
+            break :priority null;
+        }
+        const dot_index = std.mem.findScalarLast(u8, opts.input_section_name, '.') orelse {
+            break :priority null;
+        };
+        break :priority std.fmt.parseInt(
+            u16,
+            opts.input_section_name[dot_index + 1 ..],
+            10,
+        ) catch |err| switch (err) {
+            error.Overflow, error.InvalidCharacter => null,
+        };
     };
-    const end_sym_gsi = elf.globalByName(.{
-        .name = "__" ++ name ++ "_end",
-        .version = null,
-    }).?;
-    end_sym_gsi.id().flushMoved(elf, end_vaddr);
+
+    const after_oni: MappedFile.Node.Index.Optional = after: {
+        const p = priority orelse {
+            break :after shndx.node(elf).last(&elf.mf);
+        };
+        const priorities = opts.priorities.?;
+
+        const chunk_start = (p >> 8) << 8;
+        var cur_priority = @as(u32, p) + 1;
+        while (cur_priority > chunk_start) {
+            cur_priority -= 1;
+            if (priorities.all[cur_priority].unwrap()) |last| {
+                break :after .wrap(last);
+            }
+        }
+
+        var cur_chunk: u8 = @intCast(p >> 8);
+        while (cur_chunk > 0) {
+            cur_chunk -= 1;
+            if (priorities.last_in_chunk[cur_chunk].unwrap()) |last| {
+                break :after .wrap(last);
+            }
+        }
+
+        break :after .none;
+    };
+
+    const isi: Input.Section.Index = @fromBackingInt(@intCast(
+        elf.input_sections.items.len,
+    ));
+    const ni = elf.addNodeAssumeCapacity(
+        try shndx.node(elf).addHeaderChildAfter(gpa, &elf.mf, after_oni, .{
+            .size = opts.input_section_file_location.size,
+            .alignment = .fromByteUnits(elf.targetPtrSize()),
+            .moved = true, // see assert at end of `Input.Section.flush`
+        }),
+        .{ .input_section = isi },
+    );
+    elf.input_sections.addOneAssumeCapacity().* = .{
+        .input = opts.input,
+        .file_location = opts.input_section_file_location,
+        // The section vaddr is initially 0, because the symbol addresses are
+        // zero-based. This will eventually be updated by `flushMoved`.
+        .vaddr = 0,
+        .size = opts.input_section_file_location.size,
+        .compression = .none,
+        .node = ni,
+        .first_symbol = .null,
+        .first_target_reloc = .none,
+        .first_reloc = .none,
+    };
+    elf.input_prog_node.increaseEstimatedTotalItems(1);
+
+    if (priority) |p| {
+        const priorities = opts.priorities.?;
+        priorities.all[p] = .wrap(ni);
+        const chunk: u8 = @intCast(p >> 8);
+        const chunk_end = (@as(u32, chunk) << 8) + 256;
+        var cur = chunk_end;
+        priorities.last_in_chunk[chunk] = while (cur > p) {
+            cur -= 1;
+            if (priorities.all[cur].unwrap()) |last| {
+                break .wrap(last);
+            }
+        } else unreachable;
+    }
+
+    return isi;
 }
 
 pub fn prelink(elf: *Elf, prog_node: std.Progress.Node) link.Error!void {
@@ -10241,21 +10474,6 @@ fn prelinkInner(elf: *Elf) Error!void {
             else => |debug_abbrev_shndx| elf.dwarf.debug_abbrev.ni = .wrap(elf.addNodeAssumeCapacity(
                 try debug_abbrev_shndx.node(elf).addFloatingChild(gpa, &elf.mf, .{}),
                 .{ .debug_shared = .debug_abbrev },
-            )),
-        }
-        switch (elf.shndx.debug_line_str) {
-            .UNDEF => {},
-            else => |debug_line_str_shndx| elf.dwarf.debug_line_str.ni =
-                .wrap(elf.addNodeAssumeCapacity(
-                    try debug_line_str_shndx.node(elf).addFloatingChild(gpa, &elf.mf, .{}),
-                    .{ .debug_shared = .debug_line_str },
-                )),
-        }
-        switch (elf.shndx.debug_str) {
-            .UNDEF => {},
-            else => |debug_str_shndx| elf.dwarf.debug_str.ni = .wrap(elf.addNodeAssumeCapacity(
-                try debug_str_shndx.node(elf).addFloatingChild(gpa, &elf.mf, .{}),
-                .{ .debug_shared = .debug_str },
             )),
         }
         switch (elf.shndx.debug_str_offsets) {
@@ -10441,8 +10659,9 @@ fn prepareDynamic(elf: *Elf) Error!void {
         comp.config.link_mode == .static and
         comp.config.pie);
 
-    const dynamic_len: u64 = elf.needed.count() + @intFromBool(elf.dynamic.soname != .empty) +
-        @intFromBool(elf.dynamic.rpath != .empty) +
+    const dynamic_len: u64 = elf.needed.count() +
+        @intFromBool(elf.dynamic.soname.entry != .empty) +
+        @intFromBool(elf.dynamic.rpath.entry != .empty) +
         @intFromBool(elf.dynamic.flags != 0) + @intFromBool(elf.dynamic.flags_1 != 0) +
         @as(usize, @intFromBool(elf.shndx.init_array != .UNDEF)) * 2 +
         @as(usize, @intFromBool(elf.shndx.fini_array != .UNDEF)) * 2 +
@@ -10489,11 +10708,11 @@ fn flushDynamic(elf: *Elf) void {
             }
             dynamic_index += elf.needed.count();
 
-            if (elf.dynamic.soname != .empty) {
+            if (elf.dynamic.soname.entry != .empty) {
                 dynamic_entries[dynamic_index] = .{ std.elf.DT_SONAME, @backingInt(elf.dynamic.soname) };
                 dynamic_index += 1;
             }
-            if (elf.dynamic.rpath != .empty) {
+            if (elf.dynamic.rpath.entry != .empty) {
                 dynamic_entries[dynamic_index] = .{ std.elf.DT_RUNPATH, @backingInt(elf.dynamic.rpath) };
                 dynamic_index += 1;
             }
@@ -10620,7 +10839,6 @@ fn addSection(elf: *Elf, segment_ni: MappedFile.Node.Index, opts: struct {
     }
     try elf.shdrs.ensureUnusedCapacity(gpa, 1);
 
-    const shstrtab_entry = try elf.string(.shstrtab, opts.name);
     const shndx: Section.Index, const new_shdr_size = shndx: switch (elf.ehdrPtr()) {
         inline else => |ehdr, class| {
             const shndx, const shnum = alloc_shndx: switch (elf.targetLoad(&ehdr.shnum)) {
@@ -10639,12 +10857,13 @@ fn addSection(elf: *Elf, segment_ni: MappedFile.Node.Index, opts: struct {
                 0 => {
                     const shnum_ptr = &@field(elf.shdrPtr(.UNDEF), @tagName(class)).size;
                     const shndx: u32 = @intCast(elf.targetLoad(shnum_ptr));
+                    if (shndx >= @backingInt(Section.Index.LORESERVE))
+                        return elf.base.comp.link_diags.fail("too many sections", .{});
                     const shnum = shndx + 1;
                     elf.targetStore(shnum_ptr, shnum);
                     break :alloc_shndx .{ shndx, shnum };
                 },
             };
-            assert(shndx < @backingInt(Section.Index.LORESERVE));
             break :shndx .{
                 @fromBackingInt(shndx),
                 @as(u64, elf.targetLoad(&ehdr.shentsize)) * @as(u64, shnum),
@@ -10652,6 +10871,8 @@ fn addSection(elf: *Elf, segment_ni: MappedFile.Node.Index, opts: struct {
         },
     };
     try elf.ni.shdr.ensureMinimumSize(gpa, &elf.mf, new_shdr_size);
+    const name_ref: Section.Merge.Entry.Ref(.shstrtab) =
+        if (opts.name.len > 0) try .fromString(opts.name, elf) else .empty;
     const parent_ni = switch (elf.ehdrType()) {
         .REL => elf.ni.elf,
         .EXEC, .DYN => segment_ni,
@@ -10683,7 +10904,7 @@ fn addSection(elf: *Elf, segment_ni: MappedFile.Node.Index, opts: struct {
     switch (elf.shdrPtr(shndx)) {
         inline else => |shdr, class| {
             shdr.* = .{
-                .name = @backingInt(shstrtab_entry),
+                .name = @backingInt(name_ref),
                 .type = opts.type,
                 .flags = .{ .shf = opts.flags },
                 .addr = @intCast(addr),
@@ -10721,8 +10942,8 @@ fn ensureUnusedRelocCapacity(elf: *Elf, node: MappedFile.Node.Index, len: usize)
                 const rela_shndx = try elf.addSection(elf.ni.elf, .{
                     .name = rela_name,
                     .type = .RELA,
-                    .link = @backingInt(Section.Index.symtab),
-                    .info = shndx.toSection().?,
+                    .link = Section.Index.symtab.toSectionIndex().?,
+                    .info = shndx.toSectionIndex().?,
                     .addralign = switch (class) {
                         .NONE, _ => unreachable,
                         .@"32" => .@"4",
@@ -12431,13 +12652,14 @@ fn genPendingDebug(elf: *Elf, gpa: std.mem.Allocator) link.Error!void {
         for (first_ri..elf.relocs.items.len) |ri|
             relocs.appendAssumeCapacity(@fromBackingInt(@intCast(ri)));
     }
+    const debug_str_ni = elf.debug_str_msi.ptr(elf).node;
+    const debug_str_offsets_ni = elf.dwarf.debug_str_offsets.ni.unwrap().?;
     while (elf.dwarf.debug_str_offsets.map.count() - elf.dwarf.debug_str_offsets.pending_index > 0) {
-        const debug_str_offsets_ni = elf.dwarf.debug_str_offsets.ni.unwrap().?;
         var dso_nw: link.MappedFile.Node.Writer = undefined;
         debug_str_offsets_ni.writer(gpa, &elf.mf, &dso_nw);
         defer dso_nw.deinit();
         const first_ri = elf.relocs.items.len;
-        try elf.dwarf.genPendingDebugStrOffsets(&dso_nw);
+        try elf.dwarf.genPendingDebugStrOffsets(debug_str_ni, &dso_nw);
         const relocs = &elf.dwarf_str_offsets.relocs;
         try relocs.ensureUnusedCapacity(gpa, elf.relocs.items.len - first_ri);
         for (first_ri..elf.relocs.items.len) |ri|
@@ -13171,16 +13393,10 @@ fn flushResized(elf: *Elf, ni: MappedFile.Node.Index) std.mem.Allocator.Error!vo
                             reloc.ptr(elf).apply(elf);
                         }
                         for (elf.got.keys(), 0..) |got_key, got_index| switch (got_key) {
-                            .reserved,
-                            .symbol,
-                            .section,
-                            .tlsgd0,
-                            .tlsgd1,
-                            => {
+                            .reserved, .symbol, .section, .tlsgd0, .tlsgd1 => {
                                 @branchHint(.likely);
                                 continue;
                             },
-
                             .tpoff => elf.updateGotEntry(got_index),
                         };
                         try ni.childrenMoved(elf.base.comp.gpa, &elf.mf);
@@ -13995,7 +14211,7 @@ pub fn dump(elf: *Elf, w: *Io.Writer) Io.Writer.Error!link.File.DumpResult {
     return .disabled;
 }
 
-pub fn printNode(
+fn printNode(
     elf: *Elf,
     w: *Io.Writer,
     ni: MappedFile.Node.Index,
@@ -14128,21 +14344,25 @@ fn parseVersionedSymbolName(raw_name: []const u8) struct {
 
 const VerdefAdapter = struct {
     elf: *Elf,
-    pub fn eql(ctx: VerdefAdapter, lhs_name: String(.dynstr), _: void, rhs_index: usize) bool {
+    pub fn eql(
+        ctx: VerdefAdapter,
+        lhs_name: Section.Merge.Entry.Ref(.dynstr),
+        _: void,
+        rhs_index: usize,
+    ) bool {
         const elf = ctx.elf;
         const rhs_entry = &elf.verdefSlice()[rhs_index + 1];
-        const rhs_name: String(.dynstr) = @fromBackingInt(
-            elf.targetLoad(&rhs_entry.aux.name),
-        );
+        const rhs_name: Section.Merge.Entry.Ref(.dynstr) =
+            @fromBackingInt(elf.targetLoad(&rhs_entry.aux.name));
         return lhs_name == rhs_name;
     }
-    pub fn hash(ctx: VerdefAdapter, name: String(.dynstr)) u32 {
+    pub fn hash(ctx: VerdefAdapter, name: Section.Merge.Entry.Ref(.dynstr)) u32 {
         _ = ctx;
         return @truncate(std.hash.int(@backingInt(name)));
     }
 };
 
-fn verdefId(elf: *Elf, version: String(.dynstr)) Error!u15 {
+fn verdefId(elf: *Elf, version: Section.Merge.Entry.Ref(.dynstr)) Error!u15 {
     const gpa = elf.base.comp.gpa;
     const adapter: VerdefAdapter = .{ .elf = elf };
     try elf.shndx.gnu_version_d.node(elf).ensureMinimumSize(gpa, &elf.mf, (elf.verdef.count() + 2) * @sizeOf(VerdefEntry));
@@ -14200,11 +14420,11 @@ fn verdefId(elf: *Elf, version: String(.dynstr)) Error!u15 {
 
 const VerneedAdapter = struct {
     elf: *const Elf,
-    const Key = struct {
-        file: String(.dynstr),
-        /// If this is `null`, key refers to a `std.elf.Verneed` entry; otherwise it refers to a
+    const Key = extern struct {
+        file: Section.Merge.Entry.Ref(.dynstr),
+        /// If this is `.null`, key refers to a `std.elf.Verneed` entry; otherwise it refers to a
         /// `std.elf.Vernaux` entry.
-        version: ?String(.dynstr),
+        version: Section.Merge.Entry.Ref(.dynstr),
     };
     const StoredKey = struct {
         kind: enum(u8) { verneed, vernaux },
@@ -14218,40 +14438,35 @@ const VerneedAdapter = struct {
     pub fn eql(ctx: VerneedAdapter, lhs: Key, rhs_stored: StoredKey, rhs_index: usize) bool {
         const elf = ctx.elf;
 
-        const lhs_version = lhs.version orelse {
+        if (lhs.version.entry == .null) {
             if (rhs_stored.kind != .verneed) return false;
-            const rhs_file: String(.dynstr) = @fromBackingInt(elf.targetLoad(
+            const rhs_file: Section.Merge.Entry.Ref(.dynstr) = @fromBackingInt(elf.targetLoad(
                 &elf.verneedSlice()[rhs_index].verneed.file,
             ));
             return lhs.file == rhs_file;
-        };
+        }
 
         if (rhs_stored.kind != .vernaux) return false;
-        const rhs_file: String(.dynstr) = @fromBackingInt(elf.targetLoad(
+        const rhs_file: Section.Merge.Entry.Ref(.dynstr) = @fromBackingInt(elf.targetLoad(
             &elf.verneedSlice()[rhs_stored.last_or_verneed_index].verneed.file,
         ));
-        const rhs_version: String(.dynstr) = @fromBackingInt(elf.targetLoad(
+        const rhs_version: Section.Merge.Entry.Ref(.dynstr) = @fromBackingInt(elf.targetLoad(
             &elf.verneedSlice()[rhs_index].vernaux.name,
         ));
 
-        return lhs.file == rhs_file and lhs_version == rhs_version;
+        return lhs.file == rhs_file and lhs.version == rhs_version;
     }
     pub fn hash(ctx: VerneedAdapter, key: Key) u32 {
         _ = ctx;
-        const packed_key: bitpack struct(u65) {
-            file: String(.dynstr),
-            have_version: bool,
-            version: String(.dynstr),
-        } = .{
-            .file = key.file,
-            .have_version = key.version != null,
-            .version = key.version orelse .empty,
-        };
-        return @truncate(std.hash.int(@backingInt(packed_key)));
+        return @truncate(std.hash.Wyhash.hash(0, @ptrCast(&key)));
     }
 };
 
-fn verneedId(elf: *Elf, file: String(.dynstr), version: String(.dynstr)) Error!u15 {
+fn verneedId(
+    elf: *Elf,
+    file: Section.Merge.Entry.Ref(.dynstr),
+    version: Section.Merge.Entry.Ref(.dynstr),
+) Error!u15 {
     const gpa = elf.base.comp.gpa;
     const adapter: VerneedAdapter = .{ .elf = elf };
     try elf.shndx.gnu_version_r.node(elf).ensureMinimumSize(gpa, &elf.mf, (elf.verneed.count() + 2) * @sizeOf(VerneedEntry));
@@ -14266,7 +14481,7 @@ fn verneedId(elf: *Elf, file: String(.dynstr), version: String(.dynstr)) Error!u
 
     const file_gop = try elf.verneed.getOrPutAdapted(gpa, @as(VerneedAdapter.Key, .{
         .file = file,
-        .version = null,
+        .version = .null,
     }), adapter);
 
     const predicted_vernaux_index: u32 = @intCast(elf.verneed.count());

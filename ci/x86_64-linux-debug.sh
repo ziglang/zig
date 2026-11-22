@@ -10,6 +10,7 @@ MCPU="baseline"
 CACHE_BASENAME="zig+llvm+lld+clang-$TARGET-0.18.0-dev.92+1e1964473"
 PREFIX="$HOME/deps/$CACHE_BASENAME"
 ZIG="$PREFIX/bin/zig"
+SPIRV_TEST_EXECUTOR="$HOME/deps/zig-spirv-test-executor-3dc4873"
 
 export PATH="$HOME/deps/wasmtime-v50.0.0-x86_64-linux:$HOME/deps/qemu-linux-x86_64-11.1.1.1/bin:$HOME/local/bin:$PATH"
 
@@ -46,6 +47,13 @@ stage3-debug/bin/zig build \
   -Dtarget=arm-linux-musl \
   -Dno-lib
 
+# Build the SPIR-V test executor
+SPIRV_TEST_EXECUTOR_OUT="$PWD/spirv-test-executor"
+stage3-debug/bin/zig build \
+  --build-file "$SPIRV_TEST_EXECUTOR/build.zig" \
+  --prefix "$SPIRV_TEST_EXECUTOR_OUT" \
+  --system "$SPIRV_TEST_EXECUTOR/zig-pkg"
+
 stage3-debug/bin/zig build install test docs \
   --maxrss "${ZSF_MAX_RSS:-0}" \
   --prefix stage4-debug \
@@ -61,6 +69,7 @@ stage3-debug/bin/zig build install test docs \
   -Denable-llvm \
   -Dno-lib \
   -Denable-superhtml \
+  -Dspirv-test-executor="$SPIRV_TEST_EXECUTOR_OUT/bin/zig-spirv-test-executor" \
   -Dlldb="$HOME/deps/lldb-zig/Debug-c003e86788/bin/lldb" \
   -Dskip-freebsd \
   -Dskip-netbsd \

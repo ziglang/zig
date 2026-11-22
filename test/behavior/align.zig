@@ -206,7 +206,7 @@ test "alignment and size of structs with 128-bit fields" {
         },
 
         .aarch64,
-        .aarch64_be,
+        .aarch64be,
         .bpfel,
         .bpfeb,
         .mips64,
@@ -514,6 +514,8 @@ test "struct field explicit alignment" {
 }
 
 test "nested struct field alignment" {
+    if (builtin.zig_backend == .stage2_llvm and builtin.os.tag == .vulkan) return error.SkipZigTest;
+
     const S = struct {
         fn doTheTest() !void {
             const T = struct {
@@ -532,6 +534,8 @@ test "nested struct field alignment" {
 }
 
 test "nested union field alignment" {
+    if (builtin.zig_backend == .stage2_llvm and builtin.os.tag == .vulkan) return error.SkipZigTest;
+
     const S = struct {
         fn doTheTest() !void {
             const T = struct {

@@ -218,14 +218,14 @@ const module_test_targets = blk: {
 
         .{
             .target = .{
-                .cpu_arch = .aarch64_be,
+                .cpu_arch = .aarch64be,
                 .os_tag = .linux,
                 .abi = .none,
             },
         },
         .{
             .target = .{
-                .cpu_arch = .aarch64_be,
+                .cpu_arch = .aarch64be,
                 .os_tag = .linux,
                 .abi = .musl,
             },
@@ -233,7 +233,7 @@ const module_test_targets = blk: {
         },
         .{
             .target = .{
-                .cpu_arch = .aarch64_be,
+                .cpu_arch = .aarch64be,
                 .os_tag = .linux,
                 .abi = .musl,
             },
@@ -243,7 +243,7 @@ const module_test_targets = blk: {
         },
         .{
             .target = .{
-                .cpu_arch = .aarch64_be,
+                .cpu_arch = .aarch64be,
                 .os_tag = .linux,
                 .abi = .gnu,
             },
@@ -2796,7 +2796,7 @@ const module_test_targets = blk: {
 
         .{
             .target = .{
-                .cpu_arch = .aarch64_be,
+                .cpu_arch = .aarch64be,
                 .os_tag = .netbsd,
                 .abi = .none,
             },
@@ -3057,17 +3057,15 @@ const module_test_targets = blk: {
 
         // SPIR-V Targets
 
-        // Disabled due to no active maintainer (feel free to fix the failures
-        // and then re-enable at any time). The failures occur due to changing AIR
-        // from the frontend, and backend being incomplete.
-        //.{
-        //    .target = std.Target.Query.parse(.{
-        //        .arch_os_abi = "spirv64-vulkan",
-        //        .cpu_features = "vulkan_v1_2+float16+float64",
-        //    }) catch unreachable,
-        //    .use_llvm = false,
-        //    .use_lld = false,
-        //},
+        .{
+            .target = std.Target.Query.parse(.{
+                .arch_os_abi = "spirv64-vulkan",
+                .cpu_features = "vulkan_v1_2+variable_pointers+float16+float64+int8+int16+int64",
+            }) catch unreachable,
+            .use_llvm = false,
+            .use_lld = false,
+            .skip_modules = &.{ "compiler-rt", "libc", "std" },
+        },
 
         // WASI Targets
 
@@ -3291,7 +3289,7 @@ const c_abi_targets = blk: {
 
         .{
             .target = .{
-                .cpu_arch = .aarch64_be,
+                .cpu_arch = .aarch64be,
                 .os_tag = .linux,
                 .abi = .musl,
             },
@@ -4084,6 +4082,7 @@ pub const ModuleTestOptions = struct {
     no_builtin: bool = false,
     sanitize_thread: ?bool = null,
     build_options: ?*Step.Options = null,
+    spirv_test_executor: ?std.Build.LazyPath = null,
 
     pub const TestOnly = union(enum) {
         default,
@@ -4377,9 +4376,17 @@ fn addOneModuleTest(
 
         step.dependOn(&run.step);
     } else if (target.cpu.arch.isSpirv()) {
-        // Don't run spirv binaries
-        _ = these_tests.getEmittedBin();
-        step.dependOn(&these_tests.step);
+        if (options.spirv_test_executor) |executor| {
+            const run = b.addRunFile(executor);
+            run.addArgs(&.{ "--platform", "llvmpipe" });
+            run.addFileArg(these_tests.getEmittedBin());
+            run.enableProtocolMode(.{});
+            run.setName(b.fmt("run test {s}", .{qualified_name}));
+            step.dependOn(&run.step);
+        } else {
+            _ = these_tests.getEmittedBin();
+            step.dependOn(&these_tests.step);
+        }
     } else if (target.cpu.arch == .x86_64 and target.os.tag.isDarwin()) {
         // https://codeberg.org/ziglang/zig/issues/35267
         _ = these_tests.getEmittedBin();
@@ -4809,7 +4816,7 @@ const libc_test_nsz_targets: []const std.Target.Query = &.{
         .abi = .musl,
     },
     .{
-        .cpu_arch = .aarch64_be,
+        .cpu_arch = .aarch64be,
         .os_tag = .linux,
         .abi = .musl,
     },

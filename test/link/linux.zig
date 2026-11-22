@@ -621,6 +621,121 @@ pub fn addCases(ctx: *LinkContext) void {
             unreachable;
         }
     }
+
+    if (ctx.includeTest("init_array_obj")) |case| {
+        const obj = case.addObject(.{
+            .name = "arrays",
+            .asm_source_bytes =
+            \\.global init_00000
+            \\.global init_65535
+            \\.global init_default
+            \\.global init_60000
+            \\.global init_00100
+            \\
+            \\.global fini_00000
+            \\.global fini_65535
+            \\.global fini_default
+            \\.global fini_60000
+            \\.global fini_00100
+            \\
+            \\.global preinit
+            \\
+            \\.section .init_array.00000, "aw"
+            \\.balign 8
+            \\.quad init_00000
+            \\.section .init_array.65535, "aw"
+            \\.balign 8
+            \\.quad init_65535
+            \\.section .init_array, "aw"
+            \\.balign 8
+            \\.quad init_default
+            \\.section .init_array.60000, "aw"
+            \\.balign 8
+            \\.quad init_60000
+            \\.section .init_array.00100, "aw"
+            \\.balign 8
+            \\.quad init_00100
+            \\
+            \\.section .fini_array.00000, "aw"
+            \\.balign 8
+            \\.quad fini_00000
+            \\.section .fini_array.65535, "aw"
+            \\.balign 8
+            \\.quad fini_65535
+            \\.section .fini_array, "aw"
+            \\.balign 8
+            \\.quad fini_default
+            \\.section .fini_array.60000, "aw"
+            \\.balign 8
+            \\.quad fini_60000
+            \\.section .fini_array.00100, "aw"
+            \\.balign 8
+            \\.quad fini_00100
+            \\
+            \\.section .preinit_array, "aw"
+            \\.balign 8
+            \\.quad preinit
+            \\
+            ,
+        });
+        case.verifyObjdump(obj.getEmittedBin(), &.{
+            "--basenames",
+            "--redact=address",
+            "--redact=offset",
+            "--redact=index",
+            "--sections",
+            "--filter=type ~ \"_ARRAY\"",
+            "--relocs",
+            "--filter=reloc_section_name ~ \"_array\"",
+        }, .{});
+    }
+
+    if (ctx.includeTest("sframe_section_ok")) |case| {
+        // We're not (yet) testing that the linker handles SFrame sections *correctly*, we just want
+        // to make sure that it ignores them rather than emitting an error.
+
+        const sframe_asm_source: []const u8 =
+            \\.section .sframe, "a", @0x6ffffff4
+            \\.word 0xdee2 # sfp_magic = SFRAME_MAGIC
+            \\.byte 2      # sfp_version = SFRAME_VERSION_2
+            \\.byte 0      # sfp_flags = 0
+            \\.byte 3      # shf_abi_arch = SFRAME_ABI_AMD64_ENDIAN_LITTLE
+            \\.byte 0      # sfh_cfa_fixed_fp_offset = 0
+            \\.byte 0      # sfh_cfa_fixed_ra_offset = 0
+            \\.byte 0      # sfh_auxhdr_len = 0
+            \\.word 0      # sfh_num_fdes = 0
+            \\.word 0      # sfh_num_fres = 0
+            \\.word 0      # sfh_fre_len = 0
+            \\.word 0      # sfh_fdeoff = 0
+            \\.word 0      # sfh_freoff = 0
+            \\
+        ;
+        const obj = case.addObject(.{
+            .name = "obj",
+            .zig_source_bytes =
+            \\export fn get_number() u32 {
+            \\    return 1234;
+            \\}
+            \\
+            ,
+            .asm_source_bytes = sframe_asm_source,
+        });
+        const exe = case.addExecutable(.{
+            .name = "exe",
+            .zig_source_bytes =
+            \\extern fn get_number() u32;
+            \\pub fn main() void {
+            \\    std.debug.print("get_number() = {d}\n", .{get_number()});
+            \\}
+            \\const std = @import("std");
+            \\
+            ,
+            .asm_source_bytes = sframe_asm_source,
+        });
+        exe.root_module.addObject(obj);
+        const run_exe = case.addRunArtifact(exe);
+        run_exe.expectStdErrEqual("get_number() = 1234\n");
+    }
 }
 
 const LinkContext = @import("../tests.zig").LinkContext;

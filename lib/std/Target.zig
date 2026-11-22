@@ -223,7 +223,7 @@ pub const Os = struct {
         win7 = 0x06010000,
         win8 = 0x06020000,
         win8_1 = 0x06030000,
-        win10 = 0x0A000000, //aka win10_th1
+        win10 = 0x0A000000,
         win10_th2 = 0x0A000001,
         win10_rs1 = 0x0A000002,
         win10_rs2 = 0x0A000003,
@@ -231,46 +231,45 @@ pub const Os = struct {
         win10_rs4 = 0x0A000005,
         win10_rs5 = 0x0A000006,
         win10_19h1 = 0x0A000007,
-        win10_vb = 0x0A000008, //aka win10_19h2
-        win10_mn = 0x0A000009, //aka win10_20h1
-        win10_fe = 0x0A00000A, //aka win10_20h2
-        win10_co = 0x0A00000B, //aka win10_21h1
-        win10_ni = 0x0A00000C, //aka win10_21h2
-        win10_cu = 0x0A00000D, //aka win10_22h2
-        win11_zn = 0x0A00000E, //aka win11_21h2
-        win11_ga = 0x0A00000F, //aka win11_22h2
-        win11_ge = 0x0A000010, //aka win11_23h2
-        win11_dt = 0x0A000011, //aka win11_24h2
-        win11_br = 0x0A000012, //aka win11_25h2
-        win11_kr = 0x0A000013, //aka win11_26h1
+        win10_vb = 0x0A000008,
+        win10_mn = 0x0A000009,
+        win10_fe = 0x0A00000A,
+        win10_co = 0x0A00000B,
+        win10_ni = 0x0A00000C,
+        win10_cu = 0x0A00000D,
+        win11_zn = 0x0A00000E,
+        win11_ga = 0x0A00000F,
+        win11_ge = 0x0A000010,
+        win11_dt = 0x0A000011,
+        win11_br = 0x0A000012,
+        win11_kr = 0x0A000013,
         _,
 
-        /// Latest Windows version that the Zig Standard Library is aware of
+        /// Deprecated; to be removed in 0.19.0.
         pub const latest = WindowsVersion.win11_kr;
 
-        /// Compared against build numbers reported by the runtime to distinguish win10 versions,
-        /// where 0x0A000000 + index corresponds to the WindowsVersion u32 value.
+        /// Deprecated; to be removed in 0.19.0.
         pub const known_win10_build_numbers = [_]u32{
-            10240, //win10 aka win10_th1
-            10586, //win10_th2
-            14393, //win10_rs1
-            15063, //win10_rs2
-            16299, //win10_rs3
-            17134, //win10_rs4
-            17763, //win10_rs5
-            18362, //win10_19h1
-            18363, //win10_vb aka win10_19h2
-            19041, //win10_mn aka win10_20h1
-            19042, //win10_fe aka win10_20h2
-            19043, //win10_co aka win10_21h1
-            19044, //win10_ni aka win10_21h2
-            19045, //win10_cu aka win10_22h2
-            22000, //win11_zn aka win11_21h2
-            22621, //win11_ga aka win11_22h2
-            22631, //win11_ge aka win11_23h2
-            26100, //win11_dt aka win11_24h2
-            26200, //win11_br aka win11_25h2
-            28000, //win11_kr aka win11_26h1
+            10240,
+            10586,
+            14393,
+            15063,
+            16299,
+            17134,
+            17763,
+            18362,
+            18363,
+            19041,
+            19042,
+            19043,
+            19044,
+            19045,
+            22000,
+            22621,
+            22631,
+            26100,
+            26200,
+            28000,
         };
 
         /// Returns whether the first version `ver` is newer (greater) than or equal to the second version `ver`.
@@ -601,8 +600,8 @@ pub const Os = struct {
 
                 .windows => .{
                     .windows = .{
-                        .min = .win10,
-                        .max = WindowsVersion.latest,
+                        .min = .win10_rs5,
+                        .max = .win11_kr,
                     },
                 },
                 .uefi => .{
@@ -852,7 +851,7 @@ pub const Abi = enum {
             .freestanding, .other, .ashetos => switch (arch) {
                 // Soft float is usually a sane default for freestanding.
                 .aarch64,
-                .aarch64_be,
+                .aarch64be,
                 .alpha,
                 .arm,
                 .armeb,
@@ -1158,7 +1157,7 @@ pub const ObjectFormat = enum {
 
 pub fn toElfMachine(target: *const Target) std.elf.EM {
     return switch (target.cpu.arch) {
-        .aarch64, .aarch64_be => .AARCH64,
+        .aarch64, .aarch64be => .AARCH64,
         .alpha => .ALPHA,
         .amdgcn => .AMDGPU,
         .arc, .arceb => .ARC_COMPACT2,
@@ -1238,7 +1237,7 @@ pub fn toCoffMachine(target: *const Target) std.coff.IMAGE.FILE.MACHINE {
         .x86, .x86c16 => .I386,
         .x86_64 => .AMD64,
 
-        .aarch64_be,
+        .aarch64be,
         .amdgcn,
         .arc,
         .arceb,
@@ -1481,7 +1480,7 @@ pub const Cpu = struct {
 
     pub const Arch = enum {
         aarch64,
-        aarch64_be,
+        aarch64be,
 
         alpha,
 
@@ -1590,6 +1589,9 @@ pub const Cpu = struct {
         z80,
         ez80,
 
+        /// Deprecated; to be removed in 0.19.0.
+        pub const aarch64_be: Arch = .aarch64be;
+
         /// An architecture family can encompass multiple architectures as represented by `Arch`.
         /// For a given family tag, it is guaranteed that an `std.Target.<tag>` namespace exists
         /// containing CPU model and feature data.
@@ -1632,7 +1634,7 @@ pub const Cpu = struct {
 
         pub inline fn family(arch: Arch) Family {
             return switch (arch) {
-                .aarch64, .aarch64_be => .aarch64,
+                .aarch64, .aarch64be => .aarch64,
                 .alpha => .alpha,
                 .amdgcn => .amdgcn,
                 .arc, .arceb => .arc,
@@ -1720,7 +1722,7 @@ pub const Cpu = struct {
 
         pub inline fn isAarch64(arch: Arch) bool {
             return switch (arch) {
-                .aarch64, .aarch64_be => true,
+                .aarch64, .aarch64be => true,
                 else => false,
             };
         }
@@ -1998,7 +2000,7 @@ pub const Cpu = struct {
                 .z80,
                 => .little,
 
-                .aarch64_be,
+                .aarch64be,
                 .arceb,
                 .armeb,
                 .bpfeb,
@@ -2137,7 +2139,7 @@ pub const Cpu = struct {
                 .aarch64_vfabi_sve,
                 .aarch64_preserve_none,
                 .aarch64_preserve_most,
-                => &.{ .aarch64, .aarch64_be },
+                => &.{ .aarch64, .aarch64be },
 
                 .alpha_osf,
                 => &.{.alpha},
@@ -2346,7 +2348,7 @@ pub const Cpu = struct {
         /// Clang compatibility is important, consider using `baseline` instead.
         pub fn generic(arch: Arch) *const Model {
             return switch (arch) {
-                .aarch64, .aarch64_be => &aarch64.cpu.armv8a,
+                .aarch64, .aarch64be => &aarch64.cpu.armv8a,
                 .alpha => &alpha.cpu.ev4,
                 .amdgcn => &amdgcn.cpu.gfx600,
                 .arc, .arceb => &arc.cpu.arcv2,
@@ -2561,9 +2563,9 @@ pub fn printZigTriple(target: *const Target, w: *std.Io.Writer) std.Io.Writer.Er
         // to add a prefix '.' and make there be a total of three dots.
         .windows => |range| try w.print("{f}..{f}", .{ range.min, range.max }),
     }
-    if (version_range.gnuLibCVersion()) |glibc|
-        try w.print("-{t}.{f}", .{ target.abi, Query.PrintVersion{ .version = glibc } })
-    else if (target.abi.isAndroid())
+    if (target.isGnuLibC())
+        try w.print("-{t}.{f}", .{ target.abi, Query.PrintVersion{ .version = version_range.gnuLibCVersion().? } })
+    else if (target.isBionicLibC())
         try w.print("-{t}.{d}", .{ target.abi, target.os.version_range.linux.android })
     else
         try w.print("-{t}", .{target.abi});
@@ -2911,8 +2913,10 @@ pub const DynamicLinker = struct {
 
             .hurd => switch (arch) {
                 .aarch64,
-                .aarch64_be,
                 => if (abi == .gnu) initFmt("/lib/ld-{s}.so.1", .{@tagName(arch)}) else none,
+
+                .aarch64be,
+                => if (abi == .gnu) init("/lib/ld-aarch64_be.so.1") else none,
 
                 .riscv64,
                 => if (abi == .gnu) init("/lib/ld-riscv64-lp64.so.1") else none,
@@ -2950,6 +2954,9 @@ pub const DynamicLinker = struct {
                 }
             else if (abi.isMusl())
                 switch (arch) {
+                    .aarch64be,
+                    => if (abi == .musl) init("/lib/ld-musl-aarch64_be.so.1") else none,
+
                     .arm,
                     .armeb,
                     .thumb,
@@ -2976,7 +2983,6 @@ pub const DynamicLinker = struct {
                     }),
 
                     .aarch64,
-                    .aarch64_be,
                     .hexagon,
                     .kvx,
                     .microblaze,
@@ -3075,6 +3081,9 @@ pub const DynamicLinker = struct {
                 }
             else if (abi.isGnu())
                 switch (arch) {
+                    .aarch64be,
+                    => if (abi == .gnu) init("/lib/ld-linux-aarch64_be.so.1") else none,
+
                     .arc,
                     .arceb,
                     => if (abi == .gnu) initFmt("/lib/ld-linux-{t}.so.2", .{arch}) else none,
@@ -3088,7 +3097,6 @@ pub const DynamicLinker = struct {
                     }}),
 
                     .aarch64,
-                    .aarch64_be,
                     .or1k,
                     => if (abi == .gnu) initFmt("/lib/ld-linux-{s}.so.1", .{@tagName(arch)}) else none,
 
@@ -3243,7 +3251,7 @@ pub const DynamicLinker = struct {
                 .arm,
                 .armeb,
                 .aarch64,
-                .aarch64_be,
+                .aarch64be,
                 .hppa,
                 .m68k,
                 .mips,
@@ -3407,7 +3415,7 @@ pub fn ptrBitWidth_arch_abi(cpu_arch: Cpu.Arch, abi: Abi) u16 {
         => 32,
 
         .aarch64,
-        .aarch64_be,
+        .aarch64be,
         .alpha,
         .amdgcn,
         .bpfeb,
@@ -3475,7 +3483,7 @@ pub fn stackAlignment(target: *const Target) u16 {
         => return 8,
 
         .aarch64,
-        .aarch64_be,
+        .aarch64be,
         .alpha,
         .bpfeb,
         .bpfel,
@@ -3554,7 +3562,7 @@ pub fn cCharSignedness(target: *const Target) ?std.builtin.Signedness {
         .opengl => null,
         else => switch (target.cpu.arch) {
             .aarch64,
-            .aarch64_be,
+            .aarch64be,
             .arm,
             .armeb,
             .arc,
@@ -3686,7 +3694,7 @@ pub fn cTypeBitSize(target: *const Target, c_type: CType) ?u16 {
                     .riscv64,
                     .riscv64be,
                     .aarch64,
-                    .aarch64_be,
+                    .aarch64be,
                     .mips64,
                     .mips64el,
                     .mips64n8,
@@ -3780,7 +3788,7 @@ pub fn cTypeBitSize(target: *const Target, c_type: CType) ?u16 {
                 },
 
                 .aarch64,
-                .aarch64_be,
+                .aarch64be,
                 .loongarch32,
                 .loongarch64,
                 .mips64,
@@ -3993,7 +4001,7 @@ pub fn cTypeAlignment(target: *const Target, c_type: CType) ?u16 {
             => 8,
 
             .aarch64,
-            .aarch64_be,
+            .aarch64be,
             .alpha,
             .hppa64,
             .kvx,
@@ -4094,7 +4102,7 @@ pub fn cMaxIntAlignment(target: *const Target) u16 {
         => 8,
 
         .aarch64,
-        .aarch64_be,
+        .aarch64be,
         .alpha,
         .amdgcn,
         .bpfel,
@@ -4149,7 +4157,7 @@ pub fn cCallingConvention(target: *const Target) ?std.builtin.CallingConvention 
             .{ .aarch64_aapcs_win = .{} }
         else
             .{ .aarch64_aapcs = .{} },
-        .aarch64_be => .{ .aarch64_aapcs = .{} },
+        .aarch64be => .{ .aarch64_aapcs = .{} },
         .alpha => .{ .alpha_osf = .{} },
         .arm, .armeb, .thumb, .thumbeb => switch (target.abi.float()) {
             .soft => .{ .arm_aapcs = .{} },

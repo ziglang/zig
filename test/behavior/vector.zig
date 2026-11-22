@@ -1857,7 +1857,7 @@ test "runtime index into comptime-known array of aggregates holding a vector" {
     if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
-    if (builtin.zig_backend == .stage2_spirv) return error.SkipZigTest;
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
 
     const V = @Vector(8, i32);
     const S = struct {
@@ -1919,6 +1919,8 @@ test "runtime index into comptime-known array of aggregates holding a vector" {
 }
 
 test "len" {
+    if (builtin.zig_backend == .stage2_llvm and builtin.os.tag == .vulkan) return error.SkipZigTest;
+
     const S = struct {
         fn testValue() !void {
             const c: @Vector(4, f32) = .{ 10, 11, 12, 13 };
@@ -1944,4 +1946,24 @@ test "len" {
     };
     try S.runAllTests();
     try comptime S.runAllTests();
+}
+
+test "concat" {
+    const S = struct {
+        fn testTypes(Lhs: type, Rhs: type, Result: type) !void {
+            const lhs: Lhs = .{ 1, 2 };
+            const rhs: Rhs = .{ 3, 4 };
+            const result = lhs ++ rhs;
+            try expect(@TypeOf(result) == Result);
+            try expect(std.meta.eql(result, .{ 1, 2, 3, 4 }));
+        }
+
+        fn doTheTest() !void {
+            try testTypes(@Vector(2, f32), @Vector(2, f32), @Vector(4, f32));
+            try testTypes(@Vector(2, f32), @Vector(2, u8), @Vector(4, f32));
+            try testTypes(@Vector(2, u8), @Vector(2, f32), @Vector(4, f32));
+        }
+    };
+    try S.doTheTest();
+    try comptime S.doTheTest();
 }
