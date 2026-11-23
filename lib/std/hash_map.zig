@@ -187,6 +187,26 @@ pub fn HashMap(
             };
         }
 
+        /// Initialize with at least enough capacity to hold `expected_count` elements.
+        pub fn initEnsureCapacity(allocator: Allocator, expected_count: Size) Allocator.Error!Self {
+            if (@sizeOf(Context) != 0) {
+                @compileError("Context must be specified! Call initEnsureCapacityContext instead.");
+            }
+            return .initEnsureCapacityContext(allocator, expected_count, undefined);
+        }
+
+        pub fn initEnsureCapacityContext(
+            allocator: Allocator,
+            expected_count: Size,
+            ctx: Context,
+        ) Allocator.Error!Self {
+            return .{
+                .unmanaged = try .initEnsureCapacityContext(allocator, expected_count, ctx),
+                .allocator = allocator,
+                .ctx = ctx,
+            };
+        }
+
         /// Puts the hash map into a state where any method call that would
         /// cause an existing key or value pointer to become invalidated will
         /// instead trigger an assertion.
@@ -691,6 +711,23 @@ fn Custom(
         };
 
         pub const Managed = HashMap(K, V, Context, max_load_percentage);
+
+        /// Initialize with at least enough capacity to hold `expected_count` elements.
+        pub fn initEnsureCapacity(gpa: Allocator, expected_count: Size) Allocator.Error!Self {
+            if (@sizeOf(Context) != 0)
+                @compileError("Cannot infer context " ++ @typeName(Context) ++ ", call initEnsureCapacityContext instead.");
+            return .initEnsureCapacityContext(gpa, expected_count, undefined);
+        }
+        pub fn initEnsureCapacityContext(
+            gpa: Allocator,
+            expected_count: Size,
+            ctx: Context,
+        ) Allocator.Error!Self {
+            var self: Self = .empty;
+            errdefer self.deinit(gpa);
+            try self.ensureTotalCapacityContext(gpa, expected_count, ctx);
+            return self;
+        }
 
         pub fn promote(self: Self, allocator: Allocator) Managed {
             if (@sizeOf(Context) != 0)
@@ -1572,6 +1609,20 @@ test "ensureTotalCapacity" {
     try testing.expect(initial_capacity >= 20);
     var i: i32 = 0;
     while (i < map.capacity()) : (i += 1) {
+        try testing.expect(map.fetchPutAssumeCapacity(i, i + 10) == null);
+    }
+    // shouldn't resize from putAssumeCapacity
+    try testing.expect(initial_capacity == map.capacity());
+}
+
+test "initEnsureCapacity" {
+    var map: AutoHashMap(i32, i32) = try .initEnsureCapacity(std.testing.allocator, 20);
+    defer map.deinit();
+
+    const initial_capacity = map.capacity();
+    try testing.expect(initial_capacity >= 20);
+    var i: i32 = 0;
+    while (i < 20) : (i += 1) {
         try testing.expect(map.fetchPutAssumeCapacity(i, i + 10) == null);
     }
     // shouldn't resize from putAssumeCapacity

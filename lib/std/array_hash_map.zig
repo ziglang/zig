@@ -171,6 +171,19 @@ pub fn Custom(
             return self;
         }
 
+        /// Initialize with at least enough capacity to hold `expected_count` elements.
+        pub fn initEnsureCapacity(gpa: Allocator, expected_count: usize) Oom!Self {
+            if (@sizeOf(Context) != 0)
+                @compileError("Cannot infer context " ++ @typeName(Context) ++ ", call initEnsureCapacityContext instead.");
+            return .initEnsureCapacityContext(gpa, expected_count, undefined);
+        }
+        pub fn initEnsureCapacityContext(gpa: Allocator, expected_count: usize, ctx: Context) Oom!Self {
+            var self: Self = .empty;
+            errdefer self.deinit(gpa);
+            try self.ensureTotalCapacityContext(gpa, expected_count, ctx);
+            return self;
+        }
+
         /// An empty `value_list` may be passed, in which case the values array becomes `undefined`.
         pub fn reinit(self: *Self, gpa: Allocator, key_list: []const K, value_list: []const V) Oom!void {
             try self.entries.resize(gpa, key_list.len);
@@ -1856,6 +1869,22 @@ test "ensure capacity" {
     defer map.deinit(gpa);
 
     try map.ensureTotalCapacity(gpa, 20);
+    const initial_capacity = map.capacity();
+    try testing.expect(initial_capacity >= 20);
+    var i: i32 = 0;
+    while (i < 20) : (i += 1) {
+        try testing.expect(map.fetchPutAssumeCapacity(i, i + 10) == null);
+    }
+    // shouldn't resize from putAssumeCapacity
+    try testing.expect(initial_capacity == map.capacity());
+}
+
+test "init ensure capacity" {
+    const gpa = testing.allocator;
+
+    var map: Auto(i32, i32) = try .initEnsureCapacity(gpa, 20);
+    defer map.deinit(gpa);
+
     const initial_capacity = map.capacity();
     try testing.expect(initial_capacity >= 20);
     var i: i32 = 0;
