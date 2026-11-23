@@ -93,19 +93,29 @@ fn testSelectArrays(comptime T: type) !void {
     try expect(mem.eql(T, &@as([4]T, xyz), &[4]T{ 0.0, 312.1, -145.9, -3381.233 }));
 }
 
-test "@select compare result" {
+test "@select compare result (f16, f32, f64)" {
     if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
 
     const S = struct {
-        fn min(comptime V: type, lhs: V, rhs: V) V {
-            return @select(@typeInfo(V).vector.child, lhs < rhs, lhs, rhs);
-        }
-
         fn doTheTest() !void {
             try expect(@reduce(.And, min(@Vector(4, f16), .{ -1, 2, -3, 4 }, .{ 1, -2, 3, -4 }) == @Vector(4, f16){ -1, -2, -3, -4 }));
             try expect(@reduce(.And, min(@Vector(4, f32), .{ -1, 2, -3, 4 }, .{ 1, -2, 3, -4 }) == @Vector(4, f32){ -1, -2, -3, -4 }));
             try expect(@reduce(.And, min(@Vector(2, f64), .{ -1, 2 }, .{ 1, -2 }) == @Vector(2, f64){ -1, -2 }));
+        }
+    };
+
+    try S.doTheTest();
+    try comptime S.doTheTest();
+}
+
+test "@select compare result (f80, f128)" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest; // SPIR-V does not have f80 or f128.
+    if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
+
+    const S = struct {
+        fn doTheTest() !void {
             try expect(@reduce(.And, min(@Vector(2, f80), .{ -1, 2 }, .{ 1, -2 }) == @Vector(2, f80){ -1, -2 }));
             try expect(@reduce(.And, min(@Vector(2, f128), .{ -1, 2 }, .{ 1, -2 }) == @Vector(2, f128){ -1, -2 }));
         }
@@ -113,4 +123,8 @@ test "@select compare result" {
 
     try S.doTheTest();
     try comptime S.doTheTest();
+}
+
+fn min(comptime V: type, lhs: V, rhs: V) V {
+    return @select(@typeInfo(V).vector.child, lhs < rhs, lhs, rhs);
 }
