@@ -295,7 +295,7 @@ pub fn HashMap(
             return self.unmanaged.getOrPutAssumeCapacityAdapted(key, ctx);
         }
 
-        pub fn getOrPutValue(self: *Self, key: K, value: V) Allocator.Error!Entry {
+        pub fn getOrPutValue(self: *Self, key: K, value: V) Allocator.Error!GetOrPutResult {
             return self.unmanaged.getOrPutValueContext(self.allocator, key, value, self.ctx);
         }
 
@@ -1200,18 +1200,18 @@ fn Custom(
             };
         }
 
-        pub fn getOrPutValue(self: *Self, allocator: Allocator, key: K, value: V) Allocator.Error!Entry {
+        pub fn getOrPutValue(self: *Self, allocator: Allocator, key: K, value: V) Allocator.Error!GetOrPutResult {
             if (@sizeOf(Context) != 0)
                 @compileError("Cannot infer context " ++ @typeName(Context) ++ ", call getOrPutValueContext instead.");
             return self.getOrPutValueContext(allocator, key, value, undefined);
         }
-        pub fn getOrPutValueContext(self: *Self, allocator: Allocator, key: K, value: V, ctx: Context) Allocator.Error!Entry {
+        pub fn getOrPutValueContext(self: *Self, allocator: Allocator, key: K, value: V, ctx: Context) Allocator.Error!GetOrPutResult {
             const res = try self.getOrPutAdapted(allocator, key, ctx);
             if (!res.found_existing) {
                 res.key_ptr.* = key;
                 res.value_ptr.* = value;
             }
-            return Entry{ .key_ptr = res.key_ptr, .value_ptr = res.value_ptr };
+            return res;
         }
 
         /// Return true if there is a value associated with key in the map.
@@ -1992,9 +1992,11 @@ test "basic hash map usage" {
 
     const gop3 = try map.getOrPutValue(5, 5);
     try testing.expect(gop3.value_ptr.* == 77);
+    try testing.expect(gop3.found_existing);
 
     const gop4 = try map.getOrPutValue(100, 41);
     try testing.expect(gop4.value_ptr.* == 41);
+    try testing.expect(!gop4.found_existing);
 
     try testing.expect(map.contains(2));
     try testing.expect(map.getEntry(2).?.value_ptr.* == 22);
