@@ -1677,11 +1677,11 @@ fn Custom(
 }
 
 const testing = std.testing;
-const expect = std.testing.expect;
-const expectEqual = std.testing.expectEqual;
+const expect = testing.expect;
+const expectEqual = testing.expectEqual;
 
 test "basic usage" {
-    var map = AutoHashMap(u32, u32).init(std.testing.allocator);
+    var map = AutoHashMap(u32, u32).init(testing.allocator);
     defer map.deinit();
 
     const count = 5;
@@ -1709,37 +1709,37 @@ test "basic usage" {
 }
 
 test "ensureTotalCapacity" {
-    var map = AutoHashMap(i32, i32).init(std.testing.allocator);
+    var map = AutoHashMap(i32, i32).init(testing.allocator);
     defer map.deinit();
 
     try map.ensureTotalCapacity(20);
     const initial_capacity = map.capacity();
-    try testing.expect(initial_capacity >= 20);
+    try expect(initial_capacity >= 20);
     var i: i32 = 0;
     while (i < map.capacity()) : (i += 1) {
-        try testing.expect(map.fetchPutAssumeCapacity(i, i + 10) == null);
+        try expect(map.fetchPutAssumeCapacity(i, i + 10) == null);
     }
     // shouldn't resize from putAssumeCapacity
-    try testing.expect(initial_capacity == map.capacity());
+    try expect(initial_capacity == map.capacity());
 }
 
 test "initEnsureCapacity" {
     const expected_count = 20;
-    var map: AutoHashMap(i32, i32) = try .initEnsureCapacity(std.testing.allocator, expected_count);
+    var map: AutoHashMap(i32, i32) = try .initEnsureCapacity(testing.allocator, expected_count);
     defer map.deinit();
 
     const initial_capacity = map.capacity();
-    try testing.expect(initial_capacity >= expected_count);
+    try expect(initial_capacity >= expected_count);
     var i: i32 = 0;
     while (i < expected_count) : (i += 1) {
-        try testing.expect(map.fetchPutAssumeCapacity(i, i + 10) == null);
+        try expect(map.fetchPutAssumeCapacity(i, i + 10) == null);
     }
     // shouldn't resize from fetchPutAssumeCapacity
-    try testing.expect(initial_capacity == map.capacity());
+    try expect(initial_capacity == map.capacity());
 }
 
 test "ensureUnusedCapacity with tombstones" {
-    var map = AutoHashMap(i32, i32).init(std.testing.allocator);
+    var map = AutoHashMap(i32, i32).init(testing.allocator);
     defer map.deinit();
 
     var i: i32 = 0;
@@ -1751,7 +1751,7 @@ test "ensureUnusedCapacity with tombstones" {
 }
 
 test "clearRetainingCapacity" {
-    var map = AutoHashMap(u32, u32).init(std.testing.allocator);
+    var map = AutoHashMap(u32, u32).init(testing.allocator);
     defer map.deinit();
 
     map.clearRetainingCapacity();
@@ -1776,7 +1776,7 @@ test "clearRetainingCapacity" {
 }
 
 test "grow" {
-    var map = AutoHashMap(u32, u32).init(std.testing.allocator);
+    var map = AutoHashMap(u32, u32).init(testing.allocator);
     defer map.deinit();
 
     const growTo = 12456;
@@ -1802,7 +1802,7 @@ test "grow" {
 }
 
 test "clone" {
-    var map = AutoHashMap(u32, u32).init(std.testing.allocator);
+    var map = AutoHashMap(u32, u32).init(testing.allocator);
     defer map.deinit();
 
     var a = try map.clone();
@@ -1822,7 +1822,7 @@ test "clone" {
     try expectEqual(b.get(2).?, 2);
     try expectEqual(b.get(3).?, 3);
 
-    var original = AutoHashMap(i32, i32).init(std.testing.allocator);
+    var original = AutoHashMap(i32, i32).init(testing.allocator);
     defer original.deinit();
 
     var i: u8 = 0;
@@ -1835,12 +1835,12 @@ test "clone" {
 
     i = 0;
     while (i < 10) : (i += 1) {
-        try testing.expect(copy.get(i).? == i * 10);
+        try expect(copy.get(i).? == i * 10);
     }
 }
 
 test "ensureTotalCapacity with existing elements" {
-    var map = AutoHashMap(u32, u32).init(std.testing.allocator);
+    var map = AutoHashMap(u32, u32).init(testing.allocator);
     defer map.deinit();
 
     try map.put(0, 0);
@@ -1856,7 +1856,7 @@ test "ensureTotalCapacity with existing elements" {
 }
 
 test "ensureTotalCapacity satisfies max load factor" {
-    var map = AutoHashMap(u32, u32).init(std.testing.allocator);
+    var map = AutoHashMap(u32, u32).init(testing.allocator);
     defer map.deinit();
 
     try map.ensureTotalCapacity(127);
@@ -1864,7 +1864,7 @@ test "ensureTotalCapacity satisfies max load factor" {
 }
 
 test "remove" {
-    var map = AutoHashMap(u32, u32).init(std.testing.allocator);
+    var map = AutoHashMap(u32, u32).init(testing.allocator);
     defer map.deinit();
 
     var i: u32 = 0;
@@ -1896,7 +1896,7 @@ test "remove" {
 }
 
 test "reverse removes" {
-    var map = AutoHashMap(u32, u32).init(std.testing.allocator);
+    var map = AutoHashMap(u32, u32).init(testing.allocator);
     defer map.deinit();
 
     var i: u32 = 0;
@@ -1918,7 +1918,7 @@ test "reverse removes" {
 }
 
 test "multiple removes on same metadata" {
-    var map = AutoHashMap(u32, u32).init(std.testing.allocator);
+    var map = AutoHashMap(u32, u32).init(testing.allocator);
     defer map.deinit();
 
     var i: u32 = 0;
@@ -1955,20 +1955,20 @@ test "multiple removes on same metadata" {
 }
 
 test "put and remove loop in random order" {
-    var map = AutoHashMap(u32, u32).init(std.testing.allocator);
+    var map = AutoHashMap(u32, u32).init(testing.allocator);
     defer map.deinit();
 
     var keys: std.ArrayList(u32) = .empty;
-    defer keys.deinit(std.testing.allocator);
+    defer keys.deinit(testing.allocator);
 
     const size = 32;
     const iterations = 100;
 
     var i: u32 = 0;
     while (i < size) : (i += 1) {
-        try keys.append(std.testing.allocator, i);
+        try keys.append(testing.allocator, i);
     }
-    var prng = std.Random.DefaultPrng.init(std.testing.random_seed);
+    var prng = std.Random.DefaultPrng.init(testing.random_seed);
     const random = prng.random();
 
     while (i < iterations) : (i += 1) {
@@ -1989,18 +1989,18 @@ test "put and remove loop in random order" {
 test "remove many elements in random order" {
     const Map = AutoHashMap(u32, u32);
     const n = 1000 * 100;
-    var map = Map.init(std.testing.allocator);
+    var map = Map.init(testing.allocator);
     defer map.deinit();
 
     var keys: std.ArrayList(u32) = .empty;
-    defer keys.deinit(std.testing.allocator);
+    defer keys.deinit(testing.allocator);
 
     var i: u32 = 0;
     while (i < n) : (i += 1) {
-        keys.append(std.testing.allocator, i) catch unreachable;
+        keys.append(testing.allocator, i) catch unreachable;
     }
 
-    var prng = std.Random.DefaultPrng.init(std.testing.random_seed);
+    var prng = std.Random.DefaultPrng.init(testing.random_seed);
     const random = prng.random();
     random.shuffle(u32, keys.items);
 
@@ -2017,7 +2017,7 @@ test "remove many elements in random order" {
 }
 
 test "put" {
-    var map = AutoHashMap(u32, u32).init(std.testing.allocator);
+    var map = AutoHashMap(u32, u32).init(testing.allocator);
     defer map.deinit();
 
     var i: u32 = 0;
@@ -2042,7 +2042,7 @@ test "put" {
 }
 
 test "putAssumeCapacity" {
-    var map = AutoHashMap(u32, u32).init(std.testing.allocator);
+    var map = AutoHashMap(u32, u32).init(testing.allocator);
     defer map.deinit();
 
     try map.ensureTotalCapacity(20);
@@ -2072,7 +2072,7 @@ test "putAssumeCapacity" {
 }
 
 test "repeat putAssumeCapacity/remove" {
-    var map = AutoHashMap(u32, u32).init(std.testing.allocator);
+    var map = AutoHashMap(u32, u32).init(testing.allocator);
     defer map.deinit();
 
     try map.ensureTotalCapacity(20);
@@ -2087,7 +2087,7 @@ test "repeat putAssumeCapacity/remove" {
     // Put to different keys so entries don't land in the just-freed slot.
     i = 0;
     while (i < 10 * limit) : (i += 1) {
-        try testing.expect(map.remove(i));
+        try expect(map.remove(i));
         if (i % 2 == 0) {
             map.putAssumeCapacityNoClobber(limit + i, i);
         } else {
@@ -2104,7 +2104,7 @@ test "repeat putAssumeCapacity/remove" {
 }
 
 test "getOrPut" {
-    var map = AutoHashMap(u32, u32).init(std.testing.allocator);
+    var map = AutoHashMap(u32, u32).init(testing.allocator);
     defer map.deinit();
 
     var i: u32 = 0;
@@ -2127,50 +2127,50 @@ test "getOrPut" {
 }
 
 test "basic hash map usage" {
-    var map = AutoHashMap(i32, i32).init(std.testing.allocator);
+    var map = AutoHashMap(i32, i32).init(testing.allocator);
     defer map.deinit();
 
-    try testing.expect((try map.fetchPut(1, 11)) == null);
-    try testing.expect((try map.fetchPut(2, 22)) == null);
-    try testing.expect((try map.fetchPut(3, 33)) == null);
-    try testing.expect((try map.fetchPut(4, 44)) == null);
+    try expect((try map.fetchPut(1, 11)) == null);
+    try expect((try map.fetchPut(2, 22)) == null);
+    try expect((try map.fetchPut(3, 33)) == null);
+    try expect((try map.fetchPut(4, 44)) == null);
 
     try map.putNoClobber(5, 55);
-    try testing.expect((try map.fetchPut(5, 66)).?.value == 55);
-    try testing.expect((try map.fetchPut(5, 55)).?.value == 66);
+    try expect((try map.fetchPut(5, 66)).?.value == 55);
+    try expect((try map.fetchPut(5, 55)).?.value == 66);
 
     const gop1 = try map.getOrPut(5);
-    try testing.expect(gop1.found_existing == true);
-    try testing.expect(gop1.value_ptr.* == 55);
+    try expect(gop1.found_existing == true);
+    try expect(gop1.value_ptr.* == 55);
     gop1.value_ptr.* = 77;
-    try testing.expect(map.getEntry(5).?.value_ptr.* == 77);
+    try expect(map.getEntry(5).?.value_ptr.* == 77);
 
     const gop2 = try map.getOrPut(99);
-    try testing.expect(gop2.found_existing == false);
+    try expect(gop2.found_existing == false);
     gop2.value_ptr.* = 42;
-    try testing.expect(map.getEntry(99).?.value_ptr.* == 42);
+    try expect(map.getEntry(99).?.value_ptr.* == 42);
 
     const gop3 = try map.getOrPutValue(5, 5);
-    try testing.expect(gop3.value_ptr.* == 77);
-    try testing.expect(gop3.found_existing);
+    try expect(gop3.value_ptr.* == 77);
+    try expect(gop3.found_existing);
 
     const gop4 = try map.getOrPutValue(100, 41);
-    try testing.expect(gop4.value_ptr.* == 41);
-    try testing.expect(!gop4.found_existing);
+    try expect(gop4.value_ptr.* == 41);
+    try expect(!gop4.found_existing);
 
-    try testing.expect(map.contains(2));
-    try testing.expect(map.getEntry(2).?.value_ptr.* == 22);
-    try testing.expect(map.get(2).? == 22);
+    try expect(map.contains(2));
+    try expect(map.getEntry(2).?.value_ptr.* == 22);
+    try expect(map.get(2).? == 22);
 
     const rmv1 = map.fetchRemove(2);
-    try testing.expect(rmv1.?.key == 2);
-    try testing.expect(rmv1.?.value == 22);
-    try testing.expect(map.fetchRemove(2) == null);
-    try testing.expect(map.remove(2) == false);
-    try testing.expect(map.getEntry(2) == null);
-    try testing.expect(map.get(2) == null);
+    try expect(rmv1.?.key == 2);
+    try expect(rmv1.?.value == 22);
+    try expect(map.fetchRemove(2) == null);
+    try expect(map.remove(2) == false);
+    try expect(map.getEntry(2) == null);
+    try expect(map.get(2) == null);
 
-    try testing.expect(map.remove(3) == true);
+    try expect(map.remove(3) == true);
 }
 
 test "getOrPutAdapted" {
@@ -2205,20 +2205,20 @@ test "getOrPutAdapted" {
 
     inline for (keys, 0..) |key_str, i| {
         const result = try map.getOrPutAdapted(key_str, AdaptedContext{});
-        try testing.expect(!result.found_existing);
+        try expect(!result.found_existing);
         real_keys[i] = std.fmt.parseInt(u64, key_str, 10) catch unreachable;
         result.key_ptr.* = real_keys[i];
         result.value_ptr.* = i * 2;
     }
 
-    try testing.expectEqual(map.count(), keys.len);
+    try expectEqual(map.count(), keys.len);
 
     inline for (keys, 0..) |key_str, i| {
         const result = map.getOrPutAssumeCapacityAdapted(key_str, AdaptedContext{});
-        try testing.expect(result.found_existing);
-        try testing.expectEqual(real_keys[i], result.key_ptr.*);
-        try testing.expectEqual(@as(u64, i) * 2, result.value_ptr.*);
-        try testing.expectEqual(real_keys[i], map.getKeyAdapted(key_str, AdaptedContext{}).?);
+        try expect(result.found_existing);
+        try expectEqual(real_keys[i], result.key_ptr.*);
+        try expectEqual(@as(u64, i) * 2, result.value_ptr.*);
+        try expectEqual(real_keys[i], map.getKeyAdapted(key_str, AdaptedContext{}).?);
     }
 }
 
@@ -2232,7 +2232,7 @@ test "ensureUnusedCapacity" {
 
     // Repeated ensureUnusedCapacity() calls with no insertions between
     // should not change the capacity.
-    try testing.expectEqual(capacity, map.capacity());
+    try expectEqual(capacity, map.capacity());
 }
 
 test "removeByPtr" {
@@ -2246,19 +2246,19 @@ test "removeByPtr" {
         try map.put(i, 0);
     }
 
-    try testing.expect(map.count() == 10);
+    try expect(map.count() == 10);
 
     i = 0;
     while (i < 10) : (i += 1) {
         const key_ptr = map.getKeyPtr(i);
-        try testing.expect(key_ptr != null);
+        try expect(key_ptr != null);
 
         if (key_ptr) |ptr| {
             map.removeByPtr(ptr);
         }
     }
 
-    try testing.expect(map.count() == 0);
+    try expect(map.count() == 0);
 }
 
 test "removeByPtr 0 sized key" {
@@ -2267,16 +2267,16 @@ test "removeByPtr 0 sized key" {
 
     try map.put(0, 0);
 
-    try testing.expect(map.count() == 1);
+    try expect(map.count() == 1);
 
     const key_ptr = map.getKeyPtr(0);
-    try testing.expect(key_ptr != null);
+    try expect(key_ptr != null);
 
     if (key_ptr) |ptr| {
         map.removeByPtr(ptr);
     }
 
-    try testing.expect(map.count() == 0);
+    try expect(map.count() == 0);
 }
 
 test "repeat fetchRemove" {
@@ -2293,23 +2293,23 @@ test "repeat fetchRemove" {
     // fetchRemove() should make slots available.
     var i: usize = 0;
     while (i < 10) : (i += 1) {
-        try testing.expect(map.fetchRemove(3) != null);
+        try expect(map.fetchRemove(3) != null);
         map.putAssumeCapacity(3, {});
     }
 
-    try testing.expect(map.get(0) != null);
-    try testing.expect(map.get(1) != null);
-    try testing.expect(map.get(2) != null);
-    try testing.expect(map.get(3) != null);
+    try expect(map.get(0) != null);
+    try expect(map.get(1) != null);
+    try expect(map.get(2) != null);
+    try expect(map.get(3) != null);
 }
 
 test "getOrPut allocation failure" {
     var map: std.StringHashMapUnmanaged(void) = .empty;
-    try testing.expectError(error.OutOfMemory, map.getOrPut(std.testing.failing_allocator, "hello"));
+    try testing.expectError(error.OutOfMemory, map.getOrPut(testing.failing_allocator, "hello"));
 }
 
 test "rehash" {
-    var map = AutoHashMap(usize, usize).init(std.testing.allocator);
+    var map = AutoHashMap(usize, usize).init(testing.allocator);
     defer map.deinit();
 
     var prng = std.Random.DefaultPrng.init(0);
@@ -2386,14 +2386,14 @@ test "key value iterators" {
 }
 
 test "put bounded no clobber" {
-    const gpa = std.testing.allocator;
+    const gpa = testing.allocator;
     const expected_count = 20;
     var map: AutoHashMapUnmanaged(i32, i32) = try .initEnsureCapacity(
-        std.testing.allocator,
+        testing.allocator,
         expected_count,
     );
     defer map.deinit(gpa);
-    try std.testing.expect(map.capacity() >= expected_count);
+    try expect(map.capacity() >= expected_count);
 
     map.lockPointers();
     defer map.unlockPointers();
@@ -2405,12 +2405,12 @@ test "put bounded no clobber" {
 
     for (0..expected_count) |u| {
         const i: i32 = @intCast(u);
-        try std.testing.expectError(error.OutOfMemory, map.putBoundedNoClobber(-(i + 1), 0));
+        try testing.expectError(error.OutOfMemory, map.putBoundedNoClobber(-(i + 1), 0));
     }
 
     for (0..map.capacity()) |u| {
         const i: i32 = @intCast(u);
-        try std.testing.expectEqual(i + 1, map.get(i).?);
+        try expectEqual(i + 1, map.get(i).?);
     }
 }
 
@@ -2420,7 +2420,7 @@ test "fetch put bounded" {
     const expected_count = 20;
     var map: AutoHashMapUnmanaged(i32, i32) = try .initEnsureCapacity(gpa, expected_count);
     defer map.deinit(gpa);
-    try std.testing.expect(map.capacity() >= expected_count);
+    try expect(map.capacity() >= expected_count);
 
     map.lockPointers();
     defer map.unlockPointers();
@@ -2428,9 +2428,9 @@ test "fetch put bounded" {
     for (0..map.capacity()) |u| {
         const i: i32 = @intCast(u);
         // Not found, not full
-        try std.testing.expectEqual(null, try map.fetchPutBounded(i, i + 1));
+        try expectEqual(null, try map.fetchPutBounded(i, i + 1));
         // Found, not full
-        try std.testing.expectEqual(AutoHashMap(i32, i32).KV{
+        try expectEqual(AutoHashMap(i32, i32).KV{
             .key = i,
             .value = i + 1,
         }, try map.fetchPutBounded(i, (i + 1) * 2));
@@ -2439,9 +2439,9 @@ test "fetch put bounded" {
     for (0..map.capacity()) |u| {
         const i: i32 = @intCast(u);
         // Not found, full
-        try std.testing.expectError(error.OutOfMemory, map.fetchPutBounded(-(i + 1), 0));
+        try testing.expectError(error.OutOfMemory, map.fetchPutBounded(-(i + 1), 0));
         // Found, full
-        try std.testing.expectEqual(AutoHashMap(i32, i32).KV{
+        try expectEqual(AutoHashMap(i32, i32).KV{
             .key = i,
             .value = (i + 1) * 2,
         }, try map.fetchPutBounded(i, (i + 1) * 2 + 1));
@@ -2449,7 +2449,7 @@ test "fetch put bounded" {
 
     for (0..map.capacity()) |u| {
         const i: i32 = @intCast(u);
-        try std.testing.expectEqual((i + 1) * 2 + 1, map.get(i).?);
+        try expectEqual((i + 1) * 2 + 1, map.get(i).?);
     }
 }
 
@@ -2459,7 +2459,7 @@ test "put bounded" {
     const expected_count = 20;
     var map: AutoHashMapUnmanaged(i32, i32) = try .initEnsureCapacity(gpa, expected_count);
     defer map.deinit(gpa);
-    try std.testing.expect(map.capacity() >= expected_count);
+    try expect(map.capacity() >= expected_count);
 
     map.lockPointers();
     defer map.unlockPointers();
@@ -2472,18 +2472,18 @@ test "put bounded" {
     }
     for (0..map.capacity()) |u| {
         const i: i32 = @intCast(u);
-        try std.testing.expectEqual(i + 1, map.get(i).?);
+        try expectEqual(i + 1, map.get(i).?);
     }
 
     // Full
     for (0..map.capacity()) |u| {
         const i: i32 = @intCast(u);
-        try std.testing.expectError(error.OutOfMemory, map.putBounded(-(i + 1), 0));
+        try testing.expectError(error.OutOfMemory, map.putBounded(-(i + 1), 0));
         try map.putBounded(i, (i + 1) * 2);
     }
     for (0..map.capacity()) |u| {
         const i: i32 = @intCast(u);
-        try std.testing.expectEqual((i + 1) * 2, map.get(i).?);
+        try expectEqual((i + 1) * 2, map.get(i).?);
     }
 }
 
@@ -2493,7 +2493,7 @@ test "get or put bounded" {
     const expected_count = 20;
     var map: AutoHashMapUnmanaged(i32, i32) = try .initEnsureCapacity(gpa, expected_count);
     defer map.deinit(gpa);
-    try std.testing.expect(map.capacity() >= expected_count);
+    try expect(map.capacity() >= expected_count);
 
     map.lockPointers();
     defer map.unlockPointers();
@@ -2503,15 +2503,15 @@ test "get or put bounded" {
 
         // Not found, not full
         const not_found = try map.getOrPutBounded(i);
-        try std.testing.expectEqual(i, not_found.key_ptr.*);
-        try std.testing.expect(!not_found.found_existing);
+        try expectEqual(i, not_found.key_ptr.*);
+        try expect(!not_found.found_existing);
         not_found.value_ptr.* = i + 1;
 
         // Found, not full
         const found = try map.getOrPutBounded(i);
-        try std.testing.expectEqual(i, found.key_ptr.*);
-        try std.testing.expectEqual(i + 1, found.value_ptr.*);
-        try std.testing.expect(found.found_existing);
+        try expectEqual(i, found.key_ptr.*);
+        try expectEqual(i + 1, found.value_ptr.*);
+        try expect(found.found_existing);
         found.value_ptr.* *= 2;
     }
 
@@ -2519,22 +2519,22 @@ test "get or put bounded" {
         const i: i32 = @intCast(u);
 
         // Not found, full
-        try std.testing.expectError(
+        try testing.expectError(
             error.OutOfMemory,
             map.getOrPutBounded(-(i + 1)),
         );
 
         // Found, full
         const found = try map.getOrPutBounded(i);
-        try std.testing.expectEqual(i, found.key_ptr.*);
-        try std.testing.expectEqual((i + 1) * 2, found.value_ptr.*);
-        try std.testing.expect(found.found_existing);
+        try expectEqual(i, found.key_ptr.*);
+        try expectEqual((i + 1) * 2, found.value_ptr.*);
+        try expect(found.found_existing);
         found.value_ptr.* += 1;
     }
 
     for (0..map.capacity()) |u| {
         const i: i32 = @intCast(u);
-        try std.testing.expectEqual((i + 1) * 2 + 1, map.get(i).?);
+        try expectEqual((i + 1) * 2 + 1, map.get(i).?);
     }
 }
 
@@ -2544,7 +2544,7 @@ test "get or put value bounded" {
     const expected_count = 20;
     var map: AutoHashMapUnmanaged(i32, i32) = try .initEnsureCapacity(gpa, expected_count);
     defer map.deinit(gpa);
-    try std.testing.expect(map.capacity() >= expected_count);
+    try expect(map.capacity() >= expected_count);
 
     map.lockPointers();
     defer map.unlockPointers();
@@ -2554,15 +2554,15 @@ test "get or put value bounded" {
 
         // Not found, not full
         const not_found = try map.getOrPutValueBounded(i, i + 1);
-        try std.testing.expectEqual(i, not_found.key_ptr.*);
-        try std.testing.expectEqual(i + 1, not_found.value_ptr.*);
-        try std.testing.expect(!not_found.found_existing);
+        try expectEqual(i, not_found.key_ptr.*);
+        try expectEqual(i + 1, not_found.value_ptr.*);
+        try expect(!not_found.found_existing);
 
         // Found, not full
         const found = try map.getOrPutValueBounded(i, (i + 1) * 2);
-        try std.testing.expectEqual(i, found.key_ptr.*);
-        try std.testing.expectEqual(i + 1, not_found.value_ptr.*);
-        try std.testing.expect(found.found_existing);
+        try expectEqual(i, found.key_ptr.*);
+        try expectEqual(i + 1, not_found.value_ptr.*);
+        try expect(found.found_existing);
         found.value_ptr.* *= 2;
     }
 
@@ -2570,21 +2570,21 @@ test "get or put value bounded" {
         const i: i32 = @intCast(u);
 
         // Not found, full
-        try std.testing.expectError(
+        try testing.expectError(
             error.OutOfMemory,
             map.getOrPutValueBounded(-(i + 1), 0),
         );
 
         // Found, full
         const found = try map.getOrPutValueBounded(i, (i + 1) * 2 + 1);
-        try std.testing.expectEqual(i, found.key_ptr.*);
-        try std.testing.expectEqual((i + 1) * 2, found.value_ptr.*);
-        try std.testing.expect(found.found_existing);
+        try expectEqual(i, found.key_ptr.*);
+        try expectEqual((i + 1) * 2, found.value_ptr.*);
+        try expect(found.found_existing);
         found.value_ptr.* += 1;
     }
 
     for (0..map.capacity()) |u| {
         const i: i32 = @intCast(u);
-        try std.testing.expectEqual((i + 1) * 2 + 1, map.get(i).?);
+        try expectEqual((i + 1) * 2 + 1, map.get(i).?);
     }
 }
