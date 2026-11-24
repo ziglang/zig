@@ -312,8 +312,8 @@ pub fn HashMap(
             return self.unmanaged.ensureUnusedCapacityContext(self.allocator, additional_count, self.ctx);
         }
 
-        /// Returns the number of total elements which may be present before it is
-        /// no longer guaranteed that no allocations will be performed.
+        /// Returns the number of total entries which may be simultaneously present without
+        /// additional allocations.
         pub fn capacity(self: Self) Size {
             return self.unmanaged.capacity();
         }
@@ -636,10 +636,10 @@ fn Custom(
             index: Size = 0,
 
             pub fn next(it: *Iterator) ?Entry {
-                assert(it.index <= it.hm.capacity());
+                assert(it.index <= it.hm.slotCapacity());
                 if (it.hm.size == 0) return null;
 
-                const cap = it.hm.capacity();
+                const cap = it.hm.slotCapacity();
                 const end = it.hm.metadata.? + cap;
                 var metadata = it.hm.metadata.? + it.index;
 
@@ -730,10 +730,10 @@ fn Custom(
             self.* = undefined;
         }
 
-        fn capacityForSize(size: Size) Size {
-            var new_cap: u32 = @intCast((@as(u64, size) * 100) / max_load_percentage + 1);
-            new_cap = math.ceilPowerOfTwo(u32, new_cap) catch unreachable;
-            return new_cap;
+        fn calcSlotCapacity(cap: Size) Size {
+            var slot_capacity: u32 = @intCast((@as(u64, cap) * 100) / max_load_percentage + 1);
+            slot_capacity = math.ceilPowerOfTwo(u32, slot_capacity) catch unreachable;
+            return slot_capacity;
         }
 
         pub fn ensureTotalCapacity(self: *Self, allocator: Allocator, new_size: Size) Allocator.Error!void {
@@ -763,7 +763,7 @@ fn Custom(
             if (self.metadata) |_| {
                 self.initMetadatas();
                 self.size = 0;
-                self.available = @truncate((self.capacity() * max_load_percentage) / 100);
+                self.available = @truncate((self.slotCapacity() * max_load_percentage) / 100);
             }
         }
 
@@ -792,8 +792,13 @@ fn Custom(
         }
 
         pub fn capacity(self: Self) Size {
-            if (self.metadata == null) return 0;
+            return @intCast(self.slotCapacity() * max_load_percentage / 100);
+        }
 
+        /// Returns the number of slots allocated. The true capacity is less than this due to
+        /// `max_load_percentage`.
+        fn slotCapacity(self: Self) Size {
+            if (self.metadata == null) return 0;
             return self.header().capacity;
         }
 
@@ -804,7 +809,7 @@ fn Custom(
         pub fn keyIterator(self: Self) KeyIterator {
             if (self.metadata) |metadata| {
                 return .{
-                    .len = self.capacity(),
+                    .len = self.slotCapacity(),
                     .metadata = metadata,
                     .items = self.keys(),
                 };
@@ -820,7 +825,7 @@ fn Custom(
         pub fn valueIterator(self: Self) ValueIterator {
             if (self.metadata) |metadata| {
                 return .{
-                    .len = self.capacity(),
+                    .len = self.slotCapacity(),
                     .metadata = metadata,
                     .items = self.values(),
                 };
@@ -872,7 +877,7 @@ fn Custom(
             assert(!self.containsContext(key, ctx));
 
             const hash: Hash = ctx.hash(key);
-            const mask = self.capacity() - 1;
+            const mask = self.slotCapacity() - 1;
             var idx: usize = @truncate(hash & mask);
 
             var metadata = self.metadata.? + idx;
@@ -973,10 +978,10 @@ fn Custom(
             // function is invalid for these parameters.
             const hash: Hash = ctx.hash(key);
 
-            const mask = self.capacity() - 1;
+            const mask = self.slotCapacity() - 1;
             const fingerprint = Metadata.takeFingerprint(hash);
             // Don't loop indefinitely when there are no empty slots.
-            var limit = self.capacity();
+            var limit = self.slotCapacity();
             var idx = @as(usize, @truncate(hash & mask));
 
             var metadata = self.metadata.? + idx;
@@ -1144,12 +1149,12 @@ fn Custom(
             // function is invalid for these parameters.
             const hash: Hash = ctx.hash(key);
 
-            const mask = self.capacity() - 1;
+            const mask = self.slotCapacity() - 1;
             const fingerprint = Metadata.takeFingerprint(hash);
-            var limit = self.capacity();
+            var limit = self.slotCapacity();
             var idx = @as(usize, @truncate(hash & mask));
 
-            var first_tombstone_idx: usize = self.capacity(); // invalid index
+            var first_tombstone_idx: usize = self.slotCapacity(); // invalid index
             var metadata = self.metadata.? + idx;
             while (!metadata[0].isFree() and limit != 0) {
                 if (metadata[0].isUsed() and metadata[0].fingerprint == fingerprint) {
@@ -1164,7 +1169,7 @@ fn Custom(
                             .found_existing = true,
                         };
                     }
-                } else if (first_tombstone_idx == self.capacity() and metadata[0].isTombstone()) {
+                } else if (first_tombstone_idx == self.slotCapacity() and metadata[0].isTombstone()) {
                     first_tombstone_idx = idx;
                 }
 
@@ -1173,7 +1178,7 @@ fn Custom(
                 metadata = self.metadata.? + idx;
             }
 
-            if (first_tombstone_idx < self.capacity()) {
+            if (first_tombstone_idx < self.slotCapacity()) {
                 // Cheap try to lower probing lengths after deletions. Recycle a tombstone.
                 idx = first_tombstone_idx;
                 metadata = self.metadata.? + idx;
@@ -1278,20 +1283,12 @@ fn Custom(
         }
 
         fn initMetadatas(self: *Self) void {
-            @memset(@as([*]u8, @ptrCast(self.metadata.?))[0 .. @sizeOf(Metadata) * self.capacity()], 0);
-        }
-
-        // This counts the number of occupied slots (not counting tombstones), which is
-        // what has to stay under the max_load_percentage of capacity.
-        fn load(self: Self) Size {
-            const max_load = (self.capacity() * max_load_percentage) / 100;
-            assert(max_load >= self.available);
-            return @as(Size, @truncate(max_load - self.available));
+            @memset(@as([*]u8, @ptrCast(self.metadata.?))[0 .. @sizeOf(Metadata) * self.slotCapacity()], 0);
         }
 
         fn growIfNeeded(self: *Self, allocator: Allocator, new_count: Size, ctx: Context) Allocator.Error!void {
             if (new_count > self.available) {
-                try self.grow(allocator, capacityForSize(self.load() + new_count), ctx);
+                try self.grow(allocator, calcSlotCapacity(self.count() + new_count), ctx);
             }
         }
 
@@ -1305,16 +1302,16 @@ fn Custom(
             if (self.size == 0)
                 return other;
 
-            const new_cap = capacityForSize(self.size);
-            try other.allocate(allocator, new_cap);
+            const new_slot_capacity = calcSlotCapacity(self.size);
+            try other.allocate(allocator, new_slot_capacity);
             other.initMetadatas();
-            other.available = @truncate((new_cap * max_load_percentage) / 100);
+            other.available = @truncate((new_slot_capacity * max_load_percentage) / 100);
 
             var i: Size = 0;
             var metadata = self.metadata.?;
             const keys_ptr = self.keys();
             const values_ptr = self.values();
-            while (i < self.capacity()) : (i += 1) {
+            while (i < self.slotCapacity()) : (i += 1) {
                 if (metadata[i].isUsed()) {
                     other.putAssumeCapacityNoClobberContext(keys_ptr[i], values_ptr[i], new_ctx);
                     if (other.size == self.size)
@@ -1346,7 +1343,7 @@ fn Custom(
         /// the HashMap, each of the entries is rehashed and any existing
         /// key/value pointers into the HashMap are invalidated.
         pub fn rehash(self: *Self, ctx: anytype) void {
-            const mask = self.capacity() - 1;
+            const mask = self.slotCapacity() - 1;
 
             var metadata = self.metadata.?;
             var keys_ptr = self.keys();
@@ -1357,14 +1354,14 @@ fn Custom(
             // fingerprint to mark used buckets as being used and either free
             // (needing to be rehashed) or tombstone (already rehashed).
 
-            while (curr < self.capacity()) : (curr += 1) {
+            while (curr < self.slotCapacity()) : (curr += 1) {
                 metadata[curr].fingerprint = Metadata.free;
             }
 
             // Now iterate over all the buckets, rehashing them
 
             curr = 0;
-            while (curr < self.capacity()) {
+            while (curr < self.slotCapacity()) {
                 if (!metadata[curr].isUsed()) {
                     assert(metadata[curr].isFree());
                     curr += 1;
@@ -1423,10 +1420,10 @@ fn Custom(
             }
         }
 
-        fn grow(self: *Self, allocator: Allocator, new_capacity: Size, ctx: Context) Allocator.Error!void {
+        fn grow(self: *Self, allocator: Allocator, new_slot_capacity: Size, ctx: Context) Allocator.Error!void {
             @branchHint(.cold);
-            const new_cap = @max(new_capacity, minimal_capacity);
-            assert(new_cap > self.capacity());
+            const new_cap = @max(new_slot_capacity, minimal_capacity);
+            assert(new_cap > self.slotCapacity());
             assert(std.math.isPowerOfTwo(new_cap));
 
             var map: Self = .{};
@@ -1437,7 +1434,7 @@ fn Custom(
             map.available = @truncate((new_cap * max_load_percentage) / 100);
 
             if (self.size != 0) {
-                const old_capacity = self.capacity();
+                const old_capacity = self.slotCapacity();
                 for (
                     self.metadata.?[0..old_capacity],
                     self.keys()[0..old_capacity],
@@ -1497,7 +1494,7 @@ fn Custom(
             const val_align = if (@sizeOf(V) == 0) 1 else @alignOf(V);
             const max_align = comptime @max(header_align, key_align, val_align);
 
-            const cap: usize = self.capacity();
+            const cap: usize = self.slotCapacity();
             const meta_size = @sizeOf(Header) + cap * @sizeOf(Metadata);
             comptime assert(@alignOf(Metadata) == 1);
 
@@ -1574,7 +1571,7 @@ test "ensureTotalCapacity" {
     const initial_capacity = map.capacity();
     try testing.expect(initial_capacity >= 20);
     var i: i32 = 0;
-    while (i < 20) : (i += 1) {
+    while (i < map.capacity()) : (i += 1) {
         try testing.expect(map.fetchPutAssumeCapacity(i, i + 10) == null);
     }
     // shouldn't resize from putAssumeCapacity
@@ -1687,12 +1684,15 @@ test "ensureTotalCapacity with existing elements" {
     defer map.deinit();
 
     try map.put(0, 0);
-    try expectEqual(map.count(), 1);
-    try expectEqual(map.capacity(), @TypeOf(map).Unmanaged.minimal_capacity);
+    try expectEqual(1, map.count());
+    try expectEqual(
+        @TypeOf(map).Unmanaged.minimal_capacity * default_max_load_percentage / 100,
+        map.capacity(),
+    );
 
     try map.ensureTotalCapacity(65);
-    try expectEqual(map.count(), 1);
-    try expectEqual(map.capacity(), 128);
+    try expectEqual(1, map.count());
+    try expectEqual(128 * default_max_load_percentage / 100, map.capacity());
 }
 
 test "ensureTotalCapacity satisfies max load factor" {
@@ -1700,7 +1700,7 @@ test "ensureTotalCapacity satisfies max load factor" {
     defer map.deinit();
 
     try map.ensureTotalCapacity(127);
-    try expectEqual(map.capacity(), 256);
+    try expectEqual(256 * default_max_load_percentage / 100, map.capacity());
 }
 
 test "remove" {
