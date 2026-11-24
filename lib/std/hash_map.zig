@@ -2193,3 +2193,32 @@ test "removeByPtr, key is array" {
     try expectEqual(0, map.count());
     try expectEqual(null, map.get(key));
 }
+
+test "key value iterators" {
+    const gpa = testing.allocator;
+
+    var map: AutoHashMap(usize, usize) = .init(gpa);
+    defer map.deinit();
+
+    for (0..3) |i| try map.put(i, i + 1);
+
+    var found_key: [3]bool = @splat(false);
+    var keys = map.keyIterator();
+    for (0..3) |_| {
+        const key = keys.next().?.*;
+        try expect(!found_key[key]);
+        found_key[key] = true;
+    }
+    try expectEqual(null, keys.next());
+    for (found_key) |found| try expect(found);
+
+    var found_value: [3]bool = @splat(false);
+    var values = map.valueIterator();
+    for (0..3) |_| {
+        const value = values.next().?.*;
+        try expect(!found_value[value - 1]);
+        found_value[value - 1] = true;
+    }
+    try expectEqual(null, values.next());
+    for (found_value) |found| try expect(found);
+}
