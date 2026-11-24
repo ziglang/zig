@@ -890,6 +890,25 @@ fn Custom(
             self.putAssumeCapacityNoClobberContext(key, value, ctx);
         }
 
+        /// Like `putNoClobber`, but returns `error.OutOfMemory` if allocation is required.
+        pub fn putBoundedNoClobber(self: *Self, key: K, value: V) Allocator.Error!void {
+            if (@sizeOf(Context) != 0)
+                @compileError("Cannot infer context " ++ @typeName(Context) ++ ", call putBoundedNoClobberContext instead.");
+            return self.putBoundedNoClobberContext(key, value, undefined);
+        }
+        pub fn putBoundedNoClobberContext(
+            self: *Self,
+            key: K,
+            value: V,
+            ctx: Context,
+        ) Allocator.Error!void {
+            if (self.count() >= self.capacity()) {
+                assert(!self.containsContext(key, ctx));
+                return error.OutOfMemory;
+            }
+            self.putAssumeCapacityNoClobberContext(key, value, ctx);
+        }
+
         /// Asserts there is enough capacity to store the new key-value pair.
         /// Clobbers any existing data. To detect if a put would clobber
         /// existing data, see `getOrPutAssumeCapacity`.
@@ -942,6 +961,25 @@ fn Custom(
         }
         pub fn fetchPutContext(self: *Self, allocator: Allocator, key: K, value: V, ctx: Context) Allocator.Error!?KV {
             const gop = try self.getOrPutContext(allocator, key, ctx);
+            var result: ?KV = null;
+            if (gop.found_existing) {
+                result = KV{
+                    .key = gop.key_ptr.*,
+                    .value = gop.value_ptr.*,
+                };
+            }
+            gop.value_ptr.* = value;
+            return result;
+        }
+
+        /// Like `fetchPut`, but returns `error.OutOfMemory` if allocation is required.
+        pub fn fetchPutBounded(self: *Self, key: K, value: V) Allocator.Error!?KV {
+            if (@sizeOf(Context) != 0)
+                @compileError("Cannot infer context " ++ @typeName(Context) ++ ", call fetchPutBoundedContext instead.");
+            return self.fetchPutBoundedContext(key, value, undefined);
+        }
+        pub fn fetchPutBoundedContext(self: *Self, key: K, value: V, ctx: Context) Allocator.Error!?KV {
+            const gop = try self.getOrPutBoundedContext(key, ctx);
             var result: ?KV = null;
             if (gop.found_existing) {
                 result = KV{
@@ -1068,6 +1106,17 @@ fn Custom(
             result.value_ptr.* = value;
         }
 
+        /// Like `put`, but returns `error.OutOfMemory` if allocation is required.
+        pub fn putBounded(self: *Self, key: K, value: V) Allocator.Error!void {
+            if (@sizeOf(Context) != 0)
+                @compileError("Cannot infer context " ++ @typeName(Context) ++ ", call putBoundedContext instead.");
+            return self.putBoundedContext(key, value, undefined);
+        }
+        pub fn putBoundedContext(self: *Self, key: K, value: V, ctx: Context) Allocator.Error!void {
+            const result = try self.getOrPutBoundedContext(key, ctx);
+            result.value_ptr.* = value;
+        }
+
         /// Get an optional pointer to the actual key associated with adapted key, if present.
         pub fn getKeyPtr(self: Self, key: K) ?*K {
             if (@sizeOf(Context) != 0)
@@ -1153,19 +1202,54 @@ fn Custom(
             {
                 self.pointer_stability.lock();
                 defer self.pointer_stability.unlock();
-                self.growIfNeeded(allocator, 1, ctx) catch |err| {
-                    // If allocation fails, try to do the lookup anyway.
-                    // If we find an existing item, we can return it.
-                    // Otherwise return the error, we could not add another.
-                    const index = self.getIndex(key, key_ctx) orelse return err;
-                    return GetOrPutResult{
-                        .key_ptr = &self.keys()[index],
-                        .value_ptr = &self.values()[index],
-                        .found_existing = true,
-                    };
+                self.growIfNeeded(allocator, 1, ctx) catch |err| switch (err) {
+                    error.OutOfMemory => return self.gopExistsOrOom(key, key_ctx),
                 };
             }
             return self.getOrPutAssumeCapacityAdapted(key, key_ctx);
+        }
+
+        /// Like `getOrPut`, but returns `error.OutOfMemory` if allocation is required.
+        pub fn getOrPutBounded(self: *Self, key: K) Allocator.Error!GetOrPutResult {
+            if (@sizeOf(Context) != 0)
+                @compileError("Cannot infer context " ++ @typeName(Context) ++ ", call getOrPutBoundedContext instead.");
+            return self.getOrPutBoundedContext(key, undefined);
+        }
+        pub fn getOrPutBoundedContext(
+            self: *Self,
+            key: K,
+            ctx: Context,
+        ) Allocator.Error!GetOrPutResult {
+            const gop = try self.getOrPutBoundedAdapted(key, ctx);
+            if (!gop.found_existing) {
+                gop.key_ptr.* = key;
+            }
+            return gop;
+        }
+        pub fn getOrPutBoundedAdapted(
+            self: *Self,
+            key: anytype,
+            key_ctx: anytype,
+        ) Allocator.Error!GetOrPutResult {
+            assert(self.count() <= self.capacity());
+            if (self.count() == self.capacity()) return self.gopExistsOrOom(key, key_ctx);
+            return self.getOrPutAssumeCapacityAdapted(key, key_ctx);
+        }
+
+        /// If allocation fails or is not allowed, try to do the lookup anyway.
+        /// If we find an existing item, we can return it.
+        /// Otherwise return the error, we could not add another.
+        fn gopExistsOrOom(
+            self: *@This(),
+            key: anytype,
+            key_ctx: anytype,
+        ) Allocator.Error!GetOrPutResult {
+            const index = self.getIndex(key, key_ctx) orelse return error.OutOfMemory;
+            return GetOrPutResult{
+                .key_ptr = &self.keys()[index],
+                .value_ptr = &self.values()[index],
+                .found_existing = true,
+            };
         }
 
         pub fn getOrPutAssumeCapacity(self: *Self, key: K) GetOrPutResult {
@@ -1244,6 +1328,30 @@ fn Custom(
         }
         pub fn getOrPutValueContext(self: *Self, allocator: Allocator, key: K, value: V, ctx: Context) Allocator.Error!GetOrPutResult {
             const res = try self.getOrPutAdapted(allocator, key, ctx);
+            if (!res.found_existing) {
+                res.key_ptr.* = key;
+                res.value_ptr.* = value;
+            }
+            return res;
+        }
+
+        /// Like `getOrPutValue`, but returns `error.OutOfMemory` if allocation is required.
+        pub fn getOrPutValueBounded(
+            self: *Self,
+            key: K,
+            value: V,
+        ) Allocator.Error!GetOrPutResult {
+            if (@sizeOf(Context) != 0)
+                @compileError("Cannot infer context " ++ @typeName(Context) ++ ", call getOrPutValueBoundedContext instead.");
+            return self.getOrPutValueBoundedContext(key, value, undefined);
+        }
+        pub fn getOrPutValueBoundedContext(
+            self: *Self,
+            key: K,
+            value: V,
+            ctx: Context,
+        ) Allocator.Error!GetOrPutResult {
+            const res = try self.getOrPutBoundedAdapted(key, ctx);
             if (!res.found_existing) {
                 res.key_ptr.* = key;
                 res.value_ptr.* = value;
@@ -1616,16 +1724,17 @@ test "ensureTotalCapacity" {
 }
 
 test "initEnsureCapacity" {
-    var map: AutoHashMap(i32, i32) = try .initEnsureCapacity(std.testing.allocator, 20);
+    const expected_count = 20;
+    var map: AutoHashMap(i32, i32) = try .initEnsureCapacity(std.testing.allocator, expected_count);
     defer map.deinit();
 
     const initial_capacity = map.capacity();
-    try testing.expect(initial_capacity >= 20);
+    try testing.expect(initial_capacity >= expected_count);
     var i: i32 = 0;
-    while (i < 20) : (i += 1) {
+    while (i < expected_count) : (i += 1) {
         try testing.expect(map.fetchPutAssumeCapacity(i, i + 10) == null);
     }
-    // shouldn't resize from putAssumeCapacity
+    // shouldn't resize from fetchPutAssumeCapacity
     try testing.expect(initial_capacity == map.capacity());
 }
 
@@ -2274,4 +2383,208 @@ test "key value iterators" {
     }
     try expectEqual(null, values.next());
     for (found_value) |found| try expect(found);
+}
+
+test "put bounded no clobber" {
+    const gpa = std.testing.allocator;
+    const expected_count = 20;
+    var map: AutoHashMapUnmanaged(i32, i32) = try .initEnsureCapacity(
+        std.testing.allocator,
+        expected_count,
+    );
+    defer map.deinit(gpa);
+    try std.testing.expect(map.capacity() >= expected_count);
+
+    map.lockPointers();
+    defer map.unlockPointers();
+
+    for (0..map.capacity()) |u| {
+        const i: i32 = @intCast(u);
+        try map.putBoundedNoClobber(i, i + 1);
+    }
+
+    for (0..expected_count) |u| {
+        const i: i32 = @intCast(u);
+        try std.testing.expectError(error.OutOfMemory, map.putBoundedNoClobber(-(i + 1), 0));
+    }
+
+    for (0..map.capacity()) |u| {
+        const i: i32 = @intCast(u);
+        try std.testing.expectEqual(i + 1, map.get(i).?);
+    }
+}
+
+test "fetch put bounded" {
+    const gpa = testing.allocator;
+
+    const expected_count = 20;
+    var map: AutoHashMapUnmanaged(i32, i32) = try .initEnsureCapacity(gpa, expected_count);
+    defer map.deinit(gpa);
+    try std.testing.expect(map.capacity() >= expected_count);
+
+    map.lockPointers();
+    defer map.unlockPointers();
+
+    for (0..map.capacity()) |u| {
+        const i: i32 = @intCast(u);
+        // Not found, not full
+        try std.testing.expectEqual(null, try map.fetchPutBounded(i, i + 1));
+        // Found, not full
+        try std.testing.expectEqual(AutoHashMap(i32, i32).KV{
+            .key = i,
+            .value = i + 1,
+        }, try map.fetchPutBounded(i, (i + 1) * 2));
+    }
+
+    for (0..map.capacity()) |u| {
+        const i: i32 = @intCast(u);
+        // Not found, full
+        try std.testing.expectError(error.OutOfMemory, map.fetchPutBounded(-(i + 1), 0));
+        // Found, full
+        try std.testing.expectEqual(AutoHashMap(i32, i32).KV{
+            .key = i,
+            .value = (i + 1) * 2,
+        }, try map.fetchPutBounded(i, (i + 1) * 2 + 1));
+    }
+
+    for (0..map.capacity()) |u| {
+        const i: i32 = @intCast(u);
+        try std.testing.expectEqual((i + 1) * 2 + 1, map.get(i).?);
+    }
+}
+
+test "put bounded" {
+    const gpa = testing.allocator;
+
+    const expected_count = 20;
+    var map: AutoHashMapUnmanaged(i32, i32) = try .initEnsureCapacity(gpa, expected_count);
+    defer map.deinit(gpa);
+    try std.testing.expect(map.capacity() >= expected_count);
+
+    map.lockPointers();
+    defer map.unlockPointers();
+
+    // Not full
+    for (0..map.capacity()) |u| {
+        const i: i32 = @intCast(u);
+        try map.putBounded(i, i);
+        try map.putBounded(i, i + 1);
+    }
+    for (0..map.capacity()) |u| {
+        const i: i32 = @intCast(u);
+        try std.testing.expectEqual(i + 1, map.get(i).?);
+    }
+
+    // Full
+    for (0..map.capacity()) |u| {
+        const i: i32 = @intCast(u);
+        try std.testing.expectError(error.OutOfMemory, map.putBounded(-(i + 1), 0));
+        try map.putBounded(i, (i + 1) * 2);
+    }
+    for (0..map.capacity()) |u| {
+        const i: i32 = @intCast(u);
+        try std.testing.expectEqual((i + 1) * 2, map.get(i).?);
+    }
+}
+
+test "get or put bounded" {
+    const gpa = testing.allocator;
+
+    const expected_count = 20;
+    var map: AutoHashMapUnmanaged(i32, i32) = try .initEnsureCapacity(gpa, expected_count);
+    defer map.deinit(gpa);
+    try std.testing.expect(map.capacity() >= expected_count);
+
+    map.lockPointers();
+    defer map.unlockPointers();
+
+    for (0..map.capacity()) |u| {
+        const i: i32 = @intCast(u);
+
+        // Not found, not full
+        const not_found = try map.getOrPutBounded(i);
+        try std.testing.expectEqual(i, not_found.key_ptr.*);
+        try std.testing.expect(!not_found.found_existing);
+        not_found.value_ptr.* = i + 1;
+
+        // Found, not full
+        const found = try map.getOrPutBounded(i);
+        try std.testing.expectEqual(i, found.key_ptr.*);
+        try std.testing.expectEqual(i + 1, found.value_ptr.*);
+        try std.testing.expect(found.found_existing);
+        found.value_ptr.* *= 2;
+    }
+
+    for (0..map.capacity()) |u| {
+        const i: i32 = @intCast(u);
+
+        // Not found, full
+        try std.testing.expectError(
+            error.OutOfMemory,
+            map.getOrPutBounded(-(i + 1)),
+        );
+
+        // Found, full
+        const found = try map.getOrPutBounded(i);
+        try std.testing.expectEqual(i, found.key_ptr.*);
+        try std.testing.expectEqual((i + 1) * 2, found.value_ptr.*);
+        try std.testing.expect(found.found_existing);
+        found.value_ptr.* += 1;
+    }
+
+    for (0..map.capacity()) |u| {
+        const i: i32 = @intCast(u);
+        try std.testing.expectEqual((i + 1) * 2 + 1, map.get(i).?);
+    }
+}
+
+test "get or put value bounded" {
+    const gpa = testing.allocator;
+
+    const expected_count = 20;
+    var map: AutoHashMapUnmanaged(i32, i32) = try .initEnsureCapacity(gpa, expected_count);
+    defer map.deinit(gpa);
+    try std.testing.expect(map.capacity() >= expected_count);
+
+    map.lockPointers();
+    defer map.unlockPointers();
+
+    for (0..map.capacity()) |u| {
+        const i: i32 = @intCast(u);
+
+        // Not found, not full
+        const not_found = try map.getOrPutValueBounded(i, i + 1);
+        try std.testing.expectEqual(i, not_found.key_ptr.*);
+        try std.testing.expectEqual(i + 1, not_found.value_ptr.*);
+        try std.testing.expect(!not_found.found_existing);
+
+        // Found, not full
+        const found = try map.getOrPutValueBounded(i, (i + 1) * 2);
+        try std.testing.expectEqual(i, found.key_ptr.*);
+        try std.testing.expectEqual(i + 1, not_found.value_ptr.*);
+        try std.testing.expect(found.found_existing);
+        found.value_ptr.* *= 2;
+    }
+
+    for (0..map.capacity()) |u| {
+        const i: i32 = @intCast(u);
+
+        // Not found, full
+        try std.testing.expectError(
+            error.OutOfMemory,
+            map.getOrPutValueBounded(-(i + 1), 0),
+        );
+
+        // Found, full
+        const found = try map.getOrPutValueBounded(i, (i + 1) * 2 + 1);
+        try std.testing.expectEqual(i, found.key_ptr.*);
+        try std.testing.expectEqual((i + 1) * 2, found.value_ptr.*);
+        try std.testing.expect(found.found_existing);
+        found.value_ptr.* += 1;
+    }
+
+    for (0..map.capacity()) |u| {
+        const i: i32 = @intCast(u);
+        try std.testing.expectEqual((i + 1) * 2 + 1, map.get(i).?);
+    }
 }
