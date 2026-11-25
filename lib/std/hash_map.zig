@@ -432,28 +432,20 @@ pub fn HashMap(
             return self.unmanaged.containsAdapted(key, ctx);
         }
 
-        /// If there is an `Entry` with a matching key, it is deleted from
-        /// the hash map, and this function returns true.  Otherwise this
-        /// function returns false.
-        ///
-        /// TODO: answer the question in these doc comments, does this
-        /// increase the unused capacity by one?
+        /// If there is an `Entry` with a matching key, it is deleted from the hash map, the unused
+        /// capacity is increased by one, and this function returns true. Otherwise, this function
+        /// returns false.
         pub fn remove(self: *Self, key: K) bool {
             return self.unmanaged.removeContext(key, self.ctx);
         }
 
-        /// TODO: answer the question in these doc comments, does this
-        /// increase the unused capacity by one?
         pub fn removeAdapted(self: *Self, key: anytype, ctx: anytype) bool {
             return self.unmanaged.removeAdapted(key, ctx);
         }
 
-        /// Delete the entry with key pointed to by key_ptr from the hash map.
-        /// key_ptr is assumed to be a valid pointer to a key that is present
-        /// in the hash map.
-        ///
-        /// TODO: answer the question in these doc comments, does this
-        /// increase the unused capacity by one?
+        /// Delete the entry with key pointed to by key_ptr from the hash map, increasing the
+        /// available capacity by one. key_ptr is assumed to be a valid pointer to a key that is
+        /// present in the hash map.
         pub fn removeByPtr(self: *Self, key_ptr: *const K) void {
             self.unmanaged.removeByPtr(key_ptr);
         }
@@ -1380,26 +1372,17 @@ fn Custom(
             self.available += 1;
         }
 
-        /// If there is an `Entry` with a matching key, it is deleted from
-        /// the hash map, and this function returns true.  Otherwise this
-        /// function returns false.
-        ///
-        /// TODO: answer the question in these doc comments, does this
-        /// increase the unused capacity by one?
+        /// If there is an `Entry` with a matching key, it is deleted from the hash map, the unused
+        /// capacity is increased by one, and this function returns true. Otherwise, this function
+        /// returns false.
         pub fn remove(self: *Self, key: K) bool {
             if (@sizeOf(Context) != 0)
                 @compileError("Cannot infer context " ++ @typeName(Context) ++ ", call removeContext instead.");
             return self.removeContext(key, undefined);
         }
-
-        /// TODO: answer the question in these doc comments, does this
-        /// increase the unused capacity by one?
         pub fn removeContext(self: *Self, key: K, ctx: Context) bool {
             return self.removeAdapted(key, ctx);
         }
-
-        /// TODO: answer the question in these doc comments, does this
-        /// increase the unused capacity by one?
         pub fn removeAdapted(self: *Self, key: anytype, ctx: anytype) bool {
             if (self.getIndex(key, ctx)) |idx| {
                 self.removeByIndex(idx);
@@ -1409,12 +1392,9 @@ fn Custom(
             return false;
         }
 
-        /// Delete the entry with key pointed to by key_ptr from the hash map.
-        /// key_ptr is assumed to be a valid pointer to a key that is present
-        /// in the hash map.
-        ///
-        /// TODO: answer the question in these doc comments, does this
-        /// increase the unused capacity by one?
+        /// Delete the entry with key pointed to by key_ptr from the hash map, increasing the
+        /// available capacity by one. key_ptr is assumed to be a valid pointer to a key that is
+        /// present in the hash map.
         pub fn removeByPtr(self: *Self, key_ptr: *const K) void {
             // if @sizeOf(K) == 0 then there is at most one item in the hash
             // map, which is assumed to exist as key_ptr must be valid.  This
@@ -2587,4 +2567,36 @@ test "get or put value bounded" {
         const i: i32 = @intCast(u);
         try expectEqual((i + 1) * 2 + 1, map.get(i).?);
     }
+}
+
+test "remove increases available capacity" {
+    const gpa = testing.allocator;
+
+    const expected_count = 20;
+    var map: AutoHashMapUnmanaged(i32, i32) = try .initEnsureCapacity(gpa, expected_count);
+    defer map.deinit(gpa);
+    try expect(map.capacity() >= expected_count);
+
+    // Fill the hash map
+    for (0..map.capacity()) |u| {
+        const i: i32 = @intCast(u);
+        try map.putBounded(i, i + 1);
+    }
+
+    // No more inserts should be allowed
+    try testing.expectError(error.OutOfMemory, map.putBounded(-1, 0));
+    try testing.expectEqual(0, map.available);
+
+    // Removing an item makes room for one more
+    for (0..map.capacity()) |u| {
+        const i: i32 = @intCast(u);
+        try expect(map.remove(i));
+        try testing.expectEqual(1, map.available);
+        try map.putBounded(-i, i + 1);
+        try testing.expectEqual(0, map.available);
+    }
+
+    // No more inserts should be allowed
+    try testing.expectError(error.OutOfMemory, map.putBounded(1, 0));
+    try testing.expectEqual(0, map.available);
 }
