@@ -2080,6 +2080,24 @@ test "clone" {
     }
 }
 
+test "move" {
+    const gpa = testing.allocator;
+
+    var map: Auto(usize, usize) = .empty;
+    for (0..10) |i| try map.put(gpa, i, i + 1);
+
+    var moved: Auto(usize, usize) = map.move();
+    defer moved.deinit(gpa);
+
+    try testing.expectEqual(0, map.count());
+    try testing.expectEqual(10, moved.count());
+
+    for (0..10) |i| {
+        try testing.expectEqual(null, map.get(i));
+        try testing.expectEqual(i + 1, moved.get(i).?);
+    }
+}
+
 test "shrink" {
     const gpa = testing.allocator;
 

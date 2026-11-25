@@ -1819,6 +1819,42 @@ test "clone" {
     }
 }
 
+test "move" {
+    const gpa = testing.allocator;
+
+    {
+        var map: AutoHashMap(usize, usize) = try .initEnsureCapacity(gpa, 10);
+        for (0..10) |i| try map.put(i, i + 1);
+
+        var moved: AutoHashMap(usize, usize) = map.move();
+        defer moved.deinit();
+
+        try testing.expectEqual(0, map.count());
+        try testing.expectEqual(10, moved.count());
+
+        for (0..10) |i| {
+            try testing.expectEqual(null, map.get(i));
+            try testing.expectEqual(i + 1, moved.get(i).?);
+        }
+    }
+
+    {
+        var map: AutoHashMapUnmanaged(usize, usize) = .empty;
+        for (0..10) |i| try map.put(gpa, i, i + 1);
+
+        var moved: AutoHashMapUnmanaged(usize, usize) = map.move();
+        defer moved.deinit(gpa);
+
+        try testing.expectEqual(0, map.count());
+        try testing.expectEqual(10, moved.count());
+
+        for (0..10) |i| {
+            try testing.expectEqual(null, map.get(i));
+            try testing.expectEqual(i + 1, moved.get(i).?);
+        }
+    }
+}
+
 test "ensureTotalCapacity with existing elements" {
     var map = AutoHashMap(u32, u32).init(testing.allocator);
     defer map.deinit();
