@@ -1014,6 +1014,8 @@ fn Custom(
             return self.fetchRemoveAdapted(key, ctx);
         }
         pub fn fetchRemoveAdapted(self: *Self, key: anytype, ctx: anytype) ?KV {
+            self.pointer_stability.lock();
+            defer self.pointer_stability.unlock();
             if (self.getIndex(key, ctx)) |idx| {
                 const old_key = &self.keys()[idx];
                 const old_val = &self.values()[idx];
@@ -1384,6 +1386,8 @@ fn Custom(
             return self.removeAdapted(key, ctx);
         }
         pub fn removeAdapted(self: *Self, key: anytype, ctx: anytype) bool {
+            self.pointer_stability.lock();
+            defer self.pointer_stability.unlock();
             if (self.getIndex(key, ctx)) |idx| {
                 self.removeByIndex(idx);
                 return true;
@@ -1396,6 +1400,8 @@ fn Custom(
         /// available capacity by one. key_ptr is assumed to be a valid pointer to a key that is
         /// present in the hash map.
         pub fn removeByPtr(self: *Self, key_ptr: *const K) void {
+            self.pointer_stability.lock();
+            defer self.pointer_stability.unlock();
             // if @sizeOf(K) == 0 then there is at most one item in the hash
             // map, which is assumed to exist as key_ptr must be valid.  This
             // item must be at index 0.
@@ -1468,6 +1474,9 @@ fn Custom(
         /// the HashMap, each of the entries is rehashed and any existing
         /// key/value pointers into the HashMap are invalidated.
         pub fn rehash(self: *Self, ctx: anytype) void {
+            self.pointer_stability.lock();
+            defer self.pointer_stability.unlock();
+
             const mask = self.slotCapacity() - 1;
 
             var metadata = self.metadata.?;

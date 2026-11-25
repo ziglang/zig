@@ -917,9 +917,7 @@ pub fn Custom(
             sorted_indexes: []const usize,
             ctx: Context,
         ) Oom!void {
-            self.pointer_stability.lock();
-            defer self.pointer_stability.unlock();
-
+            self.pointer_stability.assertUnlocked();
             self.entries.orderedRemoveMany(sorted_indexes);
             try self.reIndexContext(gpa, ctx);
         }
@@ -973,6 +971,8 @@ pub fn Custom(
         }
 
         pub fn reIndexContext(self: *Self, gpa: Allocator, ctx: Context) Oom!void {
+            self.pointer_stability.lock();
+            defer self.pointer_stability.unlock();
             // Recompute all hashes.
             if (store_hash) {
                 for (self.keys(), self.entries.items(.hash)) |key, *hash| {
@@ -1140,9 +1140,10 @@ pub fn Custom(
             return self.popContext(undefined);
         }
         pub fn popContext(self: *Self, ctx: Context) ?KV {
-            if (self.entries.len == 0) return null;
             self.pointer_stability.lock();
             defer self.pointer_stability.unlock();
+
+            if (self.entries.len == 0) return null;
 
             const item = self.entries.get(self.entries.len - 1);
             if (self.index_header) |header|
