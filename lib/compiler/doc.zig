@@ -9,7 +9,7 @@ const Cache = std.Build.Cache;
 
 fn usage(io: Io) noreturn {
     Io.File.stdout().writeStreamingAll(io,
-        \\Usage: zig std [options] [documents]
+        \\Usage: zig doc [options] [documents]
         \\
         \\Document:                   Description:
         \\  std                       Standard Module API
