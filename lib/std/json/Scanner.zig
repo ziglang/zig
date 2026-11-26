@@ -1740,6 +1740,7 @@ pub const Reader = struct {
     pub const SkipError = Reader.NextError;
     pub const AllocError = Reader.NextError || error{ValueTooLong};
     pub const PeekError = std.Io.Reader.Error || Error;
+    pub const AllocIntoArrayListError = Reader.AllocError;
 
     /// Equivalent to `nextAllocMax(allocator, when, default_max_value_len);`
     /// See also `std.json.Token` for documentation of `nextAlloc*()` function behavior.
@@ -1782,7 +1783,7 @@ pub const Reader = struct {
     }
 
     /// Equivalent to `allocNextIntoArrayListMax(value_list, when, default_max_value_len);`
-    pub fn allocNextIntoArrayList(self: *@This(), allocator: Allocator, value_list: *std.ArrayList(u8), when: AllocWhen) Reader.AllocError!?[]const u8 {
+    pub fn allocNextIntoArrayList(self: *@This(), allocator: Allocator, value_list: *std.ArrayList(u8), when: AllocWhen) Reader.AllocIntoArrayListError!?[]const u8 {
         return self.allocNextIntoArrayListMax(allocator, value_list, when, default_max_value_len);
     }
     /// Calls `std.json.Scanner.allocNextIntoArrayListMax` and handles `error.BufferUnderrun`.
@@ -1792,7 +1793,7 @@ pub const Reader = struct {
         value_list: *std.ArrayList(u8),
         when: AllocWhen,
         max_value_len: usize,
-    ) Reader.AllocError!?[]const u8 {
+    ) Reader.AllocIntoArrayListError!?[]const u8 {
         errdefer self.saveDiagnostics();
         while (true) {
             return self.scanner.allocNextIntoArrayListMax(allocator, value_list, when, max_value_len) catch |err| switch (err) {
