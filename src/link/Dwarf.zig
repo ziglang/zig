@@ -2655,7 +2655,7 @@ fn initWipNavInner(
     const nav_val = zcu.navValue(nav_index);
     nav_val: switch (ip.indexToKey(nav_val.toIntern())) {
         .@"extern" => |@"extern"| switch (@"extern".source) {
-            .builtin => {
+            .builtin, .coercion => {
                 const maybe_func_type = switch (ip.indexToKey(@"extern".ty)) {
                     .func_type => |func_type| func_type,
                     else => null,

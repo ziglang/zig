@@ -2824,15 +2824,14 @@ pub const Key = union(enum) {
                 return hasher.final();
             },
 
-            .@"extern" => |e| Hash.hash(seed, asBytes(&e.name) ++
-                asBytes(&e.ty) ++ asBytes(&e.lib_name) ++
-                asBytes(&e.linkage) ++ asBytes(&e.visibility) ++
-                asBytes(&e.is_threadlocal) ++ asBytes(&e.is_dll_import) ++
-                asBytes(&e.relocation) ++
+            .@"extern" => |e| Hash.hash(seed, asBytes(&e.name) ++ asBytes(&e.ty) ++
+                asBytes(&e.lib_name) ++ asBytes(&e.linkage) ++ asBytes(&e.visibility) ++
+                asBytes(&e.is_threadlocal) ++ asBytes(&e.is_dll_import) ++ asBytes(&e.relocation) ++
                 asBytes(&e.is_const) ++ asBytes(&e.alignment) ++ asBytes(&e.@"addrspace") ++
-                asBytes(&e.zir_index) ++ &[1]u8{@backingInt(e.source)}),
+                asBytes(&e.zir_index)),
 
-            .@"bitpack" => |@"bitpack"| Hash.hash(seed, asBytes(&@"bitpack".ty) ++ asBytes(&@"bitpack".backing_int_val)),
+            .@"bitpack" => |@"bitpack"| Hash.hash(seed, asBytes(&@"bitpack".ty) ++
+                asBytes(&@"bitpack".backing_int_val)),
         };
     }
 
@@ -2928,8 +2927,7 @@ pub const Key = union(enum) {
                     a_info.is_const == b_info.is_const and
                     a_info.alignment == b_info.alignment and
                     a_info.@"addrspace" == b_info.@"addrspace" and
-                    a_info.zir_index == b_info.zir_index and
-                    a_info.source == b_info.source;
+                    a_info.zir_index == b_info.zir_index;
             },
             .func => |a_info| {
                 const b_info = b.func;
@@ -5436,9 +5434,9 @@ pub const Tag = enum(u8) {
             relocation: std.lang.ExternOptions.Relocation,
             source: Source,
             decoration_type: DecorationType,
-            _: u24 = 0,
+            _: u23 = 0,
 
-            pub const Source = enum(u1) { builtin, syntax };
+            pub const Source = enum(u2) { builtin, coercion, syntax };
             pub const DecorationType = enum(u2) { none, location, descriptor, flat };
         };
 

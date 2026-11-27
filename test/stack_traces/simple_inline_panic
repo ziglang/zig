@@ -1,3 +1,4 @@
+#require !incremental
 #require !windows
 #zig build-exe {
 --name test

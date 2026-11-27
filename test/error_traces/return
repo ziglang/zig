@@ -15,3 +15,17 @@ test.zig:2:5: 0x? in main (test*)
     return error.TheSkyIsFalling;
     ^
 #}
+
+#write test.zig {
+// update lines
+pub fn main() !void {
+    return error.TheSkyIsFalling;
+}
+#}
+#update "lines"
+#check error-trace {
+error: TheSkyIsFalling
+test.zig:3:5: 0x? in main (test*)
+    return error.TheSkyIsFalling;
+    ^
+#}

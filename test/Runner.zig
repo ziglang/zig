@@ -1616,7 +1616,7 @@ fn testOne(runner: *Runner, test_index: u32) (error{ServerWriteFailed} || TestEr
     }
 }
 const Command = enum { comment, skip, require, zig, write, delete, update, check };
-const Requirement = enum { @"no-matrix", @"safe-unwind", wasm, windows };
+const Requirement = enum { incremental, @"no-matrix", @"safe-unwind", wasm, windows };
 fn handleCommand(
     runner: *Runner,
     update: *Update,
@@ -1699,6 +1699,10 @@ fn handleCommand(
                 return update.manifest_sr.fail(requirement_slice, "unknown requirement", .{});
             };
             const satisfied: bool = switch (requirement) {
+                .incremental => switch (update.target.cache_mode) {
+                    .whole => false,
+                    .incremental => true,
+                },
                 .@"no-matrix" => update.test_index == 0,
                 .@"safe-unwind" => switch (update.target.unwind_tables) {
                     .async => true,

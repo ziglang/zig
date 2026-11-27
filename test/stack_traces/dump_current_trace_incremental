@@ -1,0 +1,63 @@
+#require safe-unwind
+#require incremental
+#zig build-exe {
+--name test
+-Mroot=test.zig
+#}
+
+#write test.zig {
+pub fn main() void {
+    foo(bar());
+}
+fn bar() void {
+    qux(123);
+}
+fn foo(_: void) void {}
+fn qux(x: u32) void {
+    std.debug.dumpCurrentStackTrace(.{});
+    _ = x;
+}
+const std = @import("std");
+#}
+#update
+#check stack-trace {
+test.zig:9:36: 0x? in qux (test*)
+    std.debug.dumpCurrentStackTrace(.{});
+                                   ^
+test.zig:5:8: 0x? in bar (test*)
+    qux(123);
+       ^
+test.zig:2:12: 0x? in main (test*)
+    foo(bar());
+           ^
+...
+#}
+
+#write test.zig {
+// update lines
+pub fn main() void {
+    foo(bar());
+}
+fn bar() void {
+    qux(123);
+}
+fn foo(_: void) void {}
+fn qux(x: u32) void {
+    std.debug.dumpCurrentStackTrace(.{});
+    _ = x;
+}
+const std = @import("std");
+#}
+#update "lines"
+#check stack-trace {
+test.zig:10:36: 0x? in qux (test*)
+    std.debug.dumpCurrentStackTrace(.{});
+                                   ^
+test.zig:6:8: 0x? in bar (test*)
+    qux(123);
+       ^
+test.zig:3:12: 0x? in main (test*)
+    foo(bar());
+           ^
+...
+#}

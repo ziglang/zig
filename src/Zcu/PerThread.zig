@@ -3910,7 +3910,7 @@ pub fn getCoerced(pt: Zcu.PerThread, val: Value, new_ty: Type) Allocator.Error!V
                 .@"addrspace" = @"extern".@"addrspace",
                 .zir_index = @"extern".zir_index,
                 .owner_nav = undefined, // ignored by `getExtern`.
-                .source = @"extern".source,
+                .source = .coercion,
             }) catch |err| switch (err) {
                 error.Canceled => unreachable, // blocked above
                 error.OutOfMemory => |e| return e,

@@ -23,3 +23,25 @@ test.zig:10:5: 0x? in main (test*)
     return error.UnrelatedError;
     ^
 #}
+
+#write test.zig {
+// update lines
+fn foo() !void {
+    return error.UhOh;
+}
+
+pub fn main() !void {
+    var i: usize = 0;
+    while (i < 3) : (i += 1) {
+        foo() catch continue;
+    }
+    return error.UnrelatedError;
+}
+#}
+#update "lines"
+#check error-trace {
+error: UnrelatedError
+test.zig:11:5: 0x? in main (test*)
+    return error.UnrelatedError;
+    ^
+#}

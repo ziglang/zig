@@ -29,3 +29,30 @@ test.zig:3:5: 0x? in main (test*)
     try foo(true);
     ^
 #}
+
+#write test.zig {
+// update lines
+pub fn main() !void {
+    try foo(false);
+    try foo(true);
+}
+inline fn foo(b: bool) !void {
+    if (b) try bar();
+}
+fn bar() !void {
+    return error.ThisIsSoSad;
+}
+#}
+#update "lines"
+#check error-trace {
+error: ThisIsSoSad
+test.zig:10:5: 0x? in bar (test*)
+    return error.ThisIsSoSad;
+    ^
+test.zig:7:12: 0x? in foo (test*)
+    if (b) try bar();
+           ^
+test.zig:4:5: 0x? in main (test*)
+    try foo(true);
+    ^
+#}

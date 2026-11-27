@@ -1,0 +1,46 @@
+#require incremental
+#zig build-exe {
+--name test
+-Mroot=test.zig
+#}
+
+#write test.zig {
+pub fn main() void {
+    foo();
+}
+fn foo() void {
+    @panic("oh no");
+}
+#}
+#update
+#check panic {
+thread ? panic: oh no
+test.zig:5:5: 0x? in foo (test*)
+    @panic("oh no");
+    ^
+test.zig:2:8: 0x? in main (test*)
+    foo();
+       ^
+...
+#}
+
+#write test.zig {
+// update lines
+pub fn main() void {
+    foo();
+}
+fn foo() void {
+    @panic("oh no");
+}
+#}
+#update "lines"
+#check panic {
+thread ? panic: oh no
+test.zig:6:5: 0x? in foo (test*)
+    @panic("oh no");
+    ^
+test.zig:3:8: 0x? in main (test*)
+    foo();
+       ^
+...
+#}

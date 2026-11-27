@@ -31,3 +31,33 @@ test.zig:11:9: 0x? in main (test*)
         try bar();
         ^
 #}
+
+#write test.zig {
+// update lines
+fn foo() !void {
+    return error.TheSkyIsFalling;
+}
+
+fn bar() !void {
+    return error.AndMyCarIsOutOfGas;
+}
+
+pub fn main() !void {
+    foo() catch { // error trace should include foo()
+        try bar();
+    };
+}
+#}
+#update "lines"
+#check error-trace {
+error: AndMyCarIsOutOfGas
+test.zig:3:5: 0x? in foo (test*)
+    return error.TheSkyIsFalling;
+    ^
+test.zig:7:5: 0x? in bar (test*)
+    return error.AndMyCarIsOutOfGas;
+    ^
+test.zig:12:9: 0x? in main (test*)
+        try bar();
+        ^
+#}

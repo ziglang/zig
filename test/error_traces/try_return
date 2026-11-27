@@ -22,3 +22,24 @@ test.zig:6:5: 0x? in main (test*)
     try foo();
     ^
 #}
+
+#write test.zig {
+// update lines
+fn foo() !void {
+    return error.TheSkyIsFalling;
+}
+
+pub fn main() !void {
+    try foo();
+}
+#}
+#update "lines"
+#check error-trace {
+error: TheSkyIsFalling
+test.zig:3:5: 0x? in foo (test*)
+    return error.TheSkyIsFalling;
+    ^
+test.zig:7:5: 0x? in main (test*)
+    try foo();
+    ^
+#}

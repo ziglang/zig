@@ -24,5 +24,14 @@ thread ? panic: oh no
 test.zig:11: 0x? in baz (test*)
     @panic("oh no");
 
+test.zig:8: 0x? in bar (test*)
+    baz();
+
+test.zig:5: 0x? in foo (test*)
+    bar();
+
+test.zig:2:8: 0x? in main (test*)
+    foo();
+       ^
 ...
 #}

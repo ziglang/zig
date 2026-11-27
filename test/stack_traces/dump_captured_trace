@@ -1,4 +1,5 @@
 #require safe-unwind
+#require !incremental
 #zig build-exe {
 --name test
 -Mroot=test.zig

@@ -24,3 +24,26 @@ test.zig:11:5: 0x? in main (test*)
     return error.Stop;
     ^
 #}
+
+#write test.zig {
+// update lines
+fn foo() !void { return error.FooError; }
+
+pub fn main() !void {
+    for (0..2) |_| {
+        const f = foo();
+        f catch {};
+    } else {
+        const f = foo();
+        f catch {};
+    }
+    return error.Stop;
+}
+#}
+#update "lines"
+#check error-trace {
+error: Stop
+test.zig:12:5: 0x? in main (test*)
+    return error.Stop;
+    ^
+#}

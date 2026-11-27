@@ -46,7 +46,7 @@ archive: ?Archive,
 nodes: std.MultiArrayList(Node),
 /// Does not contain an item for `SHN_UNDEF`.
 shdrs: std.ArrayList(Section),
-phdrs: std.ArrayList(MappedFile.Node.Index.Optional),
+phdrs: []MappedFile.Node.Index.Optional,
 shndx: struct {
     got: Section.Index,
     /// Always `.UNDEF` on some targets (e.g. SPARC).
@@ -5750,7 +5750,7 @@ fn lazySymbolInner(elf: *Elf, lazy: link.File.LazySymbol) Error!link.File.Symbol
     const comp = elf.base.comp;
     const gpa = comp.gpa;
 
-    try elf.nodes.ensureUnusedCapacity(gpa, 1);
+    try elf.nodes.ensureUnusedCapacity(gpa, 2); // parent_ni, node
     try elf.lazy.getPtr(lazy.kind).map.ensureUnusedCapacity(gpa, 1);
 
     const gop = elf.lazy.getPtr(lazy.kind).map.getOrPutAssumeCapacity(lazy.ty);
@@ -6035,7 +6035,7 @@ fn create(
         .archive = null,
         .nodes = .empty,
         .shdrs = .empty,
-        .phdrs = .empty,
+        .phdrs = &.{},
         .shndx = .{
             .got = .UNDEF,
             .got_plt = .UNDEF,
@@ -6176,7 +6176,7 @@ pub fn deinit(elf: *Elf) void {
     elf.mf.deinit(gpa);
     elf.nodes.deinit(gpa);
     elf.shdrs.deinit(gpa);
-    elf.phdrs.deinit(gpa);
+    gpa.free(elf.phdrs);
     elf.symtab.deinit(gpa);
     elf.globals.deinit(gpa);
     elf.globals_by_name.deinit(gpa);
@@ -6409,7 +6409,7 @@ fn initHeaders(
 
     try elf.nodes.ensureTotalCapacity(gpa, expected_nodes_len);
     try elf.shdrs.ensureTotalCapacity(gpa, shnum - 1); // -1 to exclude SHN_UNDEF
-    try elf.phdrs.resize(gpa, phnum);
+    elf.phdrs = try gpa.alloc(MappedFile.Node.Index.Optional, phnum);
     try elf.symtab.ensureTotalCapacity(gpa, 1);
     try elf.section_first_target_reloc.ensureUnusedCapacity(gpa, 3); // .got_plt, .eh_frame, .got
     try elf.merge_sections.ensureUnusedCapacity(gpa, expected_merge_sections_len);
@@ -6502,7 +6502,7 @@ fn initHeaders(
             .moved = true,
             .bubbles_moved = false, // see loadable segment handling in `flushMoved`
         }), .{ .segment = phndx.rodata });
-        elf.phdrs.items[phndx.rodata] = .wrap(elf.ni.rodata);
+        elf.phdrs[phndx.rodata] = .wrap(elf.ni.rodata);
 
         elf.ni.phdr = elf.addNodeAssumeCapacity(try elf.ni.rodata.addFloatingChild(gpa, &elf.mf, .{
             .size = @as(u64, phnum) * entsize.ph,
@@ -6510,14 +6510,14 @@ fn initHeaders(
             .moved = true,
             .resized = true,
         }), .{ .segment = phndx.phdr });
-        elf.phdrs.items[phndx.phdr] = .wrap(elf.ni.phdr);
+        elf.phdrs[phndx.phdr] = .wrap(elf.ni.phdr);
 
         elf.ni.text = elf.addNodeAssumeCapacity(try elf.ni.elf.addFloatingChild(gpa, &elf.mf, .{
             .alignment = node_block_align,
             .moved = true,
             .bubbles_moved = false, // see loadable segment handling in `flushMoved`
         }), .{ .segment = phndx.text });
-        elf.phdrs.items[phndx.text] = .wrap(elf.ni.text);
+        elf.phdrs[phndx.text] = .wrap(elf.ni.text);
 
         elf.ni.data = elf.addNodeAssumeCapacity(try elf.ni.elf.addFloatingChild(gpa, &elf.mf, .{
             // Must be at least `addr_align` for `elf.ni.data_rel_ro` to be placed inside this node
@@ -6525,9 +6525,9 @@ fn initHeaders(
             .moved = true,
             .bubbles_moved = false, // see loadable segment handling in `flushMoved`
         }), .{ .segment = phndx.data });
-        elf.phdrs.items[phndx.data] = .wrap(elf.ni.data);
+        elf.phdrs[phndx.data] = .wrap(elf.ni.data);
 
-        if (plt.got_plt == null) elf.phdrs.items[phndx.plt] = .wrap(elf.addNodeAssumeCapacity(
+        if (plt.got_plt == null) elf.phdrs[phndx.plt] = .wrap(elf.addNodeAssumeCapacity(
             try elf.ni.elf.addFloatingChild(gpa, &elf.mf, .{
                 .alignment = node_block_align,
                 .moved = true,
@@ -6542,7 +6542,7 @@ fn initHeaders(
             .alignment = node_block_align.max(addr_align),
             .moved = true,
         }), .{ .segment = phndx.relro });
-        elf.phdrs.items[phndx.relro] = .wrap(elf.ni.data_rel_ro);
+        elf.phdrs[phndx.relro] = .wrap(elf.ni.data_rel_ro);
 
         if (comp.config.any_non_single_threaded) {
             elf.ni.tls = .wrap(elf.addNodeAssumeCapacity(
@@ -6553,10 +6553,10 @@ fn initHeaders(
                 }),
                 .{ .segment = phndx.tls },
             ));
-            elf.phdrs.items[phndx.tls] = elf.ni.tls;
+            elf.phdrs[phndx.tls] = elf.ni.tls;
         }
 
-        elf.phdrs.items[phndx.gnu_stack] = .none;
+        elf.phdrs[phndx.gnu_stack] = .none;
     } else {
         elf.ni.rodata = elf.ni.elf;
         elf.ni.text = elf.ni.elf;
@@ -6925,7 +6925,7 @@ fn initHeaders(
                     .node_tag = .custom,
                 });
             } else {
-                elf.shndx.plt = try elf.addSection(elf.phdrs.items[phndx.plt].unwrap().?, .{
+                elf.shndx.plt = try elf.addSection(elf.phdrs[phndx.plt].unwrap().?, .{
                     .name = ".plt",
                     .type = .PROGBITS,
                     .flags = .{ .ALLOC = true, .WRITE = true, .EXECINSTR = true },
@@ -6960,7 +6960,7 @@ fn initHeaders(
                 }),
                 .{ .segment = phndx.interp },
             );
-            elf.phdrs.items[phndx.interp] = .wrap(interp_ni);
+            elf.phdrs[phndx.interp] = .wrap(interp_ni);
 
             const sec_interp_shndx = try elf.addSection(interp_ni, .{
                 .name = ".interp",
@@ -6982,7 +6982,7 @@ fn initHeaders(
                 }),
                 .{ .segment = phndx.dynamic },
             );
-            elf.phdrs.items[phndx.dynamic] = .wrap(dynamic_ni);
+            elf.phdrs[phndx.dynamic] = .wrap(dynamic_ni);
 
             const dynstr_shndx = try elf.addSection(elf.ni.rodata, .{
                 .name = ".dynstr",
@@ -7268,7 +7268,7 @@ fn initHeaders(
                 .{ .segment = phndx.gnu_eh_frame },
             );
             elf.ni.gnu_eh_frame = .wrap(gnu_eh_frame);
-            elf.phdrs.items[phndx.gnu_eh_frame] = elf.ni.gnu_eh_frame;
+            elf.phdrs[phndx.gnu_eh_frame] = elf.ni.gnu_eh_frame;
 
             elf.shndx.eh_frame_hdr = try elf.addSection(gnu_eh_frame, .{
                 .name = ".eh_frame_hdr",
@@ -8254,7 +8254,7 @@ fn phdrSlice(elf: *const Elf) PhdrSlice {
     return switch (elf.identClass()) {
         .NONE, _ => unreachable,
         inline else => |class| @unionInit(PhdrSlice, @tagName(class), @ptrCast(@alignCast(
-            elf.ni.phdr.slice(&elf.mf)[0 .. elf.phdrs.items.len * @sizeOf(class.ElfN().Phdr)],
+            elf.ni.phdr.slice(&elf.mf)[0 .. elf.phdrs.len * @sizeOf(class.ElfN().Phdr)],
         ))),
     };
 }
@@ -8539,7 +8539,7 @@ fn navMapIndex(elf: *Elf, zcu: *Zcu, nav_index: InternPool.Nav.Index) Error!Node
     const ip = &zcu.intern_pool;
     const nav = ip.getNav(nav_index);
 
-    try elf.nodes.ensureUnusedCapacity(gpa, 1);
+    try elf.nodes.ensureUnusedCapacity(gpa, 3); // shndx_ni, parent_ni, node
     try elf.navs.ensureUnusedCapacity(gpa, 1);
 
     const nav_gop = elf.navs.getOrPutAssumeCapacity(nav_index);
@@ -12015,7 +12015,7 @@ fn updateNavInner(elf: *Elf, pt: Zcu.PerThread, nav_index: InternPool.Nav.Index)
             try elf.dwarf.updateExtern(pt, &di_nw, nav_index);
             gi.ptr(&elf.dwarf).debug_info_size = di_nw.interface.end;
         },
-        else => if (Type.fromInterned(nav.resolved.?.type).hasRuntimeBits(zcu)) {
+        else => if (Type.fromInterned(nav.resolved.?.type).hasRuntimeBits(zcu)) runtime: {
             const nmi = try elf.navMapIndex(zcu, nav_index);
             const zav = nmi.zav(elf);
             const lsi = zav.symbol();
@@ -12041,20 +12041,19 @@ fn updateNavInner(elf: *Elf, pt: Zcu.PerThread, nav_index: InternPool.Nav.Index)
                 }
             }
 
-            if (!mod.strip and elf.ehdrMachine() == .X86_64) {
-                const gi = try elf.dwarf.getGlobal(nav_index);
-                const debug_info_ni = gi.ptr(&elf.dwarf).debug_info_ni.unwrap().?;
-                try debug_info_ni.nextMoved(gpa, &elf.mf);
-                var di_nw: MappedFile.Node.Writer = undefined;
-                debug_info_ni.writer(gpa, &elf.mf, &di_nw);
-                defer di_nw.deinit();
-                elf.resetNodeRelocs(debug_info_ni);
-                try elf.dwarf.updateGlobal(pt, &di_nw, switch (elf.ehdrMachine()) {
-                    else => unreachable,
-                    .X86_64 => .x86_64,
-                }, lsi.id().toTypeErased(), nav_index);
-                gi.ptr(&elf.dwarf).debug_info_size = di_nw.interface.end;
-            }
+            if (mod.strip or elf.ehdrMachine() != .X86_64) break :runtime;
+            const gi = try elf.dwarf.getGlobal(nav_index);
+            const debug_info_ni = gi.ptr(&elf.dwarf).debug_info_ni.unwrap().?;
+            try debug_info_ni.nextMoved(gpa, &elf.mf);
+            var di_nw: MappedFile.Node.Writer = undefined;
+            debug_info_ni.writer(gpa, &elf.mf, &di_nw);
+            defer di_nw.deinit();
+            elf.resetNodeRelocs(debug_info_ni);
+            try elf.dwarf.updateGlobal(pt, &di_nw, switch (elf.ehdrMachine()) {
+                else => unreachable,
+                .X86_64 => .x86_64,
+            }, lsi.id().toTypeErased(), nav_index);
+            gi.ptr(&elf.dwarf).debug_info_size = di_nw.interface.end;
         } else {
             if (mod.strip or elf.ehdrMachine() != .X86_64) return;
             try elf.dwarf.updateComptimeGlobal(pt, nav_index);
@@ -12158,6 +12157,14 @@ pub fn updateConst(
         else => try elf.updateConstInner(pt, cpi, val, .complete),
     }
 }
+pub fn updateConstIncomplete(
+    elf: *Elf,
+    pt: Zcu.PerThread,
+    cpi: link.ConstPool.Index,
+    val: InternPool.Index,
+) link.Error!void {
+    return elf.updateConstInner(pt, cpi, val, .incomplete);
+}
 fn updateConstInner(
     elf: *Elf,
     pt: Zcu.PerThread,
@@ -12203,15 +12210,6 @@ fn updateConstInner(
         },
         .code_view, .nsdi => unreachable,
     }
-}
-
-pub fn updateConstIncomplete(
-    elf: *Elf,
-    pt: Zcu.PerThread,
-    cpi: link.ConstPool.Index,
-    val: InternPool.Index,
-) link.Error!void {
-    return elf.updateConstInner(pt, cpi, val, .incomplete);
 }
 
 pub fn updateFunc(
@@ -12427,9 +12425,10 @@ pub fn lostTracking(
     _: Zcu.PerThread,
     inst: InternPool.TrackedInst.Index,
 ) link.Error!void {
+    const comp = elf.base.comp;
     const di = elf.dwarf.getDeclIfExists(inst) orelse return;
     const decl_ni = di.ptr(&elf.dwarf).debug_info_ni.unwrap() orelse return;
-    const comp = elf.base.comp;
+    try decl_ni.nextMoved(comp.gpa, &elf.mf);
     var di_nw: MappedFile.Node.Writer = undefined;
     decl_ni.writer(comp.gpa, &elf.mf, &di_nw);
     defer di_nw.deinit();
@@ -12438,6 +12437,14 @@ pub fn lostTracking(
         else => |e| return e,
         error.WriteFailed => unreachable,
     };
+    switch (elf.getNode(decl_ni)) {
+        else => unreachable,
+        .debug_info_const => |cpi| Dwarf.Const.ptr(cpi, &elf.dwarf).debug_info_size =
+            di_nw.interface.end,
+        .debug_info_global => |gi| gi.ptr(&elf.dwarf).debug_info_size = di_nw.interface.end,
+        .debug_info_func => |fi| fi.ptr(&elf.dwarf).debug_info_size = di_nw.interface.end,
+        .debug_info_decl => di.ptr(&elf.dwarf).debug_info_size = di_nw.interface.end,
+    }
     decl_ni.resizeLeaf(comp.gpa, &elf.mf, di_nw.interface.end) catch |err| switch (err) {
         else => |e| return e,
         error.MappedFileIo => return comp.link_diags.fail("failed to write output file: {t}", .{
@@ -13403,7 +13410,7 @@ fn updateSegmentLoadAddresses(elf: *Elf) std.mem.Allocator.Error!void {
             var first_free_vaddr: u64 = elf.baseLoadableSegmentVAddr();
             const load_phdrs_end: usize = for (
                 phdr[load_phdrs_start..],
-                elf.phdrs.items[load_phdrs_start..],
+                elf.phdrs[load_phdrs_start..],
                 load_phdrs_start..,
             ) |*ph, segment_oni, phndx| {
                 switch (elf.targetLoad(&ph.type)) {
@@ -13509,7 +13516,7 @@ fn updateSegmentLoadAddresses(elf: *Elf) std.mem.Allocator.Error!void {
 
                 elf.targetStore(&phdr[phndx].vaddr, @intCast(new_vaddr));
                 elf.targetStore(&phdr[phndx].paddr, @intCast(new_vaddr));
-                const segment_ni = elf.phdrs.items[phndx].unwrap().?;
+                const segment_ni = elf.phdrs[phndx].unwrap().?;
                 try segment_ni.childrenMoved(gpa, &elf.mf);
                 if (segment_ni == elf.ni.data) elf.bss_moved = true;
 
@@ -13546,7 +13553,7 @@ fn flushResized(elf: *Elf, ni: MappedFile.Node.Index) std.mem.Allocator.Error!vo
         .shdr => {},
         .segment => |phndx| switch (elf.phdrSlice()) {
             inline else => |phdr, class| {
-                assert(elf.phdrs.items[phndx].unwrap() == ni);
+                assert(elf.phdrs[phndx].unwrap() == ni);
                 const ph = &phdr[phndx];
                 switch (elf.targetLoad(&ph.type)) {
                     else => unreachable,
@@ -13817,10 +13824,7 @@ fn flushPadding(elf: *Elf, ni: MappedFile.Node.Index) link.Error!void {
                 parent_file_offset -= offset;
                 end_offset += offset;
 
-                const next_sibling_ni = cur_ni.next(&elf.mf).unwrap() orelse {
-                    elf.dumpNodeStderr(section_ni) catch {};
-                    unreachable;
-                };
+                const next_sibling_ni = cur_ni.next(&elf.mf).unwrap().?;
                 switch (next_sibling_ni.position(&elf.mf)) {
                     .header => unreachable,
                     .footer => {
@@ -14487,7 +14491,7 @@ fn ensureSegmentAligned(elf: *Elf, start_phndx: u32, min_align: Alignment) Error
     var phndx = start_phndx;
     while (true) {
         // Align the actual node
-        const seg_ni = elf.phdrs.items[phndx].unwrap().?;
+        const seg_ni = elf.phdrs[phndx].unwrap().?;
         if (min_align.compare(.gt, seg_ni.alignment(&elf.mf))) {
             try seg_ni.realign(gpa, &elf.mf, min_align);
         }
@@ -14506,14 +14510,15 @@ fn ensureSegmentAligned(elf: *Elf, start_phndx: u32, min_align: Alignment) Error
         }
         // Continue on to the parent segment, if any
         switch (elf.getNode(seg_ni.parent(&elf.mf).unwrap().?)) {
-            .segment => |parent_phndx| phndx = parent_phndx,
-            .elf => return,
             else => unreachable,
+            .elf => return,
+            .segment => |parent_phndx| phndx = parent_phndx,
         }
     }
 }
 
 pub fn addNodeAssumeCapacity(elf: *Elf, ni: MappedFile.Node.Index, node: Node) MappedFile.Node.Index {
+    assert(node != .deleted);
     if (elf.nodes.len - @backingInt(ni) > 0) {
         assert(elf.getNode(ni) == .deleted);
         elf.nodes.set(@backingInt(ni), node);
@@ -14521,7 +14526,7 @@ pub fn addNodeAssumeCapacity(elf: *Elf, ni: MappedFile.Node.Index, node: Node) M
     return ni;
 }
 
-fn deleteNode(elf: *Elf, node: MappedFile.Node.Index) std.mem.Allocator.Error!void {
+pub fn deleteNode(elf: *Elf, node: MappedFile.Node.Index) std.mem.Allocator.Error!void {
     try node.delete(elf.base.comp.gpa, &elf.mf);
     elf.nodes.set(@backingInt(node), .deleted);
 }

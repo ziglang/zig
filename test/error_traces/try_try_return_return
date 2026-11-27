@@ -36,3 +36,38 @@ test.zig:14:5: 0x? in main (test*)
     try foo();
     ^
 #}
+
+#write test.zig {
+// update lines
+fn foo() !void {
+    try bar();
+}
+
+fn bar() !void {
+    return make_error();
+}
+
+fn make_error() !void {
+    return error.TheSkyIsFalling;
+}
+
+pub fn main() !void {
+    try foo();
+}
+#}
+#update "lines"
+#check error-trace {
+error: TheSkyIsFalling
+test.zig:11:5: 0x? in make_error (test*)
+    return error.TheSkyIsFalling;
+    ^
+test.zig:7:5: 0x? in bar (test*)
+    return make_error();
+    ^
+test.zig:3:5: 0x? in foo (test*)
+    try bar();
+    ^
+test.zig:15:5: 0x? in main (test*)
+    try foo();
+    ^
+#}

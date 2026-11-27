@@ -1,3 +1,4 @@
+#require !incremental
 #zig build-exe {
 --name test
 -Mroot=test.zig

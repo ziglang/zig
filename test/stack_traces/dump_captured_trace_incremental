@@ -1,0 +1,67 @@
+#require safe-unwind
+#require incremental
+#zig build-exe {
+--name test
+-Mroot=test.zig
+#}
+
+#write test.zig {
+pub fn main() void {
+    var stack_trace_buf: [8]usize = undefined;
+    dumpIt(&captureIt(&stack_trace_buf));
+}
+fn captureIt(buf: []usize) std.debug.StackTrace {
+    return captureItInner(buf);
+}
+fn dumpIt(st: *const std.debug.StackTrace) void {
+    std.debug.dumpStackTrace(st);
+}
+fn captureItInner(buf: []usize) std.debug.StackTrace {
+    return std.debug.captureCurrentStackTrace(.{}, buf);
+}
+const std = @import("std");
+#}
+#update
+#check stack-trace {
+test.zig:12:46: 0x? in captureItInner (test*)
+    return std.debug.captureCurrentStackTrace(.{}, buf);
+                                             ^
+test.zig:6:26: 0x? in captureIt (test*)
+    return captureItInner(buf);
+                         ^
+test.zig:3:22: 0x? in main (test*)
+    dumpIt(&captureIt(&stack_trace_buf));
+                     ^
+...
+#}
+
+#write test.zig {
+// update lines
+pub fn main() void {
+    var stack_trace_buf: [8]usize = undefined;
+    dumpIt(&captureIt(&stack_trace_buf));
+}
+fn captureIt(buf: []usize) std.debug.StackTrace {
+    return captureItInner(buf);
+}
+fn dumpIt(st: *const std.debug.StackTrace) void {
+    std.debug.dumpStackTrace(st);
+}
+fn captureItInner(buf: []usize) std.debug.StackTrace {
+    return std.debug.captureCurrentStackTrace(.{}, buf);
+}
+const std = @import("std");
+#}
+#update "lines"
+#check stack-trace {
+test.zig:13:46: 0x? in captureItInner (test*)
+    return std.debug.captureCurrentStackTrace(.{}, buf);
+                                             ^
+test.zig:7:26: 0x? in captureIt (test*)
+    return captureItInner(buf);
+                         ^
+test.zig:4:22: 0x? in main (test*)
+    dumpIt(&captureIt(&stack_trace_buf));
+                     ^
+...
+#}

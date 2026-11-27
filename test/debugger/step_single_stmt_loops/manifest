@@ -3,6 +3,10 @@
 -Mroot=step_single_stmt_loops.zig
 #}
 
-#write step_single_stmt_loops.zig @step_single_stmt_loops.zig
+#write step_single_stmt_loops.zig @0/step_single_stmt_loops.zig
 #update
-#check lldb @lldb
+#check lldb @0/lldb
+
+#write step_single_stmt_loops.zig @1/step_single_stmt_loops.zig
+#update "lines"
+#check lldb @1/lldb

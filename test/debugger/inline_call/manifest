@@ -4,9 +4,16 @@
 -Mmodule=mod0.zig
 #}
 
-#write root0.zig @root0.zig
-#write root1.zig @root1.zig
-#write mod0.zig @mod0.zig
-#write mod1.zig @mod1.zig
+#write root0.zig @0/root0.zig
+#write root1.zig @0/root1.zig
+#write mod0.zig @0/mod0.zig
+#write mod1.zig @0/mod1.zig
 #update
-#check lldb @lldb
+#check lldb @0/lldb
+
+#write root0.zig @1/root0.zig
+#write root1.zig @1/root1.zig
+#write mod0.zig @1/mod0.zig
+#write mod1.zig @1/mod1.zig
+#update "lines"
+#check lldb @1/lldb

@@ -26,3 +26,28 @@ test.zig:13:5: 0x? in main (test*)
     return error.UnrelatedError;
     ^
 #}
+
+#write test.zig {
+// update lines
+fn bar() !void {
+    return error.UhOh;
+}
+
+fn foo() !void {
+    bar() catch {
+        return; // non-error result: success
+    };
+}
+
+pub fn main() !void {
+    try foo();
+    return error.UnrelatedError;
+}
+#}
+#update "lines"
+#check error-trace {
+error: UnrelatedError
+test.zig:14:5: 0x? in main (test*)
+    return error.UnrelatedError;
+    ^
+#}

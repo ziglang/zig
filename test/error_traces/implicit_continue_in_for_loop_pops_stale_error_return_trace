@@ -25,3 +25,27 @@ test.zig:8:21: 0x? in main (test*)
         if (i == 1) return error.Stop;
                     ^
 #}
+
+#write test.zig {
+// update lines
+fn foo() !void { return error.FooError; }
+
+pub fn main() !void {
+    for (0..2) |i| {
+        const f = foo();
+        f catch {};
+
+        if (i == 1) return error.Stop;
+    }
+}
+#}
+#update "lines"
+#check error-trace {
+error: Stop
+test.zig:2:18: 0x? in foo (test*)
+fn foo() !void { return error.FooError; }
+                 ^
+test.zig:9:21: 0x? in main (test*)
+        if (i == 1) return error.Stop;
+                    ^
+#}
