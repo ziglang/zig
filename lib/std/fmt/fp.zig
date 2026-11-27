@@ -5,12 +5,12 @@ pub const ParseError = error{
     InvalidCharacter,
 };
 
-/// Parses a float as type FT.
+/// Parse a floating-point value from a buffer as the requested type.
 ///
-/// Accepts decimal, scientific and hexadecimal format. If the result is not directly representible
-/// the closest floating point value using round to even semantics will be returned.
+/// Supports decimal, scientific and hexadecimal formats. If the result is not directly
+/// representible, the closest value using round-to-even semantics will be returned.
 ///
-/// Returns error if the input is not a valid float.
+/// Does not accept leading or trailing spaces. Returns an error if the input is invalid.
 pub fn parse(comptime FT: type, s: []const u8) ParseError!FT {
     const F = coerceComptimeFloat(FT);
     const engine = Engine(F);
@@ -110,12 +110,17 @@ pub const FormatError = error{
     BufferTooSmall,
 };
 
-/// Prints a float into a buffer.
+/// Format a floating-point value and write it to buffer. Returns a slice to the buffer containing
+/// the string representation. By default, the shortest output that round-trips unambiguously via
+/// parse will be printed.
 ///
-/// Formatting options can be set using `Options`. This function will return an error if the
-/// provided buffer is shorter than the output.
+/// Scientific mode is recommended generally as the output is more compact and any type can be
+/// written in full precision using a buffer of only `min_buffer_size`.
 ///
-/// Asserts `s.len` is at least `min_buffer_size`.
+/// When printing full precision decimals, use `bufferSize` to get the required space. It is
+/// recommended to bound decimal output with a fixed precision to reduce the required buffer size.
+///
+/// Asserts s.len is at least min_buffer_size.
 pub fn render(s: []u8, f: anytype, options: Options) FormatError![]const u8 {
     const F = coerceComptimeFloat(@TypeOf(f));
     comptime std.debug.assert(@typeInfo(F) == .float);
