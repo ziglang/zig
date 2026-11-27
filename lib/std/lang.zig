@@ -705,6 +705,21 @@ pub const Type = union(enum) {
             return sp.*;
         }
 
+        /// Returns the explicit alignment, or if missing, the alignment of the child type.
+        pub inline fn alignment(comptime ptr: Pointer) std.mem.Alignment {
+            if (ptr.attrs.@"align") |a| {
+                return .fromByteUnits(a);
+            } else {
+                return .of(ptr.child);
+            }
+        }
+
+        test alignment {
+            const Alignment = std.mem.Alignment;
+            try std.testing.expect(@typeInfo(*u64).pointer.alignment() == Alignment.of(u64));
+            try std.testing.expect(@typeInfo(*align(1) u64).pointer.alignment() == .@"1");
+        }
+
         /// This data structure is used by the Zig language code generation and
         /// therefore must be kept in sync with the compiler implementation.
         pub const Size = enum(u2) {

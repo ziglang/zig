@@ -26,10 +26,7 @@ test stringToEnum {
     try testing.expect(null == stringToEnum(E1, "C"));
 }
 
-/// Returns the alignment of type T.
-/// Note that if T is a pointer type the result is different than the one
-/// returned by @alignOf(T).
-/// If T is a pointer type the alignment of the type it points to is returned.
+/// Deprecated in favor of `std.lang.Type.Pointer.alignment`.
 pub fn alignment(comptime T: type) comptime_int {
     return switch (@typeInfo(T)) {
         .optional => |info| switch (@typeInfo(info.child)) {
