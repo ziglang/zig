@@ -127,10 +127,12 @@ pub fn render(s: []u8, f: anytype, options: Options) FormatError![]const u8 {
     const mantissa_zero_bits = (W - 1) - std.math.floatFractionalBits(F);
     const min_normal_exp = std.math.floatExponentMin(F) - (W - 1);
 
+    s[0] = '-';
+    const i: usize = @intFromBool(std.math.signbit(f));
     const len = outer: {
         const u = engine.unpack(F, f);
         if (options.mode == .hex) {
-            break :outer try engine.formatHex(s[1..], u, options);
+            break :outer try engine.formatHex(s[i..], u, options);
         }
 
         const d: engine.Decimal = if (options.precision) |p| inner: {
@@ -145,7 +147,7 @@ pub fn render(s: []u8, f: anytype, options: Options) FormatError![]const u8 {
             };
 
             if (nd >= engine.max_digits10)
-                break :outer try engine.formatFixedExact(s[1..], u, nd, prec, options.mode)
+                break :outer try engine.formatFixedExact(s[i..], u, nd, prec, options.mode)
             else if (nd <= 0)
                 break :inner .{ .m = 0, .e = -prec }
             else
@@ -154,18 +156,13 @@ pub fn render(s: []u8, f: anytype, options: Options) FormatError![]const u8 {
 
         const nd = @max(engine.digits(d.m), 1);
         break :outer switch (options.mode) {
-            .scientific => try engine.formatScientific(s[1..], d, nd),
-            .decimal => try engine.formatDecimal(s[1..], d, nd),
+            .scientific => try engine.formatScientific(s[i..], d, nd),
+            .decimal => try engine.formatDecimal(s[i..], d, nd),
             .hex => unreachable,
         };
     };
 
-    if (!std.math.signbit(f)) {
-        return s[1 .. len + 1];
-    } else {
-        s[0] = '-';
-        return s[0 .. len + 1];
-    }
+    return s[0 .. len + i];
 }
 
 inline fn withSign(is_negative: bool, f: anytype) @TypeOf(f) {
