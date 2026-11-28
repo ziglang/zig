@@ -3695,11 +3695,8 @@ pub fn teb() *TEB {
 }
 
 pub fn peb() *PEB {
-    if (builtin.zig_backend == .stage2_c) return @ptrCast(@alignCast(struct {
-        /// This is a workaround for the C backend until zig has the ability to put
-        /// C code in inline assembly.
-        extern fn zig_windows_peb() callconv(.c) *anyopaque;
-    }.zig_windows_peb()));
+    if (builtin.zig_backend == .stage2_c) return teb().ProcessEnvironmentBlock; // see comment in `teb`
+
     switch (native_arch) {
         .aarch64 => {
             comptime assert(@offsetOf(TEB, "ProcessEnvironmentBlock") == 0x60);
