@@ -335,6 +335,9 @@ pub fn allocBytesAligned(
 /// unless `new_len` is also 0, in which case `true` is returned.
 ///
 /// `new_len` may be zero, in which case the allocation is freed.
+///
+/// `new_len` may match the current allocation length, in which case the
+/// resize always succeeds.
 pub fn resize(self: Allocator, allocation: anytype, new_len: usize) bool {
     const slice_info = @typeInfo(@TypeOf(allocation)).pointer;
     const T = if (slice_info.size != .slice) comptime T: {
@@ -348,7 +351,11 @@ pub fn resize(self: Allocator, allocation: anytype, new_len: usize) bool {
     if (allocation.len == 0) {
         return false;
     }
-    const old_memory: []u8 = @ptrCast(@constCast(mem.absorbSentinel(allocation)));
+    const absorbed = mem.absorbSentinel(allocation);
+    if (absorbed.len == new_len) {
+        return true;
+    }
+    const old_memory: []u8 = @ptrCast(@constCast(absorbed));
     const new_len_bytes = math.mul(usize, sizeOfOrZero(T), new_len) catch return false;
     return self.rawResize(
         old_memory,
@@ -373,6 +380,9 @@ pub fn resize(self: Allocator, allocation: anytype, new_len: usize) bool {
 ///
 /// `new_len` may be zero, in which case the allocation is freed.
 ///
+/// `new_len` may match the current allocation length, in which case the
+/// remap always succeeds.
+///
 /// If the allocation's elements' type is zero bytes sized, `allocation.len` is set to `new_len`.
 pub fn remap(self: Allocator, allocation: anytype, new_len: usize) ?Slice(AbsorbSentinel(@TypeOf(allocation))) {
     const slice_info = @typeInfo(@TypeOf(allocation)).pointer;
@@ -393,7 +403,11 @@ pub fn remap(self: Allocator, allocation: anytype, new_len: usize) ?Slice(Absorb
         new_memory.len = new_len;
         return new_memory;
     }
-    const old_memory: []u8 = @ptrCast(@constCast(mem.absorbSentinel(allocation)));
+    const absorbed = mem.absorbSentinel(allocation);
+    if (absorbed.len == new_len) {
+        return absorbed;
+    }
+    const old_memory: []u8 = @ptrCast(@constCast(absorbed));
     const new_len_bytes = math.mul(usize, @sizeOf(T), new_len) catch return null;
     const new_ptr = self.rawRemap(
         old_memory,
@@ -418,6 +432,9 @@ pub fn remap(self: Allocator, allocation: anytype, new_len: usize) ?Slice(Absorb
 ///   do the realloc more efficiently than the caller
 /// * `resize` which returns `false` when the `Allocator` implementation cannot
 ///   change the size without relocating the allocation.
+///
+/// If the new allocation length matches the existing allocation length, this
+/// function cannot fail.
 pub fn realloc(self: Allocator, old_mem: anytype, new_n: usize) Error!Slice(AbsorbSentinel(@TypeOf(old_mem))) {
     return self.reallocAdvanced(old_mem, new_n, @returnAddress());
 }
@@ -696,4 +713,29 @@ test "free single-pointer to array" {
             allocator.free(allocation);
         }
     }
+}
+
+test "resize, remap, realloc to same size" {
+    const S = struct {
+        fn doTheTest(comptime sentinel: ?u32) !void {
+            const gpa = std.testing.allocator;
+
+            const slice = try gpa.allocWithOptions(u32, 3, null, sentinel);
+            defer gpa.free(slice);
+            const absorbed = std.mem.absorbSentinel(slice);
+
+            try std.testing.expect(failing.resize(slice, absorbed.len));
+
+            const remapped = failing.remap(slice, absorbed.len).?;
+            try std.testing.expectEqual(absorbed.ptr, remapped.ptr);
+            try std.testing.expectEqual(absorbed.len, remapped.len);
+
+            const realloced = failing.remap(slice, absorbed.len).?;
+            try std.testing.expectEqual(absorbed.ptr, realloced.ptr);
+            try std.testing.expectEqual(absorbed.len, realloced.len);
+        }
+    };
+
+    try S.doTheTest(null);
+    try S.doTheTest(123);
 }

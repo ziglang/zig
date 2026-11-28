@@ -2386,6 +2386,23 @@ test "fromOwnedSlice" {
     }
 }
 
+test "toOwnedSlice at capacity should not allocate" {
+    const gpa = testing.allocator;
+
+    var original: Aligned(u32, null) = try .initCapacity(gpa, 3);
+    try original.append(gpa, 1);
+    try original.append(gpa, 2);
+    try original.append(gpa, 3);
+    const original_items = original.items;
+
+    const copy = try original.toOwnedSlice(.failing);
+    defer gpa.free(copy);
+
+    try std.testing.expectEqual(original_items.ptr, copy.ptr);
+    try std.testing.expectEqual(original_items.len, copy.len);
+    try std.testing.expectEqualSlices(u32, &.{ 1, 2, 3 }, copy);
+}
+
 test "fromOwnedSliceSentinel" {
     const a = testing.allocator;
     {
