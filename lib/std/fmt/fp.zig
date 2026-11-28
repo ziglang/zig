@@ -1567,3 +1567,12 @@ test "format f80 unnormal signed" {
     const s = try render(&buf, @as(f80, @bitCast(@as(u80, 0x3fff_4000_0000_0000_0000))), .{});
     try std.testing.expect(s[0] != '-');
 }
+
+test "format historic bugs" {
+    inline for (.{
+        .{ f64, @as(f64, @bitCast(@as(u64, 0x3fd3333333333334))), "0.3000000000000000444089209850062616169452667236328125", .{ .mode = .decimal, .precision = 52 } },
+        .{ f16, 3.1415926535, "3.140625", .{ .mode = .decimal, .precision = 6 } },
+        .{ f64, 123.1, "123.099999999999994315658113919198513031005859375" ++ @as([299]u8, @splat('0')), .{ .mode = .decimal, .precision = 344 } },
+        .{ f80, -2.109808898695963e16, "-2.109808898695963e16", .{} },
+    }) |e| try expectRender(e[0], e[1], e[2], e[3]);
+}
