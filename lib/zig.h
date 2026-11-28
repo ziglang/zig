@@ -2161,7 +2161,7 @@ static inline zig_u128 zig_u128_intCast_i8(int8_t arg) {
     return zig_make_u128(UINT8_C(0), (uint8_t)arg);
 }
 static inline zig_i128 zig_i128_intCast_i8(int8_t arg) {
-    return zig_make_i128(zig_shr_i64(arg, 63), (uint8_t)arg);
+    return zig_make_i128(zig_shr_i64(arg, 63), (uint64_t)arg);
 }
 static inline zig_i128 zig_i128_intCast_u8(uint8_t arg) {
     return zig_make_i128(INT8_C(0), arg);
@@ -2174,7 +2174,7 @@ static inline zig_u128 zig_u128_intCast_i16(int16_t arg) {
     return zig_make_u128(UINT16_C(0), (uint16_t)arg);
 }
 static inline zig_i128 zig_i128_intCast_i16(int16_t arg) {
-    return zig_make_i128(zig_shr_i64(arg, 63), (uint16_t)arg);
+    return zig_make_i128(zig_shr_i64(arg, 63), (uint64_t)arg);
 }
 static inline zig_i128 zig_i128_intCast_u16(uint16_t arg) {
     return zig_make_i128(INT16_C(0), arg);
@@ -2187,7 +2187,7 @@ static inline zig_u128 zig_u128_intCast_i32(int32_t arg) {
     return zig_make_u128(UINT32_C(0), (uint32_t)arg);
 }
 static inline zig_i128 zig_i128_intCast_i32(int32_t arg) {
-    return zig_make_i128(zig_shr_i64(arg, 63), (uint32_t)arg);
+    return zig_make_i128(zig_shr_i64(arg, 63), (uint64_t)arg);
 }
 static inline zig_i128 zig_i128_intCast_u32(uint32_t arg) {
     return zig_make_i128(INT32_C(0), arg);
