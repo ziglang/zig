@@ -3708,6 +3708,14 @@ pub fn peb() *PEB {
                 : [ptr] "=r" (-> *PEB),
             );
         },
+        .thumb => {
+            comptime assert(@offsetOf(TEB, "ProcessEnvironmentBlock") == 0x30);
+            return asm (
+                \\ mrc p15, 0, %[ptr], c13, c0, 2
+                \\ ldr %[ptr], [%[ptr], #0x30]
+                : [ptr] "=r" (-> *PEB),
+            );
+        },
         .x86 => {
             comptime assert(@offsetOf(TEB, "ProcessEnvironmentBlock") == 0x30);
             return asm (
@@ -3722,9 +3730,8 @@ pub fn peb() *PEB {
                 : [ptr] "=r" (-> *PEB),
             );
         },
-        else => {},
+        else => @compileError("unsupported arch"),
     }
-    return teb().ProcessEnvironmentBlock;
 }
 
 /// A file time is a 64-bit value that represents the number of 100-nanosecond
