@@ -22,9 +22,12 @@ pub fn Block(comptime Label: type) type {
 
 /// Decodes the first block labeled with a tag name of `Label`.
 /// The data must fit in `out`.
-pub fn decode(comptime Label: type, out: []u8, text: []const u8) EncodingError!Block(Label) {
+pub fn decode(comptime Label: type, out: []u8, text: []const u8) (EncodingError || error{NoSpaceLeft})!Block(Label) {
     const label, const body = try find(Label, text);
-    const data = decoder.decode(out, body, .standard) catch return error.InvalidEncoding;
+    const data = decoder.decode(out, body, .standard) catch |err| switch (err) {
+        error.NoSpaceLeft => return error.NoSpaceLeft,
+        error.InvalidCharacter, error.InvalidPadding => return error.InvalidEncoding,
+    };
     return .{ .label = label, .data = data };
 }
 
@@ -49,7 +52,7 @@ fn find(comptime Label: type, text: []const u8) EncodingError!struct { Label, []
 }
 
 /// Returns the length of a block written by encode().
-pub fn encodedLength(label: anytype, data_length: usize) usize {
+pub fn encodedLen(label: anytype, data_length: usize) usize {
     const name = @tagName(label);
     const begin_length = "-----BEGIN ".len + name.len + "-----\n".len;
     const end_length = "-----END ".len + name.len + "-----\n".len;
@@ -58,7 +61,7 @@ pub fn encodedLength(label: anytype, data_length: usize) usize {
 }
 
 /// Encodes `data` as a block with 64-character lines.
-/// `out` must be at least `encodedLength(label, data.len)` bytes long.
+/// `out` must be at least `encodedLen(label, data.len)` bytes long.
 pub fn encode(out: []u8, label: anytype, data: []const u8) []u8 {
     var w: Writer = .fixed(out);
     encodeTo(&w, label, data) catch unreachable;
@@ -90,7 +93,7 @@ test "encode and decode" {
     for ([_]usize{ 0, 1, 2, 3, 47, 48, 49, 96, 100 }) |len| {
         var buf: [256]u8 = undefined;
         const text = encode(&buf, .@"PUBLIC KEY", data[0..len]);
-        try testing.expectEqual(encodedLength(.@"PUBLIC KEY", len), text.len);
+        try testing.expectEqual(encodedLen(.@"PUBLIC KEY", len), text.len);
 
         var out: [100]u8 = undefined;
         const block = try decode(Label, &out, text);
@@ -98,7 +101,7 @@ test "encode and decode" {
         try testing.expectEqualSlices(u8, data[0..len], block.data);
         var again: [256]u8 = undefined;
         try testing.expectEqualStrings(text, encode(&again, block.label, block.data));
-        if (len > 0) try testing.expectError(error.InvalidEncoding, decode(Label, out[0 .. len - 1], text));
+        if (len > 0) try testing.expectError(error.NoSpaceLeft, decode(Label, out[0 .. len - 1], text));
     }
 }
 
