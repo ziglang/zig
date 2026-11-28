@@ -49,34 +49,35 @@ fn find(comptime Label: type, text: []const u8) EncodingError!struct { Label, []
 }
 
 /// Returns the length of a block written by encode().
-pub fn encodedLength(label: []const u8, data_length: usize) usize {
-    const begin_length = "-----BEGIN ".len + label.len + "-----\n".len;
-    const end_length = "-----END ".len + label.len + "-----\n".len;
+pub fn encodedLength(label: anytype, data_length: usize) usize {
+    const name = @tagName(label);
+    const begin_length = "-----BEGIN ".len + name.len + "-----\n".len;
+    const end_length = "-----END ".len + name.len + "-----\n".len;
     const line_count = math.divCeil(usize, data_length, bytes_per_line) catch unreachable;
     return begin_length + base64.encodedLen(data_length, .standard) + line_count + end_length;
 }
 
 /// Encodes `data` as a block with 64-character lines.
 /// `out` must be at least `encodedLength(label, data.len)` bytes long.
-pub fn encode(out: []u8, label: []const u8, data: []const u8) []u8 {
+pub fn encode(out: []u8, label: anytype, data: []const u8) []u8 {
     var w: Writer = .fixed(out);
     encodeTo(&w, label, data) catch unreachable;
     return w.buffered();
 }
 
 /// Encodes `data` to a Writer.
-pub fn encodeTo(w: *Writer, label: []const u8, data: []const u8) Writer.Error!void {
+pub fn encodeTo(w: *Writer, label: anytype, data: []const u8) Writer.Error!void {
     var line: [line_length]u8 = undefined;
     defer std.crypto.secureZero(u8, &line);
 
-    try w.print("-----BEGIN {s}-----\n", .{label});
+    try w.print("-----BEGIN {t}-----\n", .{label});
     var rest = data;
     while (rest.len > 0) {
         const chunk = rest[0..@min(rest.len, bytes_per_line)];
         rest = rest[chunk.len..];
         try w.print("{s}\n", .{base64.encode(&line, chunk, .standard) catch unreachable});
     }
-    try w.print("-----END {s}-----\n", .{label});
+    try w.print("-----END {t}-----\n", .{label});
 }
 
 const testing = std.testing;
@@ -88,34 +89,26 @@ test "encode and decode" {
 
     for ([_]usize{ 0, 1, 2, 3, 47, 48, 49, 96, 100 }) |len| {
         var buf: [256]u8 = undefined;
-        const text = encode(&buf, "PUBLIC KEY", data[0..len]);
-        try testing.expectEqual(encodedLength("PUBLIC KEY", len), text.len);
+        const text = encode(&buf, .@"PUBLIC KEY", data[0..len]);
+        try testing.expectEqual(encodedLength(.@"PUBLIC KEY", len), text.len);
 
         var out: [100]u8 = undefined;
         const block = try decode(Label, &out, text);
         try testing.expectEqual(.@"PUBLIC KEY", block.label);
         try testing.expectEqualSlices(u8, data[0..len], block.data);
+        var again: [256]u8 = undefined;
+        try testing.expectEqualStrings(text, encode(&again, block.label, block.data));
         if (len > 0) try testing.expectError(error.InvalidEncoding, decode(Label, out[0 .. len - 1], text));
     }
 }
 
 test encode {
-    var buf: [64]u8 = undefined;
-    try testing.expectEqualStrings(
-        "-----BEGIN CERTIFICATE-----\nAAECAw==\n-----END CERTIFICATE-----\n",
-        encode(&buf, "CERTIFICATE", &.{ 0, 1, 2, 3 }),
-    );
-}
+    const expected = "-----BEGIN CERTIFICATE-----\nAAECAw==\n-----END CERTIFICATE-----\n";
+    var buf: [expected.len]u8 = undefined;
+    try testing.expectEqualStrings(expected, encode(&buf, .CERTIFICATE, &.{ 0, 1, 2, 3 }));
 
-test encodeTo {
-    var buf: [64]u8 = undefined;
-    var expected: [64]u8 = undefined;
-    var w: Writer = .fixed(&buf);
-    try encodeTo(&w, "CERTIFICATE", &.{ 0, 1, 2, 3 });
-    try testing.expectEqualStrings(encode(&expected, "CERTIFICATE", &.{ 0, 1, 2, 3 }), w.buffered());
-
-    var short: Writer = .fixed(buf[0 .. encodedLength("CERTIFICATE", 4) - 1]);
-    try testing.expectError(error.WriteFailed, encodeTo(&short, "CERTIFICATE", &.{ 0, 1, 2, 3 }));
+    var short: Writer = .fixed(buf[0 .. expected.len - 1]);
+    try testing.expectError(error.WriteFailed, encodeTo(&short, .CERTIFICATE, &.{ 0, 1, 2, 3 }));
 }
 
 test decode {
