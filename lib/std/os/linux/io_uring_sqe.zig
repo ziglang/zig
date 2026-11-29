@@ -1,8 +1,11 @@
 //! Contains only the definition of `io_uring_sqe`.
 //! Split into its own file to compartmentalize the initialization methods.
 
+const builtin = @import("builtin");
 const std = @import("../../std.zig");
 const linux = std.os.linux;
+
+const native_endian = builtin.target.cpu.arch.endian();
 
 pub const io_uring_sqe = extern struct {
     opcode: linux.IORING_OP,
@@ -357,13 +360,7 @@ pub const io_uring_sqe = extern struct {
         poll_mask: u32,
     ) void {
         sqe.prep_rw(.POLL_ADD, fd, @intFromPtr(@as(?*anyopaque, null)), 0, 0);
-        // Poll masks previously used to comprise of 16 bits in the flags union of
-        // a SQE, but were then extended to comprise of 32 bits in order to make
-        // room for additional option flags. To ensure that the correct bits of
-        // poll masks are consistently and properly read across multiple kernel
-        // versions, poll masks are enforced to be little-endian.
-        // https://www.spinics.net/lists/io-uring/msg02848.html
-        sqe.rw_flags = std.mem.nativeToLittle(u32, poll_mask);
+        sqe.rw_flags = poll32Events(poll_mask);
     }
 
     pub fn prep_poll_remove(
@@ -381,13 +378,7 @@ pub const io_uring_sqe = extern struct {
         flags: u32,
     ) void {
         sqe.prep_rw(.POLL_REMOVE, -1, old_user_data, flags, new_user_data);
-        // Poll masks previously used to comprise of 16 bits in the flags union of
-        // a SQE, but were then extended to comprise of 32 bits in order to make
-        // room for additional option flags. To ensure that the correct bits of
-        // poll masks are consistently and properly read across multiple kernel
-        // versions, poll masks are enforced to be little-endian.
-        // https://www.spinics.net/lists/io-uring/msg02848.html
-        sqe.rw_flags = std.mem.nativeToLittle(u32, poll_mask);
+        sqe.rw_flags = poll32Events(poll_mask);
     }
 
     pub fn prep_fallocate(
@@ -652,15 +643,11 @@ pub const io_uring_sqe = extern struct {
     ) void {
         sqe.prep_rw(.URING_CMD, fd, 0, 0, 0);
         // off is overloaded with cmd_op, https://github.com/axboe/liburing/blob/e1003e496e66f9b0ae06674869795edf772d5500/src/include/liburing/io_uring.h#L39
-        sqe.off = @backingInt(cmd_op);
+        const off: *[2]u32 = @ptrCast(&sqe.off);
+        off.* = .{ @backingInt(cmd_op), 0 };
         // addr is overloaded, https://github.com/axboe/liburing/blob/e1003e496e66f9b0ae06674869795edf772d5500/src/include/liburing/io_uring.h#L46
-        sqe.addr = @bitCast(bitpack struct {
-            level: u32,
-            optname: u32,
-        }{
-            .level = level,
-            .optname = optname,
-        });
+        const addr: *[2]u32 = @ptrCast(&sqe.addr);
+        addr.* = .{ level, optname };
         // splice_fd_in if overloaded u32 -> i32
         sqe.splice_fd_in = @bitCast(optlen);
         // addr3 is overloaded, https://github.com/axboe/liburing/blob/e1003e496e66f9b0ae06674869795edf772d5500/src/include/liburing/io_uring.h#L102
@@ -677,3 +664,19 @@ pub const io_uring_sqe = extern struct {
         sqe.flags |= linux.IOSQE_IO_LINK;
     }
 };
+
+/// Poll masks previously used to comprise of 16 bits in the flags union of
+/// a SQE, but were then extended to comprise of 32 bits in order to make
+/// room for additional option flags. To ensure that the correct bits of
+/// poll masks are consistently and properly read across multiple kernel
+/// versions, poll masks are enforced to be little-endian.
+///
+/// See `__io_uring_prep_poll_mask` in liburing.
+///
+/// https://www.spinics.net/lists/io-uring/msg02848.html
+fn poll32Events(mask: u32) u32 {
+    return switch (native_endian) {
+        .little => mask,
+        .big => std.math.rotl(u32, mask, 16),
+    };
+}
