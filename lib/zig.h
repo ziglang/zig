@@ -6661,7 +6661,6 @@ static inline void zig_msvc_atomic_store_i128(zig_i128 volatile* obj, zig_i128 a
 #endif
 
 static inline void* zig_e_zig_windows_teb(void) zig_mangled(zig_e_zig_windows_teb, "zig_windows_teb");
-static inline void* zig_e_zig_windows_peb(void) zig_mangled(zig_e_zig_windows_peb, "zig_windows_peb");
 
 #if defined(zig_thumb)
 
@@ -6699,16 +6698,6 @@ static inline void* zig_e_zig_windows_teb(void) {
     return teb;
 }
 
-static inline void* zig_e_zig_windows_peb(void) {
-    void* peb = 0;
-#if defined(zig_msvc)
-    peb = (void*)__readfsdword(0x30);
-#elif defined(zig_gnuc_asm)
-    __asm__ ("movl %%fs:0x30, %[ptr]" : [ptr] "=r" (peb));
-#endif
-    return peb;
-}
-
 #elif defined(zig_x86_64)
 
 static inline void* zig_e_zig_windows_teb(void) {
@@ -6719,16 +6708,6 @@ static inline void* zig_e_zig_windows_teb(void) {
     __asm__ ("movq %%gs:0x30, %[ptr]" : [ptr] "=r" (teb));
 #endif
     return teb;
-}
-
-static inline void* zig_e_zig_windows_peb(void) {
-    void* peb = 0;
-#if defined(zig_msvc)
-    peb = (void*)__readgsqword(0x60);
-#elif defined(zig_gnuc_asm)
-    __asm__ ("movq %%gs:0x60, %[ptr]" : [ptr] "=r" (peb));
-#endif
-    return peb;
 }
 
 #endif

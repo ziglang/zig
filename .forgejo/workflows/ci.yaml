@@ -119,6 +119,27 @@ jobs:
         run: sh ci/aarch64-openbsd-release.sh
         timeout-minutes: 180
 
+  aarch64-windows-debug:
+    runs-on: [self-hosted, aarch64-windows]
+    steps:
+      - name: Checkout
+        uses: https://codeberg.org/ziglang/checkout@19af6bac491e2534a4687a50ee84fa7f13258d28
+        with:
+          fetch-depth: 0
+      - name: Build and Test
+        run: ci/aarch64-windows-debug.ps1
+        timeout-minutes: 300
+  aarch64-windows-release:
+    runs-on: [self-hosted, aarch64-windows]
+    steps:
+      - name: Checkout
+        uses: https://codeberg.org/ziglang/checkout@19af6bac491e2534a4687a50ee84fa7f13258d28
+        with:
+          fetch-depth: 0
+      - name: Build and Test
+        run: ci/aarch64-windows-release.ps1
+        timeout-minutes: 240
+
   loongarch64-linux-debug:
     runs-on: [self-hosted, loongarch64-linux]
     steps:

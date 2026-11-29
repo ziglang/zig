@@ -3695,16 +3695,21 @@ pub fn teb() *TEB {
 }
 
 pub fn peb() *PEB {
-    if (builtin.zig_backend == .stage2_c) return @ptrCast(@alignCast(struct {
-        /// This is a workaround for the C backend until zig has the ability to put
-        /// C code in inline assembly.
-        extern fn zig_windows_peb() callconv(.c) *anyopaque;
-    }.zig_windows_peb()));
+    if (builtin.zig_backend == .stage2_c) return teb().ProcessEnvironmentBlock; // see comment in `teb`
+
     switch (native_arch) {
         .aarch64 => {
             comptime assert(@offsetOf(TEB, "ProcessEnvironmentBlock") == 0x60);
             return asm (
                 \\ ldr %[ptr], [x18, #0x60]
+                : [ptr] "=r" (-> *PEB),
+            );
+        },
+        .thumb => {
+            comptime assert(@offsetOf(TEB, "ProcessEnvironmentBlock") == 0x30);
+            return asm (
+                \\ mrc p15, 0, %[ptr], c13, c0, 2
+                \\ ldr %[ptr], [%[ptr], #0x30]
                 : [ptr] "=r" (-> *PEB),
             );
         },
@@ -3722,9 +3727,8 @@ pub fn peb() *PEB {
                 : [ptr] "=r" (-> *PEB),
             );
         },
-        else => {},
+        else => @compileError("unsupported arch"),
     }
-    return teb().ProcessEnvironmentBlock;
 }
 
 /// A file time is a 64-bit value that represents the number of 100-nanosecond
@@ -4814,7 +4818,7 @@ pub const CONTEXT = switch (native_arch) {
 
         pub fn getRegs(ctx: *const CONTEXT) struct { bp: usize, ip: usize, sp: usize } {
             return .{
-                .bp = ctx.DUMMYUNIONNAME.S[11],
+                .bp = ctx.DUMMYUNIONNAME.R11,
                 .ip = ctx.Pc,
                 .sp = ctx.Sp,
             };

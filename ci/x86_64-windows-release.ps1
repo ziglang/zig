@@ -74,8 +74,9 @@ CheckLastExitCode
 # Ensure that stage3 and stage4 are byte-for-byte identical.
 Write-Output "If the following command fails, it means nondeterminism has been"
 Write-Output "introduced, making stage3 and stage4 no longer byte-for-byte identical."
-Compare-Object (Get-Content stage3-release\bin\zig.exe) (Get-Content stage4-release\bin\zig.exe)
-CheckLastExitCode
+if ((Get-FileHash stage3-release\bin\zig.exe).Hash -ne (Get-FileHash stage4-release\bin\zig.exe).Hash) {
+    exit 1
+}
 
 Write-Output "Build x86_64-windows-msvc behavior tests using the C backend..."
 stage3-release\bin\zig.exe build-obj `
