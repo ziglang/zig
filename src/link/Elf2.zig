@@ -1690,6 +1690,8 @@ const Zav = struct {
             key: Key,
             need_align: Alignment,
         ) Error!MappedFile.Node.Index {
+            const debug_rnglists_ni =
+                elf.dwarf.debug_rnglists.compile_unit_ni.unwrap() orelse return ni;
             const gpa = elf.base.comp.gpa;
             const alignment = elf.mf.flags.block_size.max(need_align);
             var parent_ni = ni;
@@ -1733,7 +1735,6 @@ const Zav = struct {
                 .end_first_target_reloc = .none,
             };
             {
-                const debug_rnglists_ni = elf.dwarf.debug_rnglists.compile_unit_ni.unwrap().?;
                 try debug_rnglists_ni.nextMoved(gpa, &elf.mf);
                 var dr_nw: MappedFile.Node.Writer = undefined;
                 debug_rnglists_ni.writer(gpa, &elf.mf, &dr_nw);
@@ -10826,6 +10827,13 @@ fn prelinkInner(elf: *Elf) Error!void {
 }
 
 pub fn zcuFilesReady(elf: *Elf, zcu: *const Zcu) link.Error!void {
+    if (elf.shndx.debug_line == .UNDEF) return;
+
+    if (elf.dwarf.modules.len == 0) {
+        @branchHint(.unlikely);
+        try elf.dwarf.initModules(zcu.gpa, zcu.module_roots.count());
+    }
+    if (!try elf.dwarf.updateModules(zcu)) return;
     elf.zcuFilesReadyInner(zcu) catch |err| switch (err) {
         else => |e| return e,
         error.MappedFileIo => return elf.base.comp.link_diags.fail(
@@ -10833,22 +10841,14 @@ pub fn zcuFilesReady(elf: *Elf, zcu: *const Zcu) link.Error!void {
             .{elf.mf.io_err.?},
         ),
     };
+
     try elf.updateSegmentLoadAddresses();
 }
 fn zcuFilesReadyInner(elf: *Elf, zcu: *const Zcu) Error!void {
     const gpa = zcu.gpa;
-    const modules_len = zcu.module_roots.count();
-    if (elf.dwarf.modules.len == 0) {
-        @branchHint(.unlikely);
-        try elf.dwarf.initModules(gpa, modules_len);
-    }
-    if (!try elf.dwarf.updateModules(zcu)) return;
-
-    try elf.nodes.ensureUnusedCapacity(gpa, 4 * modules_len);
-    for (0..modules_len) |module_index| {
+    try elf.nodes.ensureUnusedCapacity(gpa, 4 * elf.dwarf.modules.len);
+    for (elf.dwarf.modules, 0..) |*module, module_index| if (module.alive) {
         const mi: Dwarf.Module.Index = @fromBackingInt(@intCast(module_index));
-        const module = mi.ptr(&elf.dwarf);
-        if (!module.alive) continue;
         switch (elf.shndx.debug_info) {
             .UNDEF => {},
             else => |debug_info_shndx| {
@@ -10904,7 +10904,7 @@ fn zcuFilesReadyInner(elf: *Elf, zcu: *const Zcu) Error!void {
                 ));
             },
         }
-    }
+    };
     if (elf.dwarf.debug_rnglists.header_ni.unwrap()) |debug_rnglists_header_ni| {
         try debug_rnglists_header_ni.nextMoved(gpa, &elf.mf);
         var drh_nw: MappedFile.Node.Writer = undefined;
@@ -10920,35 +10920,42 @@ fn zcuFilesReadyInner(elf: *Elf, zcu: *const Zcu) Error!void {
 }
 
 pub fn zcuFileRootTypeReady(elf: *Elf, pt: Zcu.PerThread, zfi: Zcu.File.Index) link.Error!void {
-    elf.zcuFileRootTypeReadyInner(pt, zfi) catch |err| switch (err) {
+    if (elf.dwarf.modules.len == 0) return;
+    const mi = elf.dwarf.getModule(pt.zcu.fileByIndex(zfi).mod.?);
+    const module = mi.ptr(&elf.dwarf);
+    assert(module.alive);
+    const debug_info_ni = module.debug_info_ni.unwrap() orelse return;
+    if (mi.zigRootFile(&elf.dwarf) != zfi) return;
+    elf.zcuFileRootTypeReadyInner(
+        pt,
+        mi,
+        debug_info_ni.first(&elf.mf).unwrap().?,
+    ) catch |err| switch (err) {
         else => |e| return e,
         error.MappedFileIo => return elf.base.comp.link_diags.fail(
             "failed to write output file: {t}",
             .{elf.mf.io_err.?},
         ),
     };
-}
-fn zcuFileRootTypeReadyInner(elf: *Elf, pt: Zcu.PerThread, zfi: Zcu.File.Index) Error!void {
-    const mi = elf.dwarf.getModule(pt.zcu.fileByIndex(zfi).mod.?);
-    const module = mi.ptr(&elf.dwarf);
-    assert(module.alive);
-    const debug_info_ni = module.debug_info_ni.unwrap() orelse return;
-    if (mi.zigRootFile(&elf.dwarf) != zfi) return;
-    {
-        const debug_info_header_ni = debug_info_ni.first(&elf.mf).unwrap().?;
-        assert(elf.getNode(debug_info_header_ni) == .debug_info_module_header);
-        try debug_info_header_ni.nextMoved(elf.base.comp.gpa, &elf.mf);
-        var dim_nw: MappedFile.Node.Writer = undefined;
-        debug_info_header_ni.writer(elf.base.comp.gpa, &elf.mf, &dim_nw);
-        defer dim_nw.deinit();
-        elf.dwarf.genDebugInfoModule(pt, mi, &dim_nw) catch |err| switch (err) {
-            else => |e| return e,
-            error.WriteFailed => return dim_nw.err.?,
-        };
-    }
     try elf.genPending(pt);
     try elf.dwarf.const_pool.flushPending(pt, .{ .elf2 = elf });
     try elf.updateSegmentLoadAddresses();
+}
+fn zcuFileRootTypeReadyInner(
+    elf: *Elf,
+    pt: Zcu.PerThread,
+    mi: Dwarf.Module.Index,
+    debug_info_header_ni: MappedFile.Node.Index,
+) Error!void {
+    assert(elf.getNode(debug_info_header_ni) == .debug_info_module_header);
+    try debug_info_header_ni.nextMoved(elf.base.comp.gpa, &elf.mf);
+    var dim_nw: MappedFile.Node.Writer = undefined;
+    debug_info_header_ni.writer(elf.base.comp.gpa, &elf.mf, &dim_nw);
+    defer dim_nw.deinit();
+    elf.dwarf.genDebugInfoModule(pt, mi, &dim_nw) catch |err| switch (err) {
+        else => |e| return e,
+        error.WriteFailed => return dim_nw.err.?,
+    };
 }
 
 fn flushFiles(elf: *Elf) Error!void {
