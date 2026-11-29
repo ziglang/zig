@@ -555,7 +555,7 @@ const Arm = struct {
     }
 
     pub fn getFp(ctx: *const Arm) usize {
-        return ctx.r[if (native_arch.isThumb()) 7 else 11];
+        return ctx.r[if (native_arch.isThumb() and native_os != .windows) 7 else 11];
     }
     pub fn getPc(ctx: *const Arm) usize {
         return ctx.r[15];
