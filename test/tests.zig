@@ -3668,6 +3668,15 @@ const c_abi_targets = blk: {
 
         .{
             .target = .{
+                .cpu_arch = .aarch64,
+                .os_tag = .windows,
+                .abi = .gnu,
+            },
+            .use_llvm = true,
+        },
+
+        .{
+            .target = .{
                 .cpu_arch = .x86,
                 .os_tag = .windows,
                 .abi = .gnu,
