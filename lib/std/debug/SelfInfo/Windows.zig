@@ -194,10 +194,27 @@ pub fn unwindFrame(si: *SelfInfo, io: Io, context: *UnwindContext) Error!usize {
             &establisher_frame,
             null,
         );
-    } else {
+    } else switch (builtin.target.cpu.arch) {
         // leaf function
-        context.cur.setIp(@as(*const usize, @ptrFromInt(current_regs.sp)).*);
-        context.cur.setSp(current_regs.sp + @sizeOf(usize));
+        .aarch64, .thumb => {
+            const lr = if (builtin.target.cpu.arch == .aarch64)
+                context.cur.DUMMYUNIONNAME.DUMMYSTRUCTNAME.Lr
+            else
+                context.cur.Lr;
+
+            if (lr == current_regs.ip) {
+                // We can't make further progress as we have no `.pdata`.
+                context.pc = 0;
+                return 0;
+            }
+
+            context.cur.setIp(lr);
+        },
+        .x86_64 => {
+            context.cur.setIp(@as(*const usize, @ptrFromInt(current_regs.sp)).*);
+            context.cur.setSp(current_regs.sp + @sizeOf(usize));
+        },
+        else => comptime unreachable,
     }
 
     const next_regs = context.cur.getRegs();
