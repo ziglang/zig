@@ -306,6 +306,16 @@ pub fn imageWrite(
     );
 }
 
+/// Demotes the fragment invocation to a helper invocation.
+/// It keeps executing but produces no outputs. Only valid in the fragment execution model.
+pub fn demote() void {
+    if (!comptime builtin.target.cpu.has(.spirv, .demote_to_helper_invocation)) {
+        @compileError("OpDemoteToHelperInvocation requires the `demote_to_helper_invocation` SPIR-V feature");
+    }
+
+    asm volatile ("OpDemoteToHelperInvocation");
+}
+
 pub fn setMeshOutputs(vertex_count: u32, primitive_count: u32) void {
     asm volatile (
         \\OpSetMeshOutputsEXT %vertex_count %primitive_count
