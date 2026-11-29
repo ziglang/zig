@@ -4818,7 +4818,7 @@ pub const CONTEXT = switch (native_arch) {
 
         pub fn getRegs(ctx: *const CONTEXT) struct { bp: usize, ip: usize, sp: usize } {
             return .{
-                .bp = ctx.DUMMYUNIONNAME.S[11],
+                .bp = ctx.DUMMYUNIONNAME.R11,
                 .ip = ctx.Pc,
                 .sp = ctx.Sp,
             };
