@@ -679,6 +679,14 @@ pub const StackUnwindOptions = struct {
 ///
 /// See `writeCurrentStackTrace` to immediately print the trace instead of capturing it.
 pub noinline fn captureCurrentStackTrace(options: StackUnwindOptions, addr_buf: []usize) StackTrace {
+    // https://github.com/llvm/llvm-project/issues/246929
+    return captureCurrentStackTraceInner(options, options.first_address orelse @returnAddress(), addr_buf);
+}
+noinline fn captureCurrentStackTraceInner(
+    options: StackUnwindOptions,
+    first_address: usize,
+    addr_buf: []usize,
+) StackTrace {
     const empty_trace: StackTrace = .{
         .return_addresses = &.{},
         .skipped = .none,
@@ -696,7 +704,7 @@ pub noinline fn captureCurrentStackTrace(options: StackUnwindOptions, addr_buf: 
 
     var total_frames: usize = 0;
     var index: usize = 0;
-    var wait_for: ?usize = options.first_address orelse @returnAddress();
+    var wait_for: ?usize = first_address;
     // Ideally, we would iterate the whole stack so that the `index - min(buf.len, index)` would be
     // indicative of how many frames were skipped. However, this has a significant runtime cost
     // in some cases, so at least for now, we don't do that.
