@@ -30,12 +30,7 @@ endian: Endian,
 sections: Section.Array,
 abbrev_tables: std.array_hash_map.Auto(u64, Abbrev.Table),
 compile_units: std.MultiArrayList(struct { end_offset: u64, compile_unit: CompileUnit }),
-compile_units_by_pc: std.MultiArrayList(struct {
-    low_pc: u64,
-    high_pc: u64,
-    compile_unit: CompileUnit.Index,
-}),
-funcs: std.MultiArrayList(Func),
+compile_units_by_pc: std.MultiArrayList(CompileUnit.Range),
 
 pub const Section = struct {
     slice: ?[]const u8,
@@ -151,41 +146,47 @@ pub const CompileUnit = struct {
     low_pc: ?u64,
     high_pc: ?u64,
     ranges: ?FormValue,
-    name: ?[]const u8,
+    name: ?[:0]const u8,
     language: ?u16,
     stmt_list: ?usize,
-    comp_dir: ?[]const u8,
-    producer: ?[]const u8,
+    comp_dir: ?[:0]const u8,
+    producer: ?[:0]const u8,
     str_offsets_base: ?usize,
     addr_base: ?usize,
     rnglists_base: ?usize,
     loclists_base: ?usize,
+
+    funcs: std.ArrayList(Func),
+    funcs_by_pc: std.MultiArrayList(Func.Range),
+    funcs_start: Func.Range.Index,
 
     src_loc_cache: ?SrcLocCache,
 
     pub const Index = enum(usize) {
         _,
 
-        fn offset(compile_unit: CompileUnit.Index, dwarf: *const Dwarf) u64 {
-            const prev_index, const overflow = @subWithOverflow(@backingInt(compile_unit), 1);
+        fn offset(cui: CompileUnit.Index, dwarf: *const Dwarf) u64 {
+            const prev_index, const overflow = @subWithOverflow(@backingInt(cui), 1);
             return switch (overflow) {
                 0 => dwarf.compile_units.items(.end_offset)[prev_index],
                 1 => 0,
             };
         }
 
-        fn endOffset(compile_unit: CompileUnit.Index, dwarf: *const Dwarf) u64 {
-            return dwarf.compile_units.items(.end_offset)[@backingInt(compile_unit)];
+        fn endOffset(cui: CompileUnit.Index, dwarf: *const Dwarf) u64 {
+            return dwarf.compile_units.items(.end_offset)[@backingInt(cui)];
         }
 
-        fn length(compile_unit: CompileUnit.Index, dwarf: *const Dwarf) u64 {
-            return compile_unit.endOffset(dwarf) - compile_unit.offset(dwarf);
+        fn length(cui: CompileUnit.Index, dwarf: *const Dwarf) u64 {
+            return cui.endOffset(dwarf) - cui.offset(dwarf);
         }
 
-        pub fn ptr(compile_unit: CompileUnit.Index, dwarf: *const Dwarf) *CompileUnit {
-            return &dwarf.compile_units.items(.compile_unit)[@backingInt(compile_unit)];
+        pub fn ptr(cui: CompileUnit.Index, dwarf: *const Dwarf) *CompileUnit {
+            return &dwarf.compile_units.items(.compile_unit)[@backingInt(cui)];
         }
     };
+
+    const Range = struct { low_pc: u64, high_pc: u64, compile_unit: CompileUnit.Index };
 
     pub const SrcLocCache = struct {
         line_table: LineTable,
@@ -210,6 +211,20 @@ pub const CompileUnit = struct {
             pub fn isInvalid(le: LineEntry) bool {
                 return le.file == invalid.file;
             }
+
+            fn toSourceLocation(
+                entry: LineEntry,
+                text_arena: Allocator,
+                slc: *const SrcLocCache,
+            ) (error{InvalidDebugInfo} || Allocator.Error)!std.debug.SourceLocation {
+                const file_index = entry.file - @intFromBool(slc.version < 5);
+                if (file_index >= slc.files.len) return bad();
+                const file_entry = &slc.files[file_index];
+                if (file_entry.dir_index >= slc.directories.len) return bad();
+                const dir_name = slc.directories[file_entry.dir_index].path;
+                const file_name = try std.fs.path.join(text_arena, &.{ dir_name, file_entry.path });
+                return .{ .line = entry.line, .column = entry.column, .file_name = file_name };
+            }
         };
 
         pub fn findSource(slc: *const SrcLocCache, pc: u64) !LineEntry {
@@ -219,44 +234,99 @@ pub const CompileUnit = struct {
         }
     };
 
+    fn deinit(cu: *CompileUnit, gpa: Allocator) void {
+        cu.funcs.deinit(gpa);
+        cu.funcs_by_pc.deinit(gpa);
+        if (cu.src_loc_cache) |*slc| {
+            slc.line_table.deinit(gpa);
+            gpa.free(slc.directories);
+            gpa.free(slc.files);
+        }
+        cu.* = undefined;
+    }
+
     fn parseDie(
-        compile_unit: *const CompileUnit,
+        cu: *const CompileUnit,
         dwarf: *const Dwarf,
         fr: *Reader,
         attrs_buf: []Die.Attr,
     ) OpenError!?Die {
         const abbrev_code = try fr.takeLeb128(u64);
         if (abbrev_code == 0) return null;
-        const table_entry = compile_unit.abbrev_table.ptr(dwarf).get(abbrev_code) orelse return bad();
+        const abbrev = cu.abbrev_table.ptr(dwarf).get(abbrev_code) orelse return bad();
 
-        const attrs = attrs_buf[0..table_entry.attrs.len];
-        for (attrs, table_entry.attrs) |*result_attr, attr| result_attr.* = .{
+        const attrs = attrs_buf[0..abbrev.attrs.len];
+        for (attrs, abbrev.attrs) |*result_attr, attr| result_attr.* = .{
             .id = attr.id,
             .value = try .parse(
                 dwarf,
-                compile_unit.format,
-                compile_unit.version,
-                compile_unit.address_size,
+                cu.format,
+                cu.version,
+                cu.address_size,
                 fr,
                 attr.form_id,
                 attr.payload,
             ),
         };
-        return .{
-            .tag_id = table_entry.tag_id,
-            .has_children = table_entry.has_children,
-            .attrs = attrs,
+        return .{ .tag_id = abbrev.tag_id, .has_children = abbrev.has_children, .attrs = attrs };
+    }
+
+    pub fn findFunc(cu: *const CompileUnit, pc: u64) ?Func.Index {
+        const callees: Func.Callees = .{
+            .start = cu.funcs_start,
+            .end = @fromBackingInt(@intCast(cu.funcs_by_pc.len)),
         };
+        return callees.find(cu, pc);
     }
 };
 
 const Func = struct {
-    low_pc: u64,
-    high_pc: u64,
-    name: ?[]const u8,
+    name: ?[*:0]const u8,
+    call_loc: ?CompileUnit.SrcLocCache.LineEntry,
+    callees: Callees,
+
+    const Callees = struct {
+        start: Func.Range.Index,
+        end: Func.Range.Index,
+
+        fn find(callees: Callees, cu: *const CompileUnit, pc: u64) ?Func.Index {
+            const index = @backingInt(callees.start) + std.sort.upperBound(
+                u64,
+                cu.funcs_by_pc.items(.high_pc)[@backingInt(callees.start)..@backingInt(callees.end)],
+                pc,
+                order_u64,
+            );
+            if (@backingInt(callees.end) - index == 0) return null;
+            if (pc < cu.funcs_by_pc.items(.low_pc)[index]) return null;
+            return cu.funcs_by_pc.items(.func)[index];
+        }
+    };
+
+    const Index = enum(u32) {
+        _,
+
+        fn ptr(fi: Func.Index, cu: *const CompileUnit) *Func {
+            return &cu.funcs.items[@backingInt(fi)];
+        }
+    };
+
+    const Range = struct {
+        low_pc: u64,
+        high_pc: u64,
+        func: Func.Index,
+
+        const Index = enum(u32) { _ };
+    };
 };
 
-pub const FormValue = union(enum) {
+const SortByPcContext = struct {
+    pcs: []const u64,
+    pub fn lessThan(ctx: @This(), lhs_index: usize, rhs_index: usize) bool {
+        return ctx.pcs[lhs_index] < ctx.pcs[rhs_index];
+    }
+};
+
+pub const FormValue = union(enum(u5)) {
     addr: u64,
     addrx: u64,
     block: []const u8,
@@ -370,7 +440,7 @@ pub const FormValue = union(enum) {
         };
     }
 
-    fn getUInt(form_value: *const FormValue, comptime U: type) !U {
+    fn getInt(form_value: *const FormValue, comptime U: type) !U {
         return switch (form_value.*) {
             else => bad(),
             inline .udata, .sdata => |c| std.math.cast(U, c) orelse bad(),
@@ -414,7 +484,7 @@ pub const FormValue = union(enum) {
         form_value: *const FormValue,
         dwarf: *const Dwarf,
         maybe_compile_unit: ?*const CompileUnit,
-    ) ![]const u8 {
+    ) ![:0]const u8 {
         return switch (form_value.*) {
             else => bad(),
             .string => |value| value,
@@ -474,7 +544,6 @@ pub const empty: Dwarf = .{
     .abbrev_tables = .empty,
     .compile_units = .empty,
     .compile_units_by_pc = .empty,
-    .funcs = .empty,
 };
 
 pub const OpenError = error{
@@ -502,9 +571,10 @@ pub fn open(dwarf: *Dwarf, gpa: Allocator, opts: struct {
         const unit_offset = next_unit_offset;
         fr.seek = @intCast(unit_offset);
         const unit_header = try readUnitHeader(&fr, dwarf.endian);
-        const unit_length = unit_header.header_length + unit_header.unit_length;
-        next_unit_offset += unit_length;
+        next_unit_offset = unit_offset + unit_header.header_length + unit_header.unit_length;
         if (next_unit_offset > fr.buffer.len) return bad();
+        var cu_fr: Reader = .fixed(fr.buffer[@intCast(unit_offset)..@intCast(next_unit_offset)]);
+        cu_fr.seek = unit_header.header_length;
 
         const compile_unit_index: CompileUnit.Index =
             @fromBackingInt(try dwarf.compile_units.addOne(gpa));
@@ -530,24 +600,29 @@ pub fn open(dwarf: *Dwarf, gpa: Allocator, opts: struct {
             .rnglists_base = null,
             .loclists_base = null,
 
+            .funcs = .empty,
+            .funcs_by_pc = .empty,
+            .funcs_start = undefined,
+
             .src_loc_cache = null,
         };
 
-        compile_unit.version = try fr.takeInt(u16, dwarf.endian);
+        compile_unit.version = try cu_fr.takeInt(u16, dwarf.endian);
         const debug_abbrev_offset = if (compile_unit.version == 5) debug_abbrev_offset: {
-            const unit_type = try fr.takeByte();
+            const unit_type = try cu_fr.takeByte();
             if (unit_type != DW.UT.compile) return bad();
-            compile_unit.address_size = try fr.takeByte();
-            break :debug_abbrev_offset try readFormatSizedInt(&fr, unit_header.format, dwarf.endian);
+            compile_unit.address_size = try cu_fr.takeByte();
+            break :debug_abbrev_offset try readFormatSizedInt(&cu_fr, unit_header.format, dwarf.endian);
         } else if (compile_unit.version >= 2 and compile_unit.version < 5) debug_abbrev_offset: {
-            const debug_abbrev_offset = try readFormatSizedInt(&fr, unit_header.format, dwarf.endian);
-            compile_unit.address_size = try fr.takeByte();
+            const debug_abbrev_offset =
+                try readFormatSizedInt(&cu_fr, unit_header.format, dwarf.endian);
+            compile_unit.address_size = try cu_fr.takeByte();
             break :debug_abbrev_offset debug_abbrev_offset;
         } else {
             compile_unit.version = 0;
             continue;
         };
-        compile_unit.header_end_offset = @intCast(fr.seek - unit_offset);
+        compile_unit.header_end_offset = @intCast(cu_fr.seek);
 
         const abbrev_table_gop = try dwarf.abbrev_tables.getOrPut(gpa, debug_abbrev_offset);
         const abbrev_table = abbrev_table_gop.value_ptr;
@@ -560,7 +635,7 @@ pub fn open(dwarf: *Dwarf, gpa: Allocator, opts: struct {
         attrs_buf.clearRetainingCapacity();
         try attrs_buf.ensureTotalCapacity(gpa, 2 * abbrev_table.max_attrs);
         attrs_buf.resizeAssumeCapacity(abbrev_table.max_attrs);
-        const die = try compile_unit.parseDie(dwarf, &fr, attrs_buf.items) orelse {
+        const die = try compile_unit.parseDie(dwarf, &cu_fr, attrs_buf.items) orelse {
             compile_unit.version = 0;
             continue;
         };
@@ -584,102 +659,240 @@ pub fn open(dwarf: *Dwarf, gpa: Allocator, opts: struct {
             },
             DW.AT.ranges => compile_unit.ranges = attr.value,
             DW.AT.name => compile_unit.name = try attr.value.getString(dwarf, compile_unit),
-            DW.AT.language => compile_unit.language = try attr.value.getUInt(u16),
+            DW.AT.language => compile_unit.language = try attr.value.getInt(u16),
             DW.AT.comp_dir => compile_unit.comp_dir = try attr.value.getString(dwarf, compile_unit),
             DW.AT.producer => compile_unit.producer = try attr.value.getString(dwarf, compile_unit),
         };
     }
 
-    fr.seek = 0;
-    for (
-        dwarf.compile_units.items(.compile_unit),
-        0..,
-        dwarf.compile_units.items(.end_offset),
-    ) |*compile_unit, compile_unit_index, end_offset| {
-        if (compile_unit.version == 0) {
-            fr.seek = @intCast(end_offset);
-            continue;
+    var stack: std.ArrayList(struct { depth: u32, func: u32 }) = .empty;
+    defer stack.deinit(gpa);
+
+    var funcs: std.ArrayList(struct {
+        bits: bitpack struct {
+            has_decl_line: bool,
+            has_decl_file: bool,
+            has_range: bool,
+            has_ranges: bool,
+            ranges_tag: @typeInfo(FormValue).@"union".tag_type.?,
+        },
+        func: Func.Index,
+        decl_file: u32,
+        decl_line: u32,
+        low_pc: u64,
+        high_pc: u64,
+        ranges_payload: u64,
+    }) = .empty;
+    defer funcs.deinit(gpa);
+
+    for (0..dwarf.compile_units.len) |compile_unit_index| {
+        const cui: CompileUnit.Index = @fromBackingInt(compile_unit_index);
+        const cu = cui.ptr(dwarf);
+        if (cu.version == 0) continue;
+
+        var cu_fr: Reader =
+            .fixed(fr.buffer[@intCast(cui.offset(dwarf))..@intCast(cui.endOffset(dwarf))]);
+        cu_fr.seek = cu.header_end_offset;
+
+        attrs_buf.clearRetainingCapacity();
+        attrs_buf.resizeAssumeCapacity(cu.abbrev_table.ptr(dwarf).max_attrs);
+
+        {
+            const cu_die = try cu.parseDie(dwarf, &cu_fr, attrs_buf.items);
+            try stack.append(gpa, .{
+                .depth = @intFromBool(cu_die.?.has_children),
+                .func = @intCast(funcs.items.len),
+            });
         }
+        while (stack.lastPtr()) |stack_top| {
+            const die = die: {
+                if (stack_top.depth > 0) {
+                    if (try cu.parseDie(dwarf, &cu_fr, attrs_buf.items)) |die| break :die die;
+                    stack_top.depth -= 1;
+                    if (stack_top.depth > 0) continue;
+                }
 
-        const max_attrs = compile_unit.abbrev_table.ptr(dwarf).max_attrs;
-        fr.seek += compile_unit.header_end_offset;
-        while (fr.seek < end_offset) {
-            attrs_buf.clearRetainingCapacity();
-            attrs_buf.resizeAssumeCapacity(max_attrs);
-            var die = try compile_unit.parseDie(dwarf, &fr, attrs_buf.items) orelse continue;
-
-            switch (die.tag_id) {
-                DW.TAG.subprogram, DW.TAG.inlined_subroutine, DW.TAG.subroutine, DW.TAG.entry_point => {
-                    const name = name: {
-                        var cur_compile_unit: CompileUnit.Index = @fromBackingInt(compile_unit_index);
-                        var cur_die = die;
-                        // Prevent endless loops
-                        for (0..3) |_| {
-                            if (cur_die.getAttr(DW.AT.name)) |name| {
-                                break :name try name.getString(dwarf, compile_unit);
-                            } else if (cur_die.getAttr(DW.AT.abstract_origin)) |abstract_origin| {
-                                const after_die_offset = fr.seek;
-                                defer fr.seek = after_die_offset;
-
-                                // Follow the DIE it points to and repeat
-                                cur_compile_unit, const ref_offset =
-                                    try abstract_origin.getRef(dwarf, cur_compile_unit);
-                                fr.seek = @intCast(ref_offset);
-                                cur_die = try cur_compile_unit.ptr(dwarf).parseDie(
-                                    dwarf,
-                                    &fr,
-                                    attrs_buf.unusedCapacitySlice(),
-                                ) orelse return bad();
-                            } else if (cur_die.getAttr(DW.AT.specification)) |specification| {
-                                const after_die_offset = fr.seek;
-                                defer fr.seek = after_die_offset;
-
-                                // Follow the DIE it points to and repeat
-                                cur_compile_unit, const ref_offset =
-                                    try specification.getRef(dwarf, cur_compile_unit);
-                                fr.seek = @intCast(ref_offset);
-                                cur_die = try cur_compile_unit.ptr(dwarf).parseDie(
-                                    dwarf,
-                                    &fr,
-                                    attrs_buf.unusedCapacitySlice(),
-                                ) orelse return bad();
-                            } else break :name null;
-                        }
-                        break :name null;
-                    };
-
-                    range: {
-                        const low_pc_attr = die.getAttr(DW.AT.low_pc) orelse break :range;
-                        const high_pc_attr = die.getAttr(DW.AT.high_pc) orelse break :range;
-                        const low_pc = try low_pc_attr.getAddr(dwarf, compile_unit);
-                        const high_pc = try high_pc_attr.getHighPc(dwarf, compile_unit, low_pc);
-                        try dwarf.funcs.append(gpa, .{
-                            .low_pc = low_pc,
-                            .high_pc = high_pc,
-                            .name = name,
-                        });
-                    }
-
-                    if (die.getAttr(DW.AT.ranges)) |ranges| ranges: {
-                        var iter = DebugRangeIterator.init(
-                            ranges,
+                const callees_start = cu.funcs_by_pc.len;
+                for (funcs.items[stack_top.func..]) |*func| {
+                    if (func.bits.has_range) try cu.funcs_by_pc.append(gpa, .{
+                        .low_pc = func.low_pc,
+                        .high_pc = func.high_pc,
+                        .func = func.func,
+                    });
+                    if (func.bits.has_ranges) ranges: {
+                        const ranges: FormValue = switch (func.bits.ranges_tag) {
+                            else => break :ranges,
+                            .sec_offset => .{ .sec_offset = func.ranges_payload },
+                            .udata => .{ .udata = func.ranges_payload },
+                            .rnglistx => .{ .rnglistx = func.ranges_payload },
+                        };
+                        var ranges_it = DebugRangeIterator.init(
+                            &ranges,
                             dwarf,
-                            compile_unit,
+                            cu,
                         ) catch |err| switch (err) {
                             else => |e| return e,
                             error.MissingDebugInfo => break :ranges,
                         };
-                        while (try iter.next()) |pc_range| try dwarf.funcs.append(gpa, .{
-                            .low_pc = pc_range.low_pc,
-                            .high_pc = pc_range.high_pc,
-                            .name = name,
+                        while (try ranges_it.next()) |r| try cu.funcs_by_pc.append(gpa, .{
+                            .low_pc = r.low_pc,
+                            .high_pc = r.high_pc,
+                            .func = func.func,
                         });
                     }
+                }
+                funcs.shrinkRetainingCapacity(stack_top.func);
+                const callees_end = cu.funcs_by_pc.len;
+                cu.funcs_by_pc.sortSpanUnstable(callees_start, callees_end, SortByPcContext{
+                    .pcs = cu.funcs_by_pc.items(.high_pc),
+                });
+                if (funcs.lastPtr()) |caller| caller.func.ptr(cu).callees = .{
+                    .start = @fromBackingInt(@intCast(callees_start)),
+                    .end = @fromBackingInt(@intCast(callees_end)),
+                } else cu.funcs_start = @fromBackingInt(@intCast(callees_start));
+
+                _ = stack.pop().?;
+                continue;
+            };
+            switch (die.tag_id) {
+                else => stack_top.depth += @intFromBool(die.has_children),
+                DW.TAG.subprogram, DW.TAG.inlined_subroutine, DW.TAG.subroutine, DW.TAG.entry_point => {
+                    var cur_cui = cui;
+                    var cur_die = die;
+
+                    const name = while (true) {
+                        if (cur_die.getAttr(DW.AT.name)) |name| {
+                            break try name.getString(dwarf, cu);
+                        } else if (cur_die.getAttr(DW.AT.abstract_origin)) |abstract_origin| {
+                            // Follow the DIE it points to and repeat
+                            cur_cui, const ref_offset = try abstract_origin.getRef(dwarf, cur_cui);
+                            fr.seek = @intCast(ref_offset);
+                        } else if (cur_die.getAttr(DW.AT.specification)) |specification| {
+                            // Follow the DIE it points to and repeat
+                            cur_cui, const ref_offset = try specification.getRef(dwarf, cur_cui);
+                            fr.seek = @intCast(ref_offset);
+                        } else {
+                            // no specification, so we can't find DW_AT_name
+                            break null;
+                        }
+                        cur_die = try cur_cui.ptr(dwarf).parseDie(
+                            dwarf,
+                            &fr,
+                            attrs_buf.unusedCapacitySlice(),
+                        ) orelse return bad();
+                    };
+
+                    const decl_line = while (true) {
+                        if (cur_die.getAttr(DW.AT.decl_line)) |decl_line|
+                            break try decl_line.getInt(u32);
+                        if (cur_die.getAttr(DW.AT.abstract_origin)) |abstract_origin| {
+                            cur_cui, const ref_offset = try abstract_origin.getRef(dwarf, cur_cui);
+                            fr.seek = @intCast(ref_offset);
+                        } else if (cur_die.getAttr(DW.AT.specification)) |specification| {
+                            cur_cui, const ref_offset = try specification.getRef(dwarf, cur_cui);
+                            fr.seek = @intCast(ref_offset);
+                        } else {
+                            // no specification, so we can't find DW_AT_decl_line
+                            break null;
+                        }
+                        cur_die = try cur_cui.ptr(dwarf).parseDie(
+                            dwarf,
+                            &fr,
+                            attrs_buf.unusedCapacitySlice(),
+                        ) orelse break null;
+                    };
+
+                    const decl_file = while (true) {
+                        if (cur_die.getAttr(DW.AT.decl_file)) |decl_file|
+                            break try decl_file.getInt(u32);
+                        if (cur_die.getAttr(DW.AT.abstract_origin)) |abstract_origin| {
+                            cur_cui, const ref_offset = try abstract_origin.getRef(dwarf, cur_cui);
+                            fr.seek = @intCast(ref_offset);
+                        } else if (cur_die.getAttr(DW.AT.specification)) |specification| {
+                            cur_cui, const ref_offset = try specification.getRef(dwarf, cur_cui);
+                            fr.seek = @intCast(ref_offset);
+                        } else if (cur_die.getAttr(DW.AT.ZIG_parent)) |parent| {
+                            cur_cui, const ref_offset = try parent.getRef(dwarf, cur_cui);
+                            fr.seek = @intCast(ref_offset);
+                        } else {
+                            // no parent, so we can't find DW_AT_decl_file
+                            break null;
+                        }
+                        cur_die = try cur_cui.ptr(dwarf).parseDie(
+                            dwarf,
+                            &fr,
+                            attrs_buf.unusedCapacitySlice(),
+                        ) orelse break null;
+                    };
+
+                    const call_loc: ?CompileUnit.SrcLocCache.LineEntry = call_loc: {
+                        const caller =
+                            if (stack_top.func > 0) &funcs.items[stack_top.func - 1] else null;
+                        const call_file = call_file: {
+                            if (die.getAttr(DW.AT.call_file)) |call_file|
+                                break :call_file try call_file.getInt(u32);
+                            if (caller) |c| if (c.bits.has_decl_file) break :call_file c.decl_file;
+                            break :call_loc null;
+                        };
+                        const call_line = call_line: {
+                            if (die.getAttr(DW.AT.call_line)) |call_line|
+                                break :call_line try call_line.getInt(u32);
+                            if (die.getAttr(DW.AT.ZIG_call_line_relative)) |call_line_relative|
+                                if (caller) |c| if (c.bits.has_decl_line)
+                                    break :call_line c.decl_line + try call_line_relative.getInt(u32);
+                            break :call_loc null;
+                        };
+                        const call_column = if (die.getAttr(DW.AT.call_column)) |call_column|
+                            try call_column.getInt(u32)
+                        else
+                            0;
+                        break :call_loc .{
+                            .line = call_line,
+                            .column = call_column,
+                            .file = call_file,
+                        };
+                    };
+
+                    const range = range: {
+                        const low_pc_attr = die.getAttr(DW.AT.low_pc) orelse break :range null;
+                        const high_pc_attr = die.getAttr(DW.AT.high_pc) orelse break :range null;
+                        const low_pc = try low_pc_attr.getAddr(dwarf, cu);
+                        const high_pc = try high_pc_attr.getHighPc(dwarf, cu, low_pc);
+                        break :range .{ .low_pc = low_pc, .high_pc = high_pc };
+                    };
+
+                    const ranges = die.getAttr(DW.AT.ranges);
+
+                    try funcs.append(gpa, .{
+                        .bits = .{
+                            .has_decl_file = decl_file != null,
+                            .has_decl_line = decl_line != null,
+                            .has_range = range != null,
+                            .has_ranges = ranges != null,
+                            .ranges_tag = if (ranges) |r| r.* else @fromBackingInt(0),
+                        },
+                        .func = @fromBackingInt(@intCast(cu.funcs.items.len)),
+                        .decl_file = decl_file orelse undefined,
+                        .decl_line = decl_line orelse undefined,
+                        .low_pc = if (range) |r| r.low_pc else undefined,
+                        .high_pc = if (range) |r| r.high_pc else undefined,
+                        .ranges_payload = if (ranges) |r| switch (r.*) {
+                            else => undefined,
+                            .sec_offset, .udata, .rnglistx => |payload| payload,
+                        } else undefined,
+                    });
+                    try cu.funcs.append(gpa, .{
+                        .name = if (name) |n| n else null,
+                        .call_loc = call_loc,
+                        .callees = undefined,
+                    });
+                    try stack.append(gpa, .{
+                        .depth = @intFromBool(die.has_children),
+                        .func = @intCast(funcs.items.len),
+                    });
                 },
-                else => {},
             }
         }
-        fr.seek = @intCast(end_offset);
     }
 
     if (opts.populate_ranges) try dwarf.populateRanges(gpa);
@@ -688,35 +901,21 @@ pub fn open(dwarf: *Dwarf, gpa: Allocator, opts: struct {
 pub fn deinit(dwarf: *Dwarf, gpa: Allocator) void {
     for (dwarf.abbrev_tables.values()) |*abbrev| abbrev.deinit(gpa);
     dwarf.abbrev_tables.deinit(gpa);
-    for (dwarf.compile_units.items(.compile_unit)) |*compile_unit| {
-        if (compile_unit.src_loc_cache) |*slc| {
-            slc.line_table.deinit(gpa);
-            gpa.free(slc.directories);
-            gpa.free(slc.files);
-        }
-    }
+    for (dwarf.compile_units.items(.compile_unit)) |*compile_unit| compile_unit.deinit(gpa);
     dwarf.compile_units.deinit(gpa);
     dwarf.compile_units_by_pc.deinit(gpa);
-    dwarf.funcs.deinit(gpa);
     dwarf.* = undefined;
 }
 
 pub fn getSymbolName(dwarf: *const Dwarf, pc: u64) ?[]const u8 {
-    // Iterate the function list backwards so that we see child DIEs before their parents. This is
-    // important because `DW_TAG_inlined_subroutine` DIEs will have a range which is a sub-range of
-    // their caller, and we want to return the callee's name, not the caller's.
-    var func_index: usize = dwarf.funcs.len;
-    while (func_index > 0) {
-        func_index -= 1;
-        const func = dwarf.funcs.get(func_index);
-        if (func.low_pc <= pc and pc < func.high_pc) return func.name;
-    }
-    return null;
+    const cui = dwarf.findCompileUnit(pc) orelse return null;
+    const cu = cui.ptr(dwarf);
+    const fi = cu.findFunc(pc) orelse return null;
+    return std.mem.span(fi.ptr(cu).name);
 }
 
 pub fn populateRanges(dwarf: *Dwarf, gpa: Allocator) OpenError!void {
     assert(dwarf.compile_units_by_pc.len == 0);
-
     for (dwarf.compile_units.items(.compile_unit), 0..) |*compile_unit, compile_unit_index| {
         if (compile_unit.version == 0) continue;
         range: {
@@ -744,13 +943,9 @@ pub fn populateRanges(dwarf: *Dwarf, gpa: Allocator) OpenError!void {
             }
         }
     }
-
-    dwarf.compile_units_by_pc.sortUnstable(struct {
-        high_pcs: []const u64,
-        pub fn lessThan(ctx: @This(), lhs_index: usize, rhs_index: usize) bool {
-            return ctx.high_pcs[lhs_index] < ctx.high_pcs[rhs_index];
-        }
-    }{ .high_pcs = dwarf.compile_units_by_pc.items(.high_pc) });
+    dwarf.compile_units_by_pc.sortUnstable(SortByPcContext{
+        .pcs = dwarf.compile_units_by_pc.items(.high_pc),
+    });
 }
 
 const DebugRangeIterator = struct {
@@ -923,12 +1118,8 @@ fn getAbbrevTable(dwarf: *Dwarf, gpa: Allocator, abbrev_offset: u64) !*const Abb
 }
 
 /// Ensures that addresses in the returned LineTable are monotonically increasing.
-fn runLineNumberProgram(
-    dwarf: *const Dwarf,
-    gpa: Allocator,
-    compile_unit_index: CompileUnit.Index,
-) !CompileUnit.SrcLocCache {
-    const compile_unit = compile_unit_index.ptr(dwarf);
+fn runLineNumberProgram(dwarf: *const Dwarf, gpa: Allocator, cui: CompileUnit.Index) !CompileUnit.SrcLocCache {
+    const compile_unit = cui.ptr(dwarf);
     const line_info_offset = compile_unit.stmt_list orelse return missing();
 
     var fr: Reader = .fixed(dwarf.sections.get(.debug_line).slice orelse return missing());
@@ -1030,9 +1221,9 @@ fn runLineNumberProgram(
                     );
                     switch (ent_fmt.content_type_code) {
                         DW.LNCT.path => e.path = try form_value.getString(dwarf, compile_unit),
-                        DW.LNCT.directory_index => e.dir_index = try form_value.getUInt(u32),
-                        DW.LNCT.timestamp => e.mtime = try form_value.getUInt(u64),
-                        DW.LNCT.size => e.size = try form_value.getUInt(u64),
+                        DW.LNCT.directory_index => e.dir_index = try form_value.getInt(u32),
+                        DW.LNCT.timestamp => e.mtime = try form_value.getInt(u64),
+                        DW.LNCT.size => e.size = try form_value.getInt(u64),
                         DW.LNCT.MD5 => e.md5 = switch (form_value) {
                             .data16 => |data16| data16.*,
                             else => return bad(),
@@ -1070,9 +1261,9 @@ fn runLineNumberProgram(
                 );
                 switch (ent_fmt.content_type_code) {
                     DW.LNCT.path => e.path = try form_value.getString(dwarf, null),
-                    DW.LNCT.directory_index => e.dir_index = try form_value.getUInt(u32),
-                    DW.LNCT.timestamp => e.mtime = try form_value.getUInt(u64),
-                    DW.LNCT.size => e.size = try form_value.getUInt(u64),
+                    DW.LNCT.directory_index => e.dir_index = try form_value.getInt(u32),
+                    DW.LNCT.timestamp => e.mtime = try form_value.getInt(u64),
+                    DW.LNCT.size => e.size = try form_value.getInt(u64),
                     DW.LNCT.MD5 => e.md5 = switch (form_value) {
                         .data16 => |data16| data16.*,
                         else => return bad(),
@@ -1154,73 +1345,69 @@ fn runLineNumberProgram(
                     };
                     var dwarf_fr: Reader =
                         .fixed(dwarf.sections.get(.debug_info).slice orelse return missing());
-                    var cur_compile_unit: CompileUnit.Index = compile_unit_index;
+                    var cur_cui = cui;
                     dwarf_fr.seek = @intCast(switch (extended_op) {
                         else => unreachable,
                         DW.LNE.ZIG_set_decl_ref, DW.LNE.ZIG_set_source_decl_ref => decl_die_offset,
                         DW.LNE.ZIG_set_decl,
                         DW.LNE.ZIG_set_source_decl,
-                        => cur_compile_unit.offset(dwarf) + decl_die_offset,
+                        => cur_cui.offset(dwarf) + decl_die_offset,
                     });
-                    var cur_die = try cur_compile_unit.ptr(dwarf)
-                        .parseDie(dwarf, &dwarf_fr, attrs_buf) orelse return bad();
+                    var cur_die = try cur_cui.ptr(dwarf).parseDie(dwarf, &dwarf_fr, attrs_buf) orelse
+                        return bad();
                     switch (extended_op) {
                         else => unreachable,
                         DW.LNE.ZIG_set_decl_ref,
                         DW.LNE.ZIG_set_decl,
                         => if (cur_die.getAttr(DW.AT.low_pc)) |low_pc| {
-                            prog.address = try low_pc.getAddr(dwarf, cur_compile_unit.ptr(dwarf));
+                            prog.address = try low_pc.getAddr(dwarf, cur_cui.ptr(dwarf));
                         },
                         DW.LNE.ZIG_set_source_decl_ref, DW.LNE.ZIG_set_source_decl => {},
                     }
+
                     while (true) {
                         if (cur_die.getAttr(DW.AT.decl_line)) |decl_line| {
-                            prog.line = try decl_line.getUInt(i64);
+                            prog.line = try decl_line.getInt(i64);
                             break;
                         }
                         if (cur_die.getAttr(DW.AT.abstract_origin)) |abstract_origin| {
-                            cur_compile_unit, const ref_offset =
-                                try abstract_origin.getRef(dwarf, cur_compile_unit);
+                            cur_cui, const ref_offset = try abstract_origin.getRef(dwarf, cur_cui);
                             dwarf_fr.seek = @intCast(ref_offset);
                         } else if (cur_die.getAttr(DW.AT.specification)) |specification| {
-                            cur_compile_unit, const ref_offset =
-                                try specification.getRef(dwarf, cur_compile_unit);
+                            cur_cui, const ref_offset = try specification.getRef(dwarf, cur_cui);
                             dwarf_fr.seek = @intCast(ref_offset);
                         } else {
                             // no specification, so we can't find DW_AT_decl_line
                             break;
                         }
-                        cur_die = try cur_compile_unit.ptr(dwarf)
-                            .parseDie(dwarf, &dwarf_fr, attrs_buf) orelse break;
+                        cur_die =
+                            try cur_cui.ptr(dwarf).parseDie(dwarf, &dwarf_fr, attrs_buf) orelse break;
                     }
 
                     if (cur_die.getAttr(DW.AT.decl_column)) |decl_column| {
-                        prog.column = try decl_column.getUInt(u64);
+                        prog.column = try decl_column.getInt(u64);
                     }
 
                     while (true) {
                         if (cur_die.getAttr(DW.AT.decl_file)) |decl_file| {
-                            prog.file = try decl_file.getUInt(usize);
+                            prog.file = try decl_file.getInt(usize);
                             break;
                         }
                         if (cur_die.getAttr(DW.AT.abstract_origin)) |abstract_origin| {
-                            cur_compile_unit, const ref_offset =
-                                try abstract_origin.getRef(dwarf, cur_compile_unit);
+                            cur_cui, const ref_offset = try abstract_origin.getRef(dwarf, cur_cui);
                             dwarf_fr.seek = @intCast(ref_offset);
                         } else if (cur_die.getAttr(DW.AT.specification)) |specification| {
-                            cur_compile_unit, const ref_offset =
-                                try specification.getRef(dwarf, cur_compile_unit);
+                            cur_cui, const ref_offset = try specification.getRef(dwarf, cur_cui);
                             dwarf_fr.seek = @intCast(ref_offset);
                         } else if (cur_die.getAttr(DW.AT.ZIG_parent)) |parent| {
-                            cur_compile_unit, const ref_offset =
-                                try parent.getRef(dwarf, cur_compile_unit);
+                            cur_cui, const ref_offset = try parent.getRef(dwarf, cur_cui);
                             dwarf_fr.seek = @intCast(ref_offset);
                         } else {
                             // no parent, so we can't find DW_AT_decl_file
                             break;
                         }
-                        cur_die = try cur_compile_unit.ptr(dwarf)
-                            .parseDie(dwarf, &dwarf_fr, attrs_buf) orelse break;
+                        cur_die =
+                            try cur_cui.ptr(dwarf).parseDie(dwarf, &dwarf_fr, attrs_buf) orelse break;
                     }
                 },
                 else => try fr.discardAll64(op_size - 1),
@@ -1301,33 +1488,24 @@ fn runLineNumberProgram(
     };
 }
 
-pub fn populateSrcLocCache(
-    dwarf: *const Dwarf,
-    gpa: Allocator,
-    compile_unit: CompileUnit.Index,
-) OpenError!void {
-    assert(compile_unit.ptr(dwarf).src_loc_cache == null);
-    const src_loc_cache = try dwarf.runLineNumberProgram(gpa, compile_unit);
-    compile_unit.ptr(dwarf).src_loc_cache = src_loc_cache;
+pub fn populateSrcLocCache(dwarf: *const Dwarf, gpa: Allocator, cui: CompileUnit.Index) OpenError!void {
+    const cu = cui.ptr(dwarf);
+    assert(cu.src_loc_cache == null);
+    cu.src_loc_cache = try dwarf.runLineNumberProgram(gpa, cui);
 }
 
 pub fn getLineNumberInfo(
     dwarf: *Dwarf,
     gpa: Allocator,
     text_arena: Allocator,
-    compile_unit: CompileUnit.Index,
+    cui: CompileUnit.Index,
     pc: u64,
 ) !std.debug.SourceLocation {
-    if (compile_unit.ptr(dwarf).src_loc_cache == null) try dwarf.populateSrcLocCache(gpa, compile_unit);
-    const slc = &compile_unit.ptr(dwarf).src_loc_cache.?;
+    const cu = cui.ptr(dwarf);
+    if (cu.src_loc_cache == null) try dwarf.populateSrcLocCache(gpa, cui);
+    const slc = &cu.src_loc_cache.?;
     const entry = try slc.findSource(pc);
-    const file_index = entry.file - @intFromBool(slc.version < 5);
-    if (file_index >= slc.files.len) return bad();
-    const file_entry = &slc.files[file_index];
-    if (file_entry.dir_index >= slc.directories.len) return bad();
-    const dir_name = slc.directories[file_entry.dir_index].path;
-    const file_name = try std.fs.path.join(text_arena, &.{ dir_name, file_entry.path });
-    return .{ .line = entry.line, .column = entry.column, .file_name = file_name };
+    return entry.toSourceLocation(text_arena, slc);
 }
 
 fn getString(dwarf: *const Dwarf, offset: u64) ![:0]const u8 {
@@ -1619,28 +1797,43 @@ pub fn getSymbols(
     resolve_inline_callers: bool,
     symbols: *std.ArrayList(std.debug.Symbol),
 ) std.debug.SelfInfoError!void {
-    _ = resolve_inline_callers;
     const gpa = std.debug.getDebugInfoAllocator();
 
-    const compile_unit = dwarf.findCompileUnit(pc) orelse return missing();
-    try symbols.append(symbol_allocator, .{
-        .name = dwarf.getSymbolName(pc),
-        .compile_unit_name = compile_unit.ptr(dwarf).name,
-        .source_location = dwarf.getLineNumberInfo(
-            gpa,
-            text_arena,
-            compile_unit,
-            pc,
-        ) catch |err| switch (err) {
-            error.MissingDebugInfo, error.InvalidDebugInfo => null,
-            error.ReadFailed,
-            error.EndOfStream,
-            error.Overflow,
-            error.StreamTooLong,
-            => return bad(),
-            else => |e| return e,
-        },
-    });
+    const cui = dwarf.findCompileUnit(pc) orelse return missing();
+    const cu = cui.ptr(dwarf);
+    if (cu.src_loc_cache == null) dwarf.populateSrcLocCache(gpa, cui) catch |err| switch (err) {
+        else => |e| return e,
+        error.MissingDebugInfo, error.InvalidDebugInfo => {},
+        error.ReadFailed,
+        error.EndOfStream,
+        error.Overflow,
+        error.StreamTooLong,
+        => return bad(),
+    };
+    var callee_fi = cu.findFunc(pc);
+    while (callee_fi) |caller_fi| {
+        const caller_func = caller_fi.ptr(cu);
+        callee_fi = caller_func.callees.find(cu, pc);
+        if (resolve_inline_callers or callee_fi == null) {
+            const src_loc = if (cu.src_loc_cache) |*slc| src_loc: {
+                const line_entry = line_entry: {
+                    if (callee_fi) |callee| if (callee.ptr(cu).call_loc) |call_loc|
+                        break :line_entry call_loc;
+                    break :line_entry slc.findSource(pc) catch |err| switch (err) {
+                        else => |e| return e,
+                        error.MissingDebugInfo => break :src_loc null,
+                    };
+                };
+                break :src_loc try line_entry.toSourceLocation(text_arena, slc);
+            } else null;
+            try symbols.append(symbol_allocator, .{
+                .name = std.mem.span(caller_func.name),
+                .compile_unit_name = cu.name,
+                .source_location = src_loc,
+            });
+        }
+    }
+    std.mem.reverse(std.debug.Symbol, symbols.items);
 }
 
 /// DWARF5 7.4: "In the 32-bit DWARF format, all values that represent lengths of DWARF sections and

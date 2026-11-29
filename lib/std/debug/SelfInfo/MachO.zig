@@ -31,7 +31,6 @@ pub fn getSymbols(
     resolve_inline_callers: bool,
     symbols: *std.ArrayList(std.debug.Symbol),
 ) Error!void {
-    _ = resolve_inline_callers;
     const gpa = std.debug.getDebugInfoAllocator();
 
     const module = try si.findModule(gpa, io, address);
@@ -60,26 +59,31 @@ pub fn getSymbols(
         });
     };
 
-    const compile_unit = ofile_dwarf.findCompileUnit(ofile_vaddr) orelse {
-        // Return at least the symbol name if available.
-        return symbols.append(symbol_allocator, .{
-            .name = try file.lookupSymbolName(vaddr),
-            .compile_unit_name = null,
-            .source_location = null,
-        });
-    };
+    return ofile_dwarf.getSymbols(
+        symbol_allocator,
+        text_arena,
+        ofile_vaddr,
+        resolve_inline_callers,
+        symbols,
+    ) catch |err| switch (err) {
+        error.InvalidDebugInfo,
+        error.MissingDebugInfo,
+        error.UnsupportedDebugInfo,
+        => {
+            // Return at least the symbol name if available.
+            return symbols.append(symbol_allocator, .{
+                .name = try file.lookupSymbolName(vaddr),
+                .compile_unit_name = null,
+                .source_location = null,
+            });
+        },
 
-    try symbols.append(symbol_allocator, .{
-        .name = ofile_dwarf.getSymbolName(ofile_vaddr) orelse
-            try file.lookupSymbolName(vaddr),
-        .compile_unit_name = compile_unit.ptr(ofile_dwarf).name,
-        .source_location = ofile_dwarf.getLineNumberInfo(
-            gpa,
-            text_arena,
-            compile_unit,
-            ofile_vaddr,
-        ) catch null,
-    });
+        error.ReadFailed,
+        error.OutOfMemory,
+        error.Canceled,
+        error.Unexpected,
+        => |e| return e,
+    };
 }
 pub fn getModuleName(si: *SelfInfo, io: Io, address: usize) Error![]const u8 {
     _ = si;
