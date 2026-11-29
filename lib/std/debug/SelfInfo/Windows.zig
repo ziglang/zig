@@ -206,10 +206,14 @@ pub fn unwindFrame(si: *SelfInfo, io: Io, context: *UnwindContext) Error!usize {
         context.pc = 0;
         return 0;
     }
+
+    const ret_addr = std.debug.stripInstructionPtrMarkerBits(next_regs.ip);
+
     // Like `DwarfUnwindContext.unwindFrame`, adjust our next lookup pc in case the `call` was this
     // function's last instruction making `next_regs.ip` one byte past its end.
-    context.pc = next_regs.ip -| 1;
-    return next_regs.ip;
+    context.pc = ret_addr -| 1;
+
+    return ret_addr;
 }
 
 const Module = struct {

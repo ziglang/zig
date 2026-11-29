@@ -704,7 +704,7 @@ noinline fn captureCurrentStackTraceInner(
 
     var total_frames: usize = 0;
     var index: usize = 0;
-    var wait_for: ?usize = first_address;
+    var wait_for: ?usize = stripInstructionPtrMarkerBits(first_address);
     // Ideally, we would iterate the whole stack so that the `index - min(buf.len, index)` would be
     // indicative of how many frames were skipped. However, this has a significant runtime cost
     // in some cases, so at least for now, we don't do that.
@@ -763,7 +763,7 @@ pub noinline fn writeCurrentStackTrace(options: StackUnwindOptions, t: Io.Termin
         return;
     }
     var total_frames: usize = 0;
-    var wait_for = options.first_address;
+    var wait_for: ?usize = if (options.first_address) |a| stripInstructionPtrMarkerBits(a) else null;
     var printed_any_frame = false;
     const io = std.Options.debug_io;
     const prev = io.swapCancelProtection(.blocked);
