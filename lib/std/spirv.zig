@@ -1,6 +1,8 @@
 const builtin = @import("builtin");
 const std = @import("std.zig");
 
+pub const glsl = @import("spirv/glsl.zig");
+
 pub const position_in = @extern(*addrspace(.input) @Vector(4, f32), .{ .name = "position" });
 pub const position_out = @extern(*addrspace(.output) @Vector(4, f32), .{ .name = "position" });
 pub const point_size_in = @extern(*addrspace(.input) f32, .{ .name = "point_size" });
@@ -52,6 +54,48 @@ pub const MemorySemantics = bitpack struct(u32) {
 
     pub const none: MemorySemantics = .{};
 };
+
+pub inline fn dot(x: anytype, y: anytype) @typeInfo(@TypeOf(x, y)).vector.child {
+    const V = @TypeOf(x, y);
+    const E = @typeInfo(V).vector.child;
+    return asm (
+        \\%ret = OpDot %E %x %y
+        : [ret] "" (-> E),
+        : [E] "t" (E),
+          [x] "" (@as(V, x)),
+          [y] "" (@as(V, y)),
+    );
+}
+
+pub inline fn dPdx(p: anytype) @TypeOf(p) {
+    const V = @TypeOf(p);
+    return asm (
+        \\%ret = OpDPdx %V %p
+        : [ret] "" (-> V),
+        : [V] "t" (V),
+          [p] "" (p),
+    );
+}
+
+pub inline fn dPdy(p: anytype) @TypeOf(p) {
+    const V = @TypeOf(p);
+    return asm (
+        \\%ret = OpDPdy %V %p
+        : [ret] "" (-> V),
+        : [V] "t" (V),
+          [p] "" (p),
+    );
+}
+
+pub inline fn fwidth(p: anytype) @TypeOf(p) {
+    const V = @TypeOf(p);
+    return asm (
+        \\%ret = OpFwidth %V %p
+        : [ret] "" (-> V),
+        : [V] "t" (V),
+          [p] "" (p),
+    );
+}
 
 pub fn controlBarrier(
     comptime execution: Scope,
