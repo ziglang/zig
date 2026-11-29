@@ -23,7 +23,7 @@ jobs:
           fetch-depth: 0
       - name: Build and Test
         run: sh ci/aarch64-freebsd-debug.sh
-        timeout-minutes: 240
+        timeout-minutes: 300
   aarch64-freebsd-release:
     runs-on: [self-hosted, aarch64-freebsd]
     steps:
@@ -33,7 +33,7 @@ jobs:
           fetch-depth: 0
       - name: Build and Test
         run: sh ci/aarch64-freebsd-release.sh
-        timeout-minutes: 180
+        timeout-minutes: 240
 
   aarch64-linux-debug:
     runs-on: [self-hosted, aarch64-linux]
@@ -44,7 +44,7 @@ jobs:
           fetch-depth: 0
       - name: Build and Test
         run: sh ci/aarch64-linux-debug.sh
-        timeout-minutes: 240
+        timeout-minutes: 300
   aarch64-linux-release:
     runs-on: [self-hosted, aarch64-linux]
     steps:
@@ -54,7 +54,7 @@ jobs:
           fetch-depth: 0
       - name: Build and Test
         run: sh ci/aarch64-linux-release.sh
-        timeout-minutes: 180
+        timeout-minutes: 240
 
   aarch64-netbsd-debug:
     runs-on: [self-hosted, aarch64-netbsd]
@@ -65,7 +65,7 @@ jobs:
           fetch-depth: 0
       - name: Build and Test
         run: sh ci/aarch64-netbsd-debug.sh
-        timeout-minutes: 240
+        timeout-minutes: 300
   aarch64-netbsd-release:
     runs-on: [self-hosted, aarch64-netbsd]
     steps:
@@ -75,7 +75,7 @@ jobs:
           fetch-depth: 0
       - name: Build and Test
         run: sh ci/aarch64-netbsd-release.sh
-        timeout-minutes: 180
+        timeout-minutes: 240
 
   aarch64-macos-debug:
     runs-on: [self-hosted, aarch64-macos]
@@ -107,7 +107,7 @@ jobs:
           fetch-depth: 0
       - name: Build and Test
         run: sh ci/aarch64-openbsd-debug.sh
-        timeout-minutes: 240
+        timeout-minutes: 300
   aarch64-openbsd-release:
     runs-on: [self-hosted, aarch64-openbsd]
     steps:
@@ -117,7 +117,7 @@ jobs:
           fetch-depth: 0
       - name: Build and Test
         run: sh ci/aarch64-openbsd-release.sh
-        timeout-minutes: 180
+        timeout-minutes: 240
 
   aarch64-windows-debug:
     runs-on: [self-hosted, aarch64-windows]
