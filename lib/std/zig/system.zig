@@ -635,23 +635,8 @@ pub fn resolveTargetQuery(
             .semver => if (result_ver_range.semver.min.order(abi_ver_range.semver.min) == .lt) {
                 result_ver_range.semver.min = abi_ver_range.semver.min;
             },
-            inline .hurd, .linux => |t| {
-                if (@field(result_ver_range, @tagName(t)).range.min.order(@field(abi_ver_range, @tagName(t)).range.min) == .lt) {
-                    @field(result_ver_range, @tagName(t)).range.min = @field(abi_ver_range, @tagName(t)).range.min;
-                }
-
-                if (@field(result_ver_range, @tagName(t)).glibc.order(@field(abi_ver_range, @tagName(t)).glibc) == .lt and
-                    query.glibc_version == null)
-                {
-                    @field(result_ver_range, @tagName(t)).glibc = @field(abi_ver_range, @tagName(t)).glibc;
-                }
-
-                if (t == .linux and
-                    @field(result_ver_range, @tagName(t)).musl.order(@field(abi_ver_range, @tagName(t)).musl) == .lt and
-                    query.musl_version == null)
-                {
-                    @field(result_ver_range, @tagName(t)).musl = @field(abi_ver_range, @tagName(t)).musl;
-                }
+            inline .hurd, .linux => |t| if (@field(result_ver_range, @tagName(t)).range.min.order(@field(abi_ver_range, @tagName(t)).range.min) == .lt) {
+                @field(result_ver_range, @tagName(t)).range.min = @field(abi_ver_range, @tagName(t)).range.min;
             },
             .windows => if (!result_ver_range.windows.min.isAtLeast(abi_ver_range.windows.min)) {
                 result_ver_range.windows.min = abi_ver_range.windows.min;
@@ -712,11 +697,26 @@ const DetectedSystem = struct {
 
 fn defaultAbiAndDynamicLinker(arch: Target.Cpu.Arch, os: Target.Os, query: Target.Query) DetectedSystem {
     const abi: Target.Abi = query.abi orelse .default(arch, os.tag);
-    return .{
+    var result: DetectedSystem = .{
         .os = os,
         .abi = abi,
         .dynamic_linker = query.dynamic_linker orelse .standard(arch, os.tag, abi),
     };
+    if (query.abi == null) resetLibCVersions(&result.os, arch, abi);
+    return result;
+}
+
+fn resetLibCVersions(os: *Target.Os, arch: Target.Cpu.Arch, abi: Target.Abi) void {
+    const default_range = os.tag.defaultVersionRange(arch, abi).version_range;
+
+    switch (os.tag.versionRangeTag()) {
+        .none, .semver, .windows => {},
+        .hurd => os.version_range.hurd.glibc = default_range.hurd.glibc,
+        .linux => {
+            os.version_range.linux.glibc = default_range.linux.glibc;
+            os.version_range.linux.musl = default_range.linux.musl;
+        },
+    }
 }
 
 const AbiAndDynamicLinkerFromFileError = error{
@@ -1055,6 +1055,10 @@ fn abiAndDynamicLinkerFromFile(
 
     if (!got_dyn_section) return error.StaticElfFile;
     if (!got_abi) return error.UnknownDynamicLinker;
+
+    // We detected an ABI which means the default libc version that `result.os`
+    // had is now likely wrong, and we're about to do version detection anyway.
+    resetLibCVersions(&result.os, arch, result.abi);
 
     if (builtin.target.os.tag == .linux and result.abi.isGnu()) {
         // Since glibc 2.33, the dynamic linker contains the banner string just like libc.so.6.
