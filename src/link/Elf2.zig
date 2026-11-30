@@ -12342,14 +12342,15 @@ fn updateFuncInner(
             .none => {},
         };
         {
-            const dwarf_func = dwarf_fi.ptr(&elf.dwarf);
             switch (debug_output) {
                 .dwarf => unreachable,
                 .eh_frame => |wip_func| {
+                    const dwarf_func = dwarf_fi.ptr(&elf.dwarf);
                     elf.resetNodeRelocs(dwarf_func.fde_ni.unwrap().?);
                     try wip_func.startFde();
                 },
                 .dwarf2 => |debug| {
+                    const dwarf_func = dwarf_fi.ptr(&elf.dwarf);
                     elf.resetNodeRelocs(dwarf_func.fde_ni.unwrap().?);
                     try debug.wip_func.startFde();
                     elf.resetNodeRelocs(dwarf_func.debug_line_ni.unwrap().?);
