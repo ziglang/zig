@@ -4978,7 +4978,6 @@ pub fn body(isel: *Select, air_body: []const Air.Inst.Index) codegen.Error!void 
                     try call.finishParams(isel);
                 } else {
                     try isel.failUnimplemented("{t} in no-builtin environments", .{air_tag});
-                    return;
                 }
             },
         }
