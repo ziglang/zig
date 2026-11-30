@@ -1106,6 +1106,7 @@ pub const Value = struct {
             const loc = vi.takeLocationMarkWritten(isel) orelse return false;
             wip_mir_log.debug("  | # load {f} <- [${t}, #{d}] ({d}B)", .{ vi, base_reg, offset, vi.size(isel) });
 
+            const value_alignment = vi.alignment(isel);
             try isel.moveLoc(
                 loc,
                 0,
@@ -1114,8 +1115,11 @@ pub const Value = struct {
                 vi.size(isel),
                 .{
                     .atomic = opts.atomic,
-                    .dst_alignment = vi.alignment(isel),
-                    .src_alignment = opts.alignment,
+                    .dst_alignment = value_alignment,
+                    .src_alignment = switch (opts.alignment) {
+                        .none => value_alignment,
+                        else => opts.alignment,
+                    },
                 },
             );
             return true;
@@ -4306,7 +4310,10 @@ pub fn body(isel: *Select, air_body: []const Air.Inst.Index) codegen.Error!void 
 
                 if (!try elem_vi.value.defLoad(isel, elem_ptr_reg, 0, .{
                     .@"volatile" = ptr_info.flags.is_volatile,
-                    .alignment = ptr_info.flags.alignment.offset(elem_size),
+                    .alignment = switch (ptr_info.flags.alignment) {
+                        .none => .none, // ABI alignment + elem_size is still ABI-aligned
+                        else => |a| a.offset(elem_size),
+                    },
                 })) break :unused;
 
                 const slice_vi = try isel.use(bin_op.lhs);
@@ -4903,7 +4910,18 @@ pub fn body(isel: *Select, air_body: []const Air.Inst.Index) codegen.Error!void 
                 if (dst_info.flags.size == .one) {
                     const dst_array_ty: ZigType = .fromInterned(dst_info.child);
                     const copy_size = dst_array_ty.abiSize(zcu);
+                    const dst_array_alignment = dst_array_ty.abiAlignment(zcu);
 
+                    const move_opts: MoveLocOptions = .{
+                        .dst_alignment = switch (dst_info.flags.alignment) {
+                            .none => dst_array_alignment,
+                            else => |a| a,
+                        },
+                        .src_alignment = switch (src_info.flags.alignment) {
+                            .none => ZigType.fromInterned(src_info.child).abiAlignment(zcu),
+                            else => |a| a,
+                        },
+                    };
                     if (isel.shouldLowerMemMoveToCompilerRtCall(copy_size)) {
                         try isel.moveLoc(
                             .{ .stack_slot = .{ .base = .r4, .offset = 0 } },
@@ -4911,10 +4929,7 @@ pub fn body(isel: *Select, air_body: []const Air.Inst.Index) codegen.Error!void 
                             .{ .stack_slot = .{ .base = .r5, .offset = 0 } },
                             0,
                             copy_size,
-                            .{
-                                .dst_alignment = dst_info.flags.alignment,
-                                .src_alignment = src_info.flags.alignment,
-                            },
+                            move_opts,
                         );
                         {
                             const r4_lock = isel.lockReg(.r4);
@@ -4933,10 +4948,7 @@ pub fn body(isel: *Select, air_body: []const Air.Inst.Index) codegen.Error!void 
                             .{ .stack_slot = .{ .base = src_mat.reg(), .offset = 0 } },
                             0,
                             copy_size,
-                            .{
-                                .dst_alignment = dst_info.flags.alignment,
-                                .src_alignment = src_info.flags.alignment,
-                            },
+                            move_opts,
                         );
                         try dst_mat.finish(isel);
                         try src_mat.finish(isel);
