@@ -33,7 +33,7 @@ const aarch64 = struct {
         ctr: u64,
     };
 
-    fn detectNativeCpuAndFeatures(arch: std.Target.Cpu.Arch) ?std.Target.Cpu {
+    fn detectCpuAndFeatures(arch: std.Target.Cpu.Arch) ?std.Target.Cpu {
         var value: aarch64.sysctl_cpu_id = undefined;
         var len: usize = @sizeOf(@TypeOf(value));
         switch (std.posix.errno(std.c.sysctlbyname("machdep.cpu0.cpu_id", &value, &len, null, 0))) {
@@ -65,13 +65,13 @@ const aarch64 = struct {
             value.aa64mmfr2,
         };
 
-        return @import("arm.zig").aarch64.detectNativeCpuAndFeatures(arch, registers);
+        return @import("arm.zig").aarch64.detectCpuAndFeatures(arch, registers);
     }
 };
 
-pub fn detectNativeCpuAndFeatures() ?std.Target.Cpu {
+pub fn detectCpuAndFeatures() ?std.Target.Cpu {
     return switch (native_arch) {
-        .aarch64, .aarch64be => aarch64.detectNativeCpuAndFeatures(native_arch),
+        .aarch64, .aarch64be => aarch64.detectCpuAndFeatures(native_arch),
         else => null,
     };
 }

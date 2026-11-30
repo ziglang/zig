@@ -28,7 +28,7 @@ const aarch64 = struct {
         );
     }
 
-    fn detectNativeCpuAndFeatures(arch: std.Target.Cpu.Arch) std.Target.Cpu {
+    fn detectCpuAndFeatures(arch: std.Target.Cpu.Arch) std.Target.Cpu {
         const registers = [12]u64{
             aarch64.mrs("MIDR_EL1"),
             aarch64.mrs("ID_AA64PFR0_EL1"),
@@ -44,7 +44,7 @@ const aarch64 = struct {
             aarch64.mrs("ID_AA64MMFR2_EL1"),
         };
 
-        return @import("arm.zig").aarch64.detectNativeCpuAndFeatures(arch, registers);
+        return @import("arm.zig").aarch64.detectCpuAndFeatures(arch, registers);
     }
 };
 
@@ -65,7 +65,7 @@ const arm = struct {
         .{ "Qualcomm Krait 300", &std.Target.arm.cpu.krait },
     };
 
-    fn detectNativeCpu(arch: std.Target.Cpu.Arch) ?std.Target.Cpu {
+    fn detectCpu(arch: std.Target.Cpu.Arch) ?std.Target.Cpu {
         var buf: [64:0]u8 = undefined;
         const name = hwModelName(&buf) orelse return null;
 
@@ -124,7 +124,7 @@ const powerpc = struct {
         .{ "Motorola PowerPC 8245", &std.Target.powerpc.cpu.@"603e" },
     };
 
-    fn detectNativeCpu(arch: std.Target.Cpu.Arch) ?std.Target.Cpu {
+    fn detectCpu(arch: std.Target.Cpu.Arch) ?std.Target.Cpu {
         var buf: [64:0]u8 = undefined;
         const name = hwModelName(&buf) orelse return null;
 
@@ -136,11 +136,11 @@ const powerpc = struct {
     }
 };
 
-pub fn detectNativeCpuAndFeatures() ?std.Target.Cpu {
+pub fn detectCpuAndFeatures() ?std.Target.Cpu {
     return switch (native_arch) {
-        .aarch64 => aarch64.detectNativeCpuAndFeatures(native_arch),
-        .arm => arm.detectNativeCpu(native_arch),
-        .powerpc64, .powerpc64le => powerpc.detectNativeCpu(native_arch),
+        .aarch64 => aarch64.detectCpuAndFeatures(native_arch),
+        .arm => arm.detectCpu(native_arch),
+        .powerpc64, .powerpc64le => powerpc.detectCpu(native_arch),
         else => null,
     };
 }

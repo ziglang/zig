@@ -1,7 +1,6 @@
 const builtin = @import("builtin");
-const native_endian = builtin.cpu.arch.endian();
-
 const std = @import("../std.zig");
+
 const mem = std.mem;
 const elf = std.elf;
 const fs = std.fs;
@@ -17,10 +16,12 @@ pub const darwin = @import("system/darwin.zig");
 pub const freebsd = @import("system/freebsd.zig");
 pub const glibc = @import("system/glibc.zig");
 pub const linux = @import("system/linux.zig");
+pub const loongarch = @import("system/loongarch.zig");
 pub const musl = @import("system/musl.zig");
 pub const netbsd = @import("system/netbsd.zig");
 pub const openbsd = @import("system/openbsd.zig");
 pub const windows = @import("system/windows.zig");
+pub const x86 = @import("system/x86.zig");
 
 pub const Executor = union(enum) {
     native,
@@ -426,304 +427,49 @@ pub fn resolveTargetQuery(
 ) ResolveTargetError!Target {
     // Until https://github.com/ziglang/zig/issues/4592 is implemented (support detecting the
     // native CPU architecture as being different than the current target), we use this:
-    const query_cpu_arch = query.cpu_arch orelse builtin.cpu.arch;
-    const query_os_tag = query.os_tag orelse builtin.os.tag;
-    const query_abi = query.abi orelse builtin.abi;
-    var os = query_os_tag.defaultVersionRange(query_cpu_arch, query_abi);
+    const arch = query.cpu_arch orelse builtin.target.cpu.arch;
+    const os_tag = query.os_tag orelse builtin.target.os.tag;
 
-    const os_version_detected = if (query.os_tag == null) detected: {
-        switch (builtin.target.os.tag) {
-            .linux => {
-                const uts = posix.uname();
-                const release = mem.sliceTo(&uts.release, 0);
-                const version_end = mem.findNone(u8, release, "0123456789.") orelse release.len;
+    const resolved = try resolveAbiAndDynamicLinker(io, arch, os_tag, query, arena, diags);
 
-                if (std.SemanticVersion.parse(release[0..version_end])) |ver| {
-                    os.version_range.linux.range.min = ver;
-                    os.version_range.linux.range.max = ver;
-
-                    break :detected true;
-                } else |err| switch (err) {
-                    error.Overflow,
-                    error.InvalidVersion,
-                    => diags.os_version = .{ .invalid_version = .{ .version = try arena.dupe(u8, release) } },
-                }
-            },
-            .windows => {
-                const detected_version = windows.detectRuntimeVersion();
-                os.version_range.windows.min = detected_version;
-                os.version_range.windows.max = detected_version;
-
-                break :detected true;
-            },
-            .macos => break :detected try darwin.macos.detect(io, &os, diags),
-            .freebsd, .netbsd, .dragonfly => v: {
-                const key = switch (builtin.target.os.tag) {
-                    .freebsd => "kern.osreldate",
-                    .netbsd, .dragonfly => "kern.osrevision",
-                    else => unreachable,
-                };
-                var value: u32 = undefined;
-                var len: usize = @sizeOf(@TypeOf(value));
-
-                switch (posix.errno(posix.system.sysctlbyname(key, &value, &len, null, 0))) {
-                    .SUCCESS => {},
-                    .FAULT => unreachable,
-                    .INVAL => unreachable,
-                    .NOMEM => unreachable,
-                    .NOTDIR => unreachable,
-                    .ISDIR => unreachable,
-                    .OPNOTSUPP => unreachable,
-                    .NOENT => unreachable,
-                    .PERM => unreachable,
-                    else => |e| {
-                        diags.os_version = .{ .sysctl_failed = e };
-
-                        break :v;
-                    },
-                }
-
-                switch (builtin.target.os.tag) {
-                    .freebsd => {
-                        // https://www.freebsd.org/doc/en_US.ISO8859-1/books/porters-handbook/versions.html
-                        // Major * 100,000 has been convention since FreeBSD 2.2 (1997)
-                        // Minor * 1(0),000 summed has been convention since FreeBSD 2.2 (1997)
-                        // e.g. 492101 = 4.11-STABLE = 4.(9+2)
-                        const major = value / 100_000;
-                        const minor1 = (value % 100_000) / 10_000; // usually 0 since 5.1
-                        const minor2 = (value % 10_000) / 1_000; // 0 before 5.1, minor version since
-                        const patch = value % 1_000;
-
-                        os.version_range.semver.min = .{ .major = major, .minor = minor1 + minor2, .patch = patch };
-                        os.version_range.semver.max = os.version_range.semver.min;
-                    },
-                    .netbsd => {
-                        // #define __NetBSD_Version__ MMmmrrpp00
-                        //
-                        // M = major version
-                        // m = minor version; a minor number of 99 indicates current.
-                        // r = 0 (*)
-                        // p = patchlevel
-                        const major = value / 100_000_000;
-                        const minor = (value % 100_000_000) / 1_000_000;
-                        const patch = (value % 10_000) / 100;
-
-                        os.version_range.semver.min = .{ .major = major, .minor = minor, .patch = patch };
-                        os.version_range.semver.max = os.version_range.semver.min;
-                    },
-                    .dragonfly => {
-                        // https://github.com/DragonFlyBSD/DragonFlyBSD/blob/cb2cde83771754aeef9bb3251ee48959138dec87/Makefile.inc1#L15-L17
-                        // flat base10 format: Mmmmpp
-                        //   M = major
-                        //   m = minor; odd-numbers indicate current dev branch
-                        //   p = patch
-                        const major = value / 100_000;
-                        const minor = (value % 100_000) / 100;
-                        const patch = value % 100;
-
-                        os.version_range.semver.min = .{ .major = major, .minor = minor, .patch = patch };
-                        os.version_range.semver.max = os.version_range.semver.min;
-                    },
-                    else => unreachable,
-                }
-
-                break :detected true;
-            },
-            .openbsd => v: {
-                const mib: [2]c_int = [_]c_int{
-                    posix.CTL.KERN,
-                    posix.KERN.OSRELEASE,
-                };
-                var buf: [64:0]u8 = undefined;
-                // consider that sysctl result includes null-termination
-                var len: usize = buf.len + 1;
-
-                switch (posix.errno(posix.system.sysctl(&mib, mib.len, &buf, &len, null, 0))) {
-                    .SUCCESS => {},
-                    .FAULT => unreachable,
-                    .INVAL => unreachable,
-                    .NOMEM => unreachable,
-                    .NOENT => unreachable,
-                    .NXIO => unreachable,
-                    .NOTDIR => unreachable,
-                    .OPNOTSUPP => unreachable,
-                    .PERM => unreachable,
-                    .SRCH => unreachable,
-                    else => |e| {
-                        diags.os_version = .{ .sysctl_failed = e };
-
-                        break :v;
-                    },
-                }
-
-                const release = buf[0 .. len - 1 :0];
-                if (Target.Query.parseVersion(release)) |ver| {
-                    assert(ver.build == null);
-                    assert(ver.pre == null);
-                    os.version_range.semver.min = ver;
-                    os.version_range.semver.max = ver;
-
-                    break :detected true;
-                } else |err| switch (err) {
-                    error.Overflow,
-                    error.InvalidVersion,
-                    => diags.os_version = .{ .invalid_version = .{ .version = try arena.dupe(u8, release) } },
-                }
-            },
-            else => {
-                // Unimplemented, fall back to default version range.
-            },
-        }
-
-        break :detected false;
-    } else false;
-
-    if (query.os_version_min) |min| switch (min) {
-        .none => {},
-        .semver => |semver| switch (os.tag.versionRangeTag()) {
-            inline .hurd, .linux => |t| @field(os.version_range, @tagName(t)).range.min = semver,
-            else => os.version_range.semver.min = semver,
-        },
-        .windows => |win_ver| os.version_range.windows.min = win_ver,
-    };
-
-    if (query.os_version_max) |max| switch (max) {
-        .none => {},
-        .semver => |semver| switch (os.tag.versionRangeTag()) {
-            inline .hurd, .linux => |t| @field(os.version_range, @tagName(t)).range.max = semver,
-            else => os.version_range.semver.max = semver,
-        },
-        .windows => |win_ver| os.version_range.windows.max = win_ver,
-    };
-
-    if (query.glibc_version) |libc| {
-        switch (os.tag.versionRangeTag()) {
-            inline .hurd, .linux => |t| @field(os.version_range, @tagName(t)).glibc = libc,
-            else => {},
-        }
-    }
-
-    if (query.musl_version) |libc| {
-        switch (os.tag.versionRangeTag()) {
-            inline .linux => |t| @field(os.version_range, @tagName(t)).musl = libc,
-            else => {},
-        }
-    }
-
-    if (query.android_api_level) |lvl| {
-        os.version_range.linux.android = lvl;
-    }
-
-    const maybe_cpu: ?Target.Cpu = switch (query.cpu_model) {
-        .native => if (query_cpu_arch.family() == builtin.target.cpu.arch.family())
-            detectNativeCpuAndFeatures(io, query_cpu_arch)
-        else {
-            diags.invalid_query = .{ .native_cpu_foreign_arch = query_cpu_arch };
-            return error.InvalidTargetQuery;
-        },
-        .baseline => null,
-        .determined_by_arch_os => if (query.cpu_arch == null)
-            detectNativeCpuAndFeatures(io, query_cpu_arch)
-        else
-            null,
-        .explicit => |model| model.toCpu(query_cpu_arch),
-    };
-
-    const arch = if (maybe_cpu) |c| c.arch else query_cpu_arch;
-
-    var detected = try detectAbiAndDynamicLinker(io, arch, os, query, arena, diags);
-
-    if (!os_version_detected and query.os_version_min == null) {
-        const result_ver_range = &detected.os.version_range;
-        const abi_ver_range = detected.os.tag.defaultVersionRange(arch, detected.abi).version_range;
-
-        switch (detected.os.tag.versionRangeTag()) {
-            .none => {},
-            .semver => if (result_ver_range.semver.min.order(abi_ver_range.semver.min) == .lt) {
-                result_ver_range.semver.min = abi_ver_range.semver.min;
-            },
-            inline .hurd, .linux => |t| if (@field(result_ver_range, @tagName(t)).range.min.order(@field(abi_ver_range, @tagName(t)).range.min) == .lt) {
-                @field(result_ver_range, @tagName(t)).range.min = @field(abi_ver_range, @tagName(t)).range.min;
-            },
-            .windows => if (!result_ver_range.windows.min.isAtLeast(abi_ver_range.windows.min)) {
-                result_ver_range.windows.min = abi_ver_range.windows.min;
-            },
-        }
-    }
-
-    var cpu: Target.Cpu = maybe_cpu orelse Target.Cpu.baseline(arch, detected.os, detected.abi) orelse {
-        diags.invalid_query = .{ .explicit_cpu_required = arch };
-        return error.InvalidTargetQuery;
-    };
-
-    resolveCpuFeatures(
-        arch,
-        &cpu.features,
-        abiRemovedFeatures(arch, detected.abi),
-        query.cpu_features_add,
-        query.cpu_features_sub,
-    );
+    const os = try resolveOsVersion(io, arena, arch, os_tag, &resolved, query, diags);
+    const abi = resolved.abi;
+    const cpu = try resolveCpuAndFeatures(io, arch, os, abi, query, diags);
+    const ofmt: Target.ObjectFormat = query.ofmt orelse .default(os_tag, arch);
+    const dynamic_linker = resolved.dynamic_linker;
 
     return .{
         .cpu = cpu,
-        .os = detected.os,
-        .abi = detected.abi,
-        .ofmt = query.ofmt orelse .default(detected.os.tag, arch),
-        .dynamic_linker = detected.dynamic_linker,
-    };
-}
-
-fn detectNativeCpuAndFeatures(io: Io, cpu_arch: Target.Cpu.Arch) ?Target.Cpu {
-    const family = builtin.target.cpu.arch.family();
-    assert(cpu_arch.family() == family);
-    switch (family) {
-        .loongarch => return @import("system/loongarch.zig").detectNativeCpuAndFeatures(cpu_arch),
-        .x86 => return @import("system/x86.zig").detectNativeCpuAndFeatures(cpu_arch),
-        else => {},
-    }
-
-    switch (builtin.os.tag) {
-        .freebsd => return freebsd.detectNativeCpuAndFeatures(),
-        .linux => return linux.detectNativeCpuAndFeatures(io),
-        .macos => return darwin.macos.detectNativeCpuAndFeatures(),
-        .netbsd => return netbsd.detectNativeCpuAndFeatures(),
-        .openbsd => return openbsd.detectNativeCpuAndFeatures(),
-        .windows => return windows.detectNativeCpuAndFeatures(),
-        else => {},
-    }
-
-    // This architecture does not have CPU model & feature detection yet.
-    return null;
-}
-
-const DetectedSystem = struct {
-    os: Target.Os,
-    abi: Target.Abi,
-    dynamic_linker: Target.DynamicLinker,
-};
-
-fn defaultAbiAndDynamicLinker(arch: Target.Cpu.Arch, os: Target.Os, query: Target.Query) DetectedSystem {
-    const abi: Target.Abi = query.abi orelse .default(arch, os.tag);
-    var result: DetectedSystem = .{
         .os = os,
         .abi = abi,
-        .dynamic_linker = query.dynamic_linker orelse .standard(arch, os.tag, abi),
+        .ofmt = ofmt,
+        .dynamic_linker = dynamic_linker,
     };
-    if (query.abi == null) resetLibCVersions(&result.os, arch, abi);
-    return result;
 }
 
-fn resetLibCVersions(os: *Target.Os, arch: Target.Cpu.Arch, abi: Target.Abi) void {
-    const default_range = os.tag.defaultVersionRange(arch, abi).version_range;
+const ResolvedAbi = struct {
+    abi: Target.Abi,
+    dynamic_linker: Target.DynamicLinker,
 
-    switch (os.tag.versionRangeTag()) {
-        .none, .semver, .windows => {},
-        .hurd => os.version_range.hurd.glibc = default_range.hurd.glibc,
-        .linux => {
-            os.version_range.linux.glibc = default_range.linux.glibc;
-            os.version_range.linux.musl = default_range.linux.musl;
-        },
-    }
+    native_glibc_version: ?std.SemanticVersion,
+    native_musl_version: ?std.SemanticVersion,
+    native_android_api_level: ?u32,
+};
+
+fn defaultAbiAndDynamicLinker(
+    arch: Target.Cpu.Arch,
+    os: Target.Os.Tag,
+    query: Target.Query,
+) ResolvedAbi {
+    const abi: Target.Abi = query.abi orelse .default(arch, os);
+    return .{
+        .abi = abi,
+        .dynamic_linker = query.dynamic_linker orelse .standard(arch, os, abi),
+
+        .native_glibc_version = null,
+        .native_musl_version = null,
+        .native_android_api_level = null,
+    };
 }
 
 const AbiAndDynamicLinkerFromFileError = error{
@@ -754,21 +500,21 @@ const AbiAndDynamicLinkerFromFileError = error{
 /// answer to these questions, or if there is a shebang line, then it chases the referenced
 /// file recursively. If that does not provide the answer, then the function falls back to
 /// defaults.
-fn detectAbiAndDynamicLinker(
+fn resolveAbiAndDynamicLinker(
     io: Io,
     arch: Target.Cpu.Arch,
-    os: Target.Os,
+    os: Target.Os.Tag,
     query: Target.Query,
     arena: mem.Allocator,
     diags: *ResolveTargetDiagnostics,
-) ResolveTargetError!DetectedSystem {
+) ResolveTargetError!ResolvedAbi {
     const native_os_uses_elf = comptime Target.ObjectFormat.default(builtin.target.os.tag, builtin.target.cpu.arch) == .elf;
     const native_ld_needs_abi = comptime Target.DynamicLinker.kind(builtin.target.os.tag) == .arch_os_abi;
     if (!native_os_uses_elf or !native_ld_needs_abi or query.os_tag != null or query.abi != null) {
         return defaultAbiAndDynamicLinker(arch, os, query);
     }
 
-    assert(os.tag == builtin.target.os.tag);
+    assert(os == builtin.target.os.tag);
 
     // The current target's ABI cannot be relied on for this. For example, we may build the zig
     // compiler for target riscv64-linux-musl and provide a tarball for users to download.
@@ -788,7 +534,7 @@ fn detectAbiAndDynamicLinker(
     var ld_info_list_len: usize = 0;
 
     for (all_abis) |abi| {
-        const ld: Target.DynamicLinker = .standard(arch, os.tag, abi);
+        const ld: Target.DynamicLinker = .standard(arch, os, abi);
 
         // Does the generated target triple actually have a standard dynamic linker path?
         if (ld.get() == null) continue;
@@ -902,7 +648,7 @@ fn detectAbiAndDynamicLinker(
         };
         defer file_reader.file.close(io);
 
-        var result = abiAndDynamicLinkerFromFile(&file_reader, &header, arch, os, ld_info_list, query, diags) catch |err| switch (err) {
+        var result = detectAbiAndDynamicLinkerFromFile(&file_reader, &header, arch, os, ld_info_list, query, diags) catch |err| switch (err) {
             error.SystemResources,
             error.SystemFdQuotaExceeded,
             error.ProcessFdQuotaExceeded,
@@ -931,18 +677,14 @@ fn detectAbiAndDynamicLinker(
 
         if (builtin.target.os.tag == .linux and result.abi.isMusl()) {
             if (result.dynamic_linker.get()) |dl_path| {
-                if (try musl.detectVersion(io, arena, dl_path, diags)) |ver| {
-                    result.os.version_range.linux.musl = ver;
-                }
+                result.native_musl_version = try musl.detectVersion(io, arena, dl_path, diags);
             } else {
                 diags.libc_version = .not_found;
             }
         }
 
         if (builtin.target.os.tag == .linux and result.abi.isAndroid()) {
-            if (try android.detectApiLevel(io, arena, diags)) |api_level| {
-                result.os.version_range.linux.android = api_level;
-            }
+            result.native_android_api_level = try android.detectApiLevel(io, arena, diags);
         }
 
         return result;
@@ -999,22 +741,25 @@ const LdInfo = struct {
     abi: Target.Abi,
 };
 
-fn abiAndDynamicLinkerFromFile(
+fn detectAbiAndDynamicLinkerFromFile(
     file_reader: *Io.File.Reader,
     header: *const elf.Header,
     arch: Target.Cpu.Arch,
-    os: Target.Os,
+    os: Target.Os.Tag,
     ld_info_list: []const LdInfo,
     query: Target.Query,
     diags: *ResolveTargetDiagnostics,
-) AbiAndDynamicLinkerFromFileError!DetectedSystem {
+) AbiAndDynamicLinkerFromFileError!ResolvedAbi {
     assert(query.abi == null); // See the early exit in `detectAbiAndDynamicLinker`.
 
     const io = file_reader.io;
-    var result: DetectedSystem = .{
-        .os = os,
-        .abi = .default(arch, os.tag),
+    var result: ResolvedAbi = .{
+        .abi = .default(arch, os),
         .dynamic_linker = query.dynamic_linker orelse .none,
+
+        .native_glibc_version = null,
+        .native_musl_version = null,
+        .native_android_api_level = null,
     };
     var dynamic: ?struct { offset: u64, size: u64 } = null; // PT.DYNAMIC
     const look_for_ld = query.dynamic_linker == null;
@@ -1063,15 +808,11 @@ fn abiAndDynamicLinkerFromFile(
     if (!got_dyn_section) return error.StaticElfFile;
     if (!got_abi) return error.UnknownDynamicLinker;
 
-    // We detected an ABI which means the default libc version that `result.os`
-    // had is now likely wrong, and we're about to do version detection anyway.
-    resetLibCVersions(&result.os, arch, result.abi);
-
     if (builtin.target.os.tag == .linux and result.abi.isGnu()) {
         // Since glibc 2.33, the dynamic linker contains the banner string just like libc.so.6.
         if (result.dynamic_linker.get()) |dl_path| {
             if (glibc.verFromSoPath(io, .cwd(), dl_path)) |ver| {
-                result.os.version_range.linux.glibc = ver;
+                result.native_glibc_version = ver;
                 return result;
             } else |err| switch (err) {
                 error.GLibCNotFound => {},
@@ -1116,7 +857,7 @@ fn abiAndDynamicLinkerFromFile(
             var it = mem.tokenizeScalar(u8, rpath_list, ':');
             while (it.next()) |rpath| {
                 if (glibc.verFromRPath(io, rpath)) |ver| {
-                    result.os.version_range.linux.glibc = ver;
+                    result.native_glibc_version = ver;
                     return result;
                 } else |err| switch (err) {
                     error.GLibCNotFound => continue,
@@ -1145,7 +886,7 @@ fn abiAndDynamicLinkerFromFile(
             // the dynamic linker.
             if (fs.path.dirname(real_dl_path)) |rpath| {
                 if (glibc.verFromRPath(io, rpath)) |ver| {
-                    result.os.version_range.linux.glibc = ver;
+                    result.native_glibc_version = ver;
                     return result;
                 } else |err| switch (err) {
                     error.GLibCNotFound => {},
@@ -1155,7 +896,7 @@ fn abiAndDynamicLinkerFromFile(
 
             // Before glibc 2.34, the dynamic linker was installed as `ld-X.Y.so`, so the version
             // may be present in its file name.
-            result.os.version_range.linux.glibc = glibc.verFromLinkName(
+            result.native_glibc_version = glibc.verFromLinkName(
                 fs.path.basename(real_dl_path),
                 "ld-",
             ) catch |err| switch (err) {
@@ -1211,6 +952,258 @@ fn findRunPath(
     const rpath = try file_reader.interface.takeSentinel(0);
     if (rpath.len > dynstr.size - rpath_offset) return error.StreamTooLong;
     return rpath;
+}
+
+fn resolveOsVersion(
+    io: Io,
+    arena: std.mem.Allocator,
+    arch: Target.Cpu.Arch,
+    os_tag: Target.Os.Tag,
+    resolved: *const ResolvedAbi,
+    query: Target.Query,
+    diags: *ResolveTargetDiagnostics,
+) ResolveTargetError!Target.Os {
+    const native_version: ?Target.Query.OsVersion = if (query.os_tag == null)
+        try detectOsVersion(io, arena, diags)
+    else
+        null;
+
+    var os = os_tag.defaultVersionRange(arch, resolved.abi);
+
+    if (query.os_version_min orelse native_version) |min| switch (min) {
+        .none => {},
+        .semver => |semver| switch (os_tag.versionRangeTag()) {
+            inline .hurd, .linux => |t| @field(os.version_range, @tagName(t)).range.min = semver,
+            else => os.version_range.semver.min = semver,
+        },
+        .windows => |win_ver| os.version_range.windows.min = win_ver,
+    };
+
+    if (query.os_version_max orelse native_version) |max| switch (max) {
+        .none => {},
+        .semver => |semver| switch (os_tag.versionRangeTag()) {
+            inline .hurd, .linux => |t| @field(os.version_range, @tagName(t)).range.max = semver,
+            else => os.version_range.semver.max = semver,
+        },
+        .windows => |win_ver| os.version_range.windows.max = win_ver,
+    };
+
+    if (query.glibc_version orelse resolved.native_glibc_version) |libc| {
+        switch (os_tag.versionRangeTag()) {
+            inline .hurd, .linux => |t| @field(os.version_range, @tagName(t)).glibc = libc,
+            else => {},
+        }
+    }
+
+    if (query.musl_version orelse resolved.native_musl_version) |libc| {
+        switch (os_tag.versionRangeTag()) {
+            inline .linux => |t| @field(os.version_range, @tagName(t)).musl = libc,
+            else => {},
+        }
+    }
+
+    if (query.android_api_level orelse resolved.native_android_api_level) |lvl| {
+        os.version_range.linux.android = lvl;
+    }
+
+    return os;
+}
+
+fn detectOsVersion(
+    io: Io,
+    arena: mem.Allocator,
+    diags: *ResolveTargetDiagnostics,
+) ResolveTargetError!?Target.Query.OsVersion {
+    switch (builtin.target.os.tag) {
+        .linux => {
+            const uts = posix.uname();
+            const release = mem.sliceTo(&uts.release, 0);
+            const version_end = mem.findNone(u8, release, "0123456789.") orelse release.len;
+
+            if (std.SemanticVersion.parse(release[0..version_end])) |ver| {
+                return .{ .semver = ver };
+            } else |err| switch (err) {
+                error.Overflow,
+                error.InvalidVersion,
+                => diags.os_version = .{ .invalid_version = .{ .version = try arena.dupe(u8, release) } },
+            }
+        },
+        .windows => return .{ .windows = windows.detectRuntimeVersion() },
+        .macos => return if (try darwin.macos.detectVersion(io, diags)) |ver| .{ .semver = ver } else null,
+        .freebsd, .netbsd, .dragonfly => {
+            const key = switch (builtin.target.os.tag) {
+                .freebsd => "kern.osreldate",
+                .netbsd, .dragonfly => "kern.osrevision",
+                else => unreachable,
+            };
+            var value: u32 = undefined;
+            var len: usize = @sizeOf(@TypeOf(value));
+
+            switch (posix.errno(posix.system.sysctlbyname(key, &value, &len, null, 0))) {
+                .SUCCESS => {},
+                .FAULT => unreachable,
+                .INVAL => unreachable,
+                .NOMEM => unreachable,
+                .NOTDIR => unreachable,
+                .ISDIR => unreachable,
+                .OPNOTSUPP => unreachable,
+                .NOENT => unreachable,
+                .PERM => unreachable,
+                else => |e| {
+                    diags.os_version = .{ .sysctl_failed = e };
+
+                    return null;
+                },
+            }
+
+            switch (builtin.target.os.tag) {
+                .freebsd => {
+                    // https://www.freebsd.org/doc/en_US.ISO8859-1/books/porters-handbook/versions.html
+                    // Major * 100,000 has been convention since FreeBSD 2.2 (1997)
+                    // Minor * 1(0),000 summed has been convention since FreeBSD 2.2 (1997)
+                    // e.g. 492101 = 4.11-STABLE = 4.(9+2)
+                    const major = value / 100_000;
+                    const minor1 = (value % 100_000) / 10_000; // usually 0 since 5.1
+                    const minor2 = (value % 10_000) / 1_000; // 0 before 5.1, minor version since
+                    const patch = value % 1_000;
+
+                    return .{ .semver = .{ .major = major, .minor = minor1 + minor2, .patch = patch } };
+                },
+                .netbsd => {
+                    // #define __NetBSD_Version__ MMmmrrpp00
+                    //
+                    // M = major version
+                    // m = minor version; a minor number of 99 indicates current.
+                    // r = 0 (*)
+                    // p = patchlevel
+                    const major = value / 100_000_000;
+                    const minor = (value % 100_000_000) / 1_000_000;
+                    const patch = (value % 10_000) / 100;
+
+                    return .{ .semver = .{ .major = major, .minor = minor, .patch = patch } };
+                },
+                .dragonfly => {
+                    // https://github.com/DragonFlyBSD/DragonFlyBSD/blob/cb2cde83771754aeef9bb3251ee48959138dec87/Makefile.inc1#L15-L17
+                    // flat base10 format: Mmmmpp
+                    //   M = major
+                    //   m = minor; odd-numbers indicate current dev branch
+                    //   p = patch
+                    const major = value / 100_000;
+                    const minor = (value % 100_000) / 100;
+                    const patch = value % 100;
+
+                    return .{ .semver = .{ .major = major, .minor = minor, .patch = patch } };
+                },
+                else => unreachable,
+            }
+        },
+        .openbsd => {
+            const mib: [2]c_int = [_]c_int{
+                posix.CTL.KERN,
+                posix.KERN.OSRELEASE,
+            };
+            var buf: [64:0]u8 = undefined;
+            // consider that sysctl result includes null-termination
+            var len: usize = buf.len + 1;
+
+            switch (posix.errno(posix.system.sysctl(&mib, mib.len, &buf, &len, null, 0))) {
+                .SUCCESS => {},
+                .FAULT => unreachable,
+                .INVAL => unreachable,
+                .NOMEM => unreachable,
+                .NOENT => unreachable,
+                .NXIO => unreachable,
+                .NOTDIR => unreachable,
+                .OPNOTSUPP => unreachable,
+                .PERM => unreachable,
+                .SRCH => unreachable,
+                else => |e| {
+                    diags.os_version = .{ .sysctl_failed = e };
+
+                    return null;
+                },
+            }
+
+            const release = buf[0 .. len - 1 :0];
+            if (Target.Query.parseVersion(release)) |ver| {
+                assert(ver.build == null);
+                assert(ver.pre == null);
+
+                return .{ .semver = ver };
+            } else |err| switch (err) {
+                error.Overflow,
+                error.InvalidVersion,
+                => diags.os_version = .{ .invalid_version = .{ .version = try arena.dupe(u8, release) } },
+            }
+        },
+        else => {},
+    }
+
+    return null;
+}
+
+fn resolveCpuAndFeatures(
+    io: Io,
+    arch: Target.Cpu.Arch,
+    os: Target.Os,
+    abi: Target.Abi,
+    query: Target.Query,
+    diags: *ResolveTargetDiagnostics,
+) error{InvalidTargetQuery}!Target.Cpu {
+    var cpu: Target.Cpu = switch (query.cpu_model) {
+        .native => if (arch.family() == builtin.target.cpu.arch.family())
+            detectCpuAndFeatures(io, arch)
+        else {
+            diags.invalid_query = .{ .native_cpu_foreign_arch = arch };
+            return error.InvalidTargetQuery;
+        },
+        .baseline => null,
+        .determined_by_arch_os => if (query.cpu_arch == null)
+            detectCpuAndFeatures(io, arch)
+        else
+            null,
+        .explicit => |model| model.toCpu(arch),
+    } orelse Target.Cpu.baseline(arch, os, abi) orelse {
+        diags.invalid_query = .{ .explicit_cpu_required = arch };
+        return error.InvalidTargetQuery;
+    };
+
+    resolveCpuFeatures(
+        arch,
+        &cpu.features,
+        abiRemovedFeatures(arch, abi),
+        query.cpu_features_add,
+        query.cpu_features_sub,
+    );
+
+    return cpu;
+}
+
+fn detectCpuAndFeatures(
+    io: Io,
+    arch: Target.Cpu.Arch,
+) ?Target.Cpu {
+    const family = builtin.target.cpu.arch.family();
+    assert(arch.family() == family);
+
+    switch (family) {
+        .loongarch => return loongarch.detectCpuAndFeatures(arch),
+        .x86 => return x86.detectCpuAndFeatures(arch),
+        else => {},
+    }
+
+    switch (builtin.target.os.tag) {
+        .freebsd => return freebsd.detectCpuAndFeatures(),
+        .linux => return linux.detectCpuAndFeatures(io),
+        .macos => return darwin.macos.detectCpuAndFeatures(),
+        .netbsd => return netbsd.detectCpuAndFeatures(),
+        .openbsd => return openbsd.detectCpuAndFeatures(),
+        .windows => return windows.detectCpuAndFeatures(),
+        else => {},
+    }
+
+    // This architecture does not have CPU model & feature detection yet.
+    return null;
 }
 
 fn resolveCpuFeatures(
@@ -1559,8 +1552,10 @@ test {
     _ = freebsd;
     _ = glibc;
     _ = linux;
+    _ = loongarch;
     _ = musl;
     _ = netbsd;
     _ = openbsd;
     _ = windows;
+    _ = x86;
 }
