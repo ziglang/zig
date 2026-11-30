@@ -431,7 +431,7 @@ pub fn resolveTargetQuery(
     const query_abi = query.abi orelse builtin.abi;
     var os = query_os_tag.defaultVersionRange(query_cpu_arch, query_abi);
 
-    if (query.os_tag == null) {
+    const os_version_detected = if (query.os_tag == null) detected: {
         switch (builtin.target.os.tag) {
             .linux => {
                 const uts = posix.uname();
@@ -441,6 +441,8 @@ pub fn resolveTargetQuery(
                 if (std.SemanticVersion.parse(release[0..version_end])) |ver| {
                     os.version_range.linux.range.min = ver;
                     os.version_range.linux.range.max = ver;
+
+                    break :detected true;
                 } else |err| switch (err) {
                     error.Overflow,
                     error.InvalidVersion,
@@ -451,8 +453,10 @@ pub fn resolveTargetQuery(
                 const detected_version = windows.detectRuntimeVersion();
                 os.version_range.windows.min = detected_version;
                 os.version_range.windows.max = detected_version;
+
+                break :detected true;
             },
-            .macos => try darwin.macos.detect(io, &os, diags),
+            .macos => break :detected try darwin.macos.detect(io, &os, diags),
             .freebsd, .netbsd, .dragonfly => v: {
                 const key = switch (builtin.target.os.tag) {
                     .freebsd => "kern.osreldate",
@@ -474,6 +478,7 @@ pub fn resolveTargetQuery(
                     .PERM => unreachable,
                     else => |e| {
                         diags.os_version = .{ .sysctl_failed = e };
+
                         break :v;
                     },
                 }
@@ -521,6 +526,8 @@ pub fn resolveTargetQuery(
                     },
                     else => unreachable,
                 }
+
+                break :detected true;
             },
             .openbsd => v: {
                 const mib: [2]c_int = [_]c_int{
@@ -544,6 +551,7 @@ pub fn resolveTargetQuery(
                     .SRCH => unreachable,
                     else => |e| {
                         diags.os_version = .{ .sysctl_failed = e };
+
                         break :v;
                     },
                 }
@@ -554,6 +562,8 @@ pub fn resolveTargetQuery(
                     assert(ver.pre == null);
                     os.version_range.semver.min = ver;
                     os.version_range.semver.max = ver;
+
+                    break :detected true;
                 } else |err| switch (err) {
                     error.Overflow,
                     error.InvalidVersion,
@@ -564,7 +574,9 @@ pub fn resolveTargetQuery(
                 // Unimplemented, fall back to default version range.
             },
         }
-    }
+
+        break :detected false;
+    } else false;
 
     if (query.os_version_min) |min| switch (min) {
         .none => {},
@@ -621,12 +633,7 @@ pub fn resolveTargetQuery(
 
     var detected = try detectAbiAndDynamicLinker(io, arch, os, query, arena, diags);
 
-    // It's possible that we detect the native ABI, but fail to detect the OS version or were told
-    // to use the default OS version range. In that case, while we can't determine the exact native
-    // OS version, we do at least know that some ABIs require a particular OS version (by way of
-    // `std.zig.target.available_libcs`). So in this case, adjust the OS version to the minimum that
-    // we know is required.
-    if (detected.abi != query_abi and query.os_version_min == null) {
+    if (!os_version_detected and query.os_version_min == null) {
         const result_ver_range = &detected.os.version_range;
         const abi_ver_range = detected.os.tag.defaultVersionRange(arch, detected.abi).version_range;
 

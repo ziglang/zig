@@ -14,7 +14,7 @@ pub fn detect(
     io: Io,
     target_os: *Target.Os,
     diags: *std.zig.system.ResolveTargetDiagnostics,
-) std.zig.system.ResolveTargetError!void {
+) std.zig.system.ResolveTargetError!bool {
     // Drop use of osproductversion sysctl because:
     //   1. only available 10.13.4 High Sierra and later
     //   2. when used from a binary built against < SDK 11.0 it returns 10.16 and masks Big Sur 11.x version
@@ -85,10 +85,11 @@ pub fn detect(
         assert(ver.build == null);
         target_os.version_range.semver.min = ver;
         target_os.version_range.semver.max = ver;
-        return;
+        return true;
     }
 
     diags.os_version = diag orelse .{ .invalid_file = .{ .path = paths[paths.len - 1] } };
+    return false;
 }
 
 fn parseSystemVersion(buf: []const u8) !std.SemanticVersion {
