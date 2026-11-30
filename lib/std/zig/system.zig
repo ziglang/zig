@@ -922,7 +922,7 @@ fn detectAbiAndDynamicLinker(
             error.UnknownDynamicLinker => return defaultAbiAndDynamicLinker(arch, os, query),
         };
 
-        if (builtin.target.os.tag == .linux and result.abi.isMusl() and query.musl_version == null) {
+        if (builtin.target.os.tag == .linux and result.abi.isMusl()) {
             if (result.dynamic_linker.get()) |dl_path| {
                 if (try musl.detectVersion(io, arena, dl_path, diags)) |ver| {
                     result.os.version_range.linux.musl = ver;
@@ -932,7 +932,7 @@ fn detectAbiAndDynamicLinker(
             }
         }
 
-        if (builtin.target.os.tag == .linux and result.abi.isAndroid() and query.android_api_level == null) {
+        if (builtin.target.os.tag == .linux and result.abi.isAndroid()) {
             if (try android.detectApiLevel(io, arena, diags)) |api_level| {
                 result.os.version_range.linux.android = api_level;
             }
@@ -1056,7 +1056,7 @@ fn abiAndDynamicLinkerFromFile(
     if (!got_dyn_section) return error.StaticElfFile;
     if (!got_abi) return error.UnknownDynamicLinker;
 
-    if (builtin.target.os.tag == .linux and result.abi.isGnu() and query.glibc_version == null) {
+    if (builtin.target.os.tag == .linux and result.abi.isGnu()) {
         // Since glibc 2.33, the dynamic linker contains the banner string just like libc.so.6.
         if (result.dynamic_linker.get()) |dl_path| {
             if (glibc.verFromSoPath(io, .cwd(), dl_path)) |ver| {
