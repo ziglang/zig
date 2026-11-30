@@ -20,6 +20,9 @@ thread ? panic: oh no
 test.zig:6:12: 0x? in foo (test*)
     if (b) @panic("oh no");
            ^
+test.zig:3:8: 0x? in main (test*)
+    foo(true);
+       ^
 ...
 #}
 
@@ -39,5 +42,8 @@ thread ? panic: oh no
 test.zig:7:12: 0x? in foo (test*)
     if (b) @panic("oh no");
            ^
+test.zig:4:8: 0x? in main (test*)
+    foo(true);
+       ^
 ...
 #}
