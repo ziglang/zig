@@ -6597,6 +6597,7 @@ fn initHeaders(
             ehdr.phoff = 0;
             ehdr.shoff = 0;
             ehdr.flags = switch (machine) {
+                .AARCH64 => .{ .int = 0 },
                 .LOONGARCH => .{ .loongarch = .{
                     .base_abi_modifier = switch (comp.getTarget().abi.float()) {
                         .soft => .s,
@@ -6617,7 +6618,7 @@ fn initHeaders(
                     },
                 } },
                 .X86_64 => .{ .int = 0 },
-                .AARCH64, .PPC64, .RISCV => @panic(@tagName(machine)),
+                .PPC64, .RISCV => @panic(@tagName(machine)),
             };
             ehdr.ehsize = @sizeOf(ElfN.Ehdr);
             ehdr.phentsize = @sizeOf(ElfN.Phdr);
@@ -8144,7 +8145,14 @@ const PltInfo = struct {
 
     fn fromMachine(machine: EhdrMachine) PltInfo {
         return switch (machine) {
-            .AARCH64, .PPC64, .RISCV => @panic(@tagName(machine)),
+            .AARCH64 => .{
+                .got_plt = .{ .header_entries = 3 },
+                .plt_sec = null,
+                .@"align" = .@"16",
+                .entry_size = 16,
+                .header_entries = 2,
+            },
+            .PPC64, .RISCV => @panic(@tagName(machine)),
             .LOONGARCH => .{
                 .got_plt = .{ .header_entries = 2 },
                 .plt_sec = null,
@@ -12320,18 +12328,22 @@ fn updateFuncInner(
             try debug_info_ni.nextMoved(gpa, &elf.mf);
             debug_info_ni.writer(gpa, &elf.mf, &debug.info_writer);
 
-            const debug_line_ni = dwarf_func.debug_line_ni.unwrap() orelse debug_line_ni: {
-                const debug_line_ni = elf.addNodeAssumeCapacity(
-                    try elf.shndx.debug_line.node(elf).addFloatingChild(gpa, &elf.mf, .{
-                        .enable_next_moved = true,
-                        .moved = true,
-                        .next_moved = true,
-                    }),
-                    .{ .debug_line_func = dwarf_fi },
-                );
-                dwarf_func.debug_line_ni = .wrap(debug_line_ni);
-                break :debug_line_ni debug_line_ni;
-            };
+            const debug_line_ni =
+                if (dwarf_func.debug_line_ni.unwrap()) |debug_line_ni| debug_line_ni: {
+                    try debug_line_ni.nextMoved(gpa, &elf.mf);
+                    break :debug_line_ni debug_line_ni;
+                } else debug_line_ni: {
+                    const debug_line_ni = elf.addNodeAssumeCapacity(
+                        try elf.shndx.debug_line.node(elf).addFloatingChild(gpa, &elf.mf, .{
+                            .enable_next_moved = true,
+                            .moved = true,
+                            .next_moved = true,
+                        }),
+                        .{ .debug_line_func = dwarf_fi },
+                    );
+                    dwarf_func.debug_line_ni = .wrap(debug_line_ni);
+                    break :debug_line_ni debug_line_ni;
+                };
             debug_line_ni.writer(gpa, &elf.mf, &debug.line_writer);
 
             break :debug_output .{ .{ .dwarf2 = debug }, dwarf_fi };
@@ -12341,25 +12353,23 @@ fn updateFuncInner(
             inline .eh_frame, .dwarf2 => |dwarf| dwarf.deinit(),
             .none => {},
         };
-        {
-            switch (debug_output) {
-                .dwarf => unreachable,
-                .eh_frame => |wip_func| {
-                    const dwarf_func = dwarf_fi.ptr(&elf.dwarf);
-                    elf.resetNodeRelocs(dwarf_func.fde_ni.unwrap().?);
-                    try wip_func.startFde();
-                },
-                .dwarf2 => |debug| {
-                    const dwarf_func = dwarf_fi.ptr(&elf.dwarf);
-                    elf.resetNodeRelocs(dwarf_func.fde_ni.unwrap().?);
-                    try debug.wip_func.startFde();
-                    elf.resetNodeRelocs(dwarf_func.debug_line_ni.unwrap().?);
-                    try debug.startDebugLine();
-                    elf.resetNodeRelocs(dwarf_func.debug_info_ni.unwrap().?);
-                    try debug.startDebugInfo();
-                },
-                .none => {},
-            }
+        switch (debug_output) {
+            .dwarf => unreachable,
+            .eh_frame => |wip_func| {
+                const dwarf_func = dwarf_fi.ptr(&elf.dwarf);
+                elf.resetNodeRelocs(dwarf_func.fde_ni.unwrap().?);
+                try wip_func.startFde();
+            },
+            .dwarf2 => |debug| {
+                const dwarf_func = dwarf_fi.ptr(&elf.dwarf);
+                elf.resetNodeRelocs(dwarf_func.fde_ni.unwrap().?);
+                try debug.wip_func.startFde();
+                elf.resetNodeRelocs(dwarf_func.debug_line_ni.unwrap().?);
+                try debug.startDebugLine();
+                elf.resetNodeRelocs(dwarf_func.debug_info_ni.unwrap().?);
+                try debug.startDebugInfo();
+            },
+            .none => {},
         }
         elf.resetNodeRelocs(ni);
         codegen.emitFunction(
