@@ -1593,7 +1593,8 @@ pub const Value = struct {
             }
         }
 
-        /// Stores a value to a certain register. dst must be locked.
+        /// Stores a value to a certain register.
+        /// dst must be locked. dst may be unlocked after invocation.
         /// Reextends to PCS mode.
         fn matToReg(
             vi: Value.Index,
@@ -1616,7 +1617,8 @@ pub const Value = struct {
             });
             try src_mat.finish(isel);
 
-            live_vi.* = .allocating;
+            if (live_vi.* == .free)
+                live_vi.* = .allocating;
         }
 
         /// Moves the expected location to another location.
@@ -4933,9 +4935,9 @@ pub fn body(isel: *Select, air_body: []const Air.Inst.Index) codegen.Error!void 
                         );
                         {
                             const r4_lock = isel.lockReg(.r4);
-                            defer r4_lock.unlock(isel);
+                            defer if (isel.live_registers.get(.r4) == .allocating) r4_lock.unlock(isel);
                             const r5_lock = isel.lockReg(.r5);
-                            defer r5_lock.unlock(isel);
+                            defer if (isel.live_registers.get(.r5) == .allocating) r5_lock.unlock(isel);
                             try dst_vi.matToReg(isel, .{ .mod = .integer, .reg = .r4 });
                             try src_vi.matToReg(isel, .{ .mod = .integer, .reg = .r5 });
                         }
