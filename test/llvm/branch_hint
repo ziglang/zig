@@ -1,4 +1,4 @@
-#skip amdgcn-amdhsa-none-baseline-whole-llvm-debug-lld
+#skip amdgcn-amdhsa-none-gfx906-whole-llvm-debug-lld
 
 #skip nvptx-cuda-none-baseline-whole-llvm-debug-lld
 #skip nvptx-nvcl-none-baseline-whole-llvm-debug-lld
