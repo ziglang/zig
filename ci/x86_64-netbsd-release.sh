@@ -44,6 +44,7 @@ stage3-release/bin/zig build install test docs \
   --prefix stage4-release \
   --search-prefix "$PREFIX" \
   --test-timeout 2m \
+  -Dtest-runner-no-batch \
   -Dversion-string="$(stage3-release/bin/zig version)" \
   -Dtarget=$TARGET \
   -Dcpu=$MCPU \

@@ -52,6 +52,7 @@ stage3-debug\bin\zig.exe build install test docs `
   --prefix stage4-debug `
   --search-prefix "$PREFIX_PATH" `
   --test-timeout 30m `
+  -Dtest-runner-no-batch `
   -Dversion-string="$(stage3-debug\bin\zig.exe version)" `
   -Dtarget="$TARGET" `
   -Dcpu="$MCPU" `

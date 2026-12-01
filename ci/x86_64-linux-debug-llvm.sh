@@ -59,6 +59,7 @@ stage3-debug/bin/zig build install test docs \
   --search-prefix "$PREFIX" \
   --libc-runtimes "$HOME/deps/glibc-2.44-musl-1.2.6" \
   --test-timeout 12m \
+  -Dtest-runner-no-batch \
   -fqemu \
   -fwasmtime \
   -Dversion-string="$(stage3-debug/bin/zig version)" \
