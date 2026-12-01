@@ -834,6 +834,12 @@ update-protocol<span class="sgr-32m"> success</span>
     {#header_close#}
 
     {#header_open|Translating C to Zig#}
+    <p>Converting from C to Zig is not included in the language or toolchain, however, there is a
+    package available for C translation, including header files and source files, which
+    is officially supported by the <a href="https://ziglang.org/zsf/">Zig Software Foundation</a>.</p>
+    <p>Other than being officially supported, the package is not special; any third party could
+    create their own competing C-to-Zig translation package.</p>
+    <p>Usage example:</p>
     <p>TODO</p>
     {#header_close#}
     {#header_close#}
@@ -1143,7 +1149,30 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
     {#header_close#}
 
     {#header_open|Recommended Release Workflow#}
-    <p>TODO documentation</p>
+    <p>Since the build system can fetch directly from source repositories, project maintainers are
+    encouraged to take steps to prevent accidental dependencies against an unreleased version, which could lead
+    to {#link|package identity confusion|Package Identity: Fingerprint#}. This workflow offers
+    convenience to maintainers while avoiding the potential problem:</p>
+    <ol>
+      <li>In the development branch of the project source repository, set the
+      <a href="https://semver.org/">SemVer</a> prerelease string to "dev". So for example if
+      the most recently released version is <code>2.0.8</code> then set the
+      {#link|Top Level Field: version#} to <code>2.1.0-dev</code> in the development branch.
+      This will stand out in the {#link|Dependency Tree Visualization#}.</li>
+      <li>When it's time to make a release, create a release branch. For example,
+      <code>release-2.1.x</code>.</li>
+      <li>To make a release, change the {#link|Top Level Field: version#} in the commit that
+      is meant to be the release commit. In this example, set it to <code>2.1.0</code>.</li>
+      <li>Optionally make a tag in source control. It makes no difference to the Zig build
+      system.</li>
+      <li>Before adding any more commits to the release branch, add the "dev" string back to the
+      {#link|Top Level Field: version#} in a new commit. In this example it would be <code>2.1.1-dev</code>.</li>
+    </ol>
+    {#header_close#}
+
+    {#header_open|Pristine Tarball vs Fork Strategy#}
+    <p>TODO pros and cons, suggestion</p>
+    <p>TODO suggested version strategy for pristine tarball strategy</p>
     {#header_close#}
     {#header_close#}
 
@@ -1319,8 +1348,9 @@ $ tree zig-out
 
     {#header_open|Top Level Field: version#}
     <p>String. Required.</p>
-    <p><a href="https://semver.org/">semver</a></p>
+    <p><a href="https://semver.org/">SemVer</a></p>
     <p>Limited to 32 bytes.</p>
+    {#see_also|Recommended Release Workflow#}
     {#header_close#}
 
     {#header_open|Top Level Field: minimum_zig_version#}
