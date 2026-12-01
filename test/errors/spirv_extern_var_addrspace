@@ -9,6 +9,7 @@ const Block = extern struct { x: u32 };
 const RuntimeArray = @SpirvType(.{ .runtime_array = u32 });
 
 extern var implicit_addrspace: u32;
+extern var non_ptr_push: u32 addrspace(.push_constant);
 
 const many = @extern([*]addrspace(.storage_buffer) u32, .{
     .name = "many",
@@ -28,6 +29,9 @@ comptime {
     _ = implicit_addrspace;
 }
 comptime {
+    _ = non_ptr_push;
+}
+comptime {
     _ = many;
 }
 comptime {
@@ -43,11 +47,12 @@ comptime {
 #update
 #check errors {
 test.zig:4:32: error: SPIR-V extern variables require an explicit address space
-test.zig:6:22: error: extern in 'storage_buffer' address space must be a single-item pointer to a struct
-test.zig:10:28: error: extern in 'push_constant' address space must be a single-item pointer to a struct
-test.zig:11:32: error: extern in 'constant' address space must point to an opaque SPIR-V type, or to an array of one
-test.zig:15:31: error: extern symbol cannot have type '*addrspace(.storage_buffer) @SpirvType(.runtime_array, u32)'
-test.zig:15:31: note: pointer element type '@SpirvType(.runtime_array, u32)' is not extern compatible
-test.zig:15:31: note: SPIR-V runtime arrays must be the last field of an extern struct
-test.zig:15:31: note: consider enabling the 'runtime_descriptor_array' feature to use the runtime array as the extern pointee
+test.zig:5:26: error: extern in "push_constant" address space must be a single-item pointer to a struct
+test.zig:7:22: error: extern in "storage_buffer" address space must be a single-item pointer to a struct
+test.zig:11:28: error: extern in "push_constant" address space must be a single-item pointer to a struct
+test.zig:12:32: error: extern in "constant" address space must point to an opaque SPIR-V type, or to an array of one
+test.zig:16:31: error: extern symbol cannot have type '*addrspace(.storage_buffer) @SpirvType(.runtime_array, u32)'
+test.zig:16:31: note: pointer element type '@SpirvType(.runtime_array, u32)' is not extern compatible
+test.zig:16:31: note: SPIR-V runtime arrays must be the last field of an extern struct
+test.zig:16:31: note: consider enabling the 'runtime_descriptor_array' feature to use the runtime array as the extern pointee
 #}

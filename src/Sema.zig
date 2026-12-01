@@ -35,6 +35,7 @@ const ComptimeAllocIndex = InternPool.ComptimeAllocIndex;
 const Cache = std.Build.Cache;
 const LowerZon = @import("Sema/LowerZon.zig");
 const arith = @import("Sema/arith.zig");
+const spirv = @import("Sema/spirv.zig");
 const Module = @import("Module.zig");
 
 pt: Zcu.PerThread,
@@ -415,7 +416,7 @@ pub const Block = struct {
         };
     }
 
-    fn isComptime(block: Block) bool {
+    pub fn isComptime(block: Block) bool {
         return block.comptime_reason != null;
     }
 
@@ -2230,7 +2231,7 @@ pub fn setupErrorReturnTrace(sema: *Sema, block: *Block, last_arg_index: usize) 
 }
 
 /// Return the Value corresponding to a given AIR ref, or `null` if it refers to a runtime value.
-fn resolveValue(sema: *Sema, inst: Air.Inst.Ref) ?Value {
+pub fn resolveValue(sema: *Sema, inst: Air.Inst.Ref) ?Value {
     const zcu = sema.pt.zcu;
     assert(inst != .none);
 
@@ -24265,7 +24266,7 @@ fn zirFieldParentPtr(sema: *Sema, block: *Block, extended: Zir.Inst.Extended.Ins
     }
 }
 
-fn ptrSubtract(sema: *Sema, block: *Block, src: LazySrcLoc, ptr_val: Value, byte_subtract: u64, new_ty: Type) !Value {
+pub fn ptrSubtract(sema: *Sema, block: *Block, src: LazySrcLoc, ptr_val: Value, byte_subtract: u64, new_ty: Type) !Value {
     const pt = sema.pt;
     const zcu = pt.zcu;
     if (byte_subtract == 0) return pt.getCoerced(ptr_val, new_ty);
@@ -25443,33 +25444,7 @@ fn zirBuiltinExtern(
         },
     };
 
-    const target = zcu.getTarget();
-    switch (target.os.tag) {
-        .vulkan, .opengl => {
-            const pointee = switch (elem_ty.zigTypeTag(zcu)) {
-                .array => elem_ty.childType(zcu),
-                .spirv => if (elem_ty.isSpirvRuntimeArray(zcu)) elem_ty.childType(zcu) else elem_ty,
-                else => elem_ty,
-            };
-            switch (ptr_info.flags.address_space) {
-                .uniform,
-                .storage_buffer,
-                => if (ptr_info.flags.size != .one or pointee.zigTypeTag(zcu) != .@"struct") {
-                    return sema.fail(block, ty_src, "extern in '{t}' address space must be a single-item pointer to a struct", .{ptr_info.flags.address_space});
-                },
-                .push_constant => if (ptr_info.flags.size != .one or elem_ty.zigTypeTag(zcu) != .@"struct") {
-                    return sema.fail(block, ty_src, "extern in 'push_constant' address space must be a single-item pointer to a struct", .{});
-                },
-                .constant => if (target.os.tag == .vulkan and (pointee.zigTypeTag(zcu) != .spirv or pointee.isSpirvRuntimeArray(zcu))) {
-                    return sema.fail(block, ty_src, "extern in 'constant' address space must point to an opaque SPIR-V type, or to an array of one", .{});
-                },
-                else => if (elem_ty.isSpirvRuntimeArray(zcu)) {
-                    return sema.fail(block, ty_src, "SPIR-V runtime array is not allowed in the '{t}' address space", .{ptr_info.flags.address_space});
-                },
-            }
-        },
-        else => {},
-    }
+    try spirv.validateVariableLayout(sema, block, ty_src, elem_ty, ptr_info.flags.address_space, ptr_info.flags.size);
 
     // TODO: error for threadlocal functions, non-const functions, etc
 
@@ -25707,7 +25682,7 @@ fn zirRoundOpType(sema: *Sema, block: *Block, extended: Zir.Inst.Extended.InstDa
     }
 }
 
-fn requireRuntimeBlock(sema: *Sema, block: *Block, src: LazySrcLoc, runtime_src: ?LazySrcLoc) !void {
+pub fn requireRuntimeBlock(sema: *Sema, block: *Block, src: LazySrcLoc, runtime_src: ?LazySrcLoc) !void {
     if (block.isComptime()) {
         const msg, const fail_block = msg: {
             const msg = try sema.errMsg(src, "unable to evaluate comptime expression", .{});
@@ -26341,7 +26316,7 @@ fn fieldPtrLoad(
     assert(object_ptr_ty.zigTypeTag(zcu) == .pointer);
     const pointee_ty = object_ptr_ty.childType(zcu);
     if (pointee_ty.isSpirvRuntimeArray(zcu) and field_name.eqlSlice("len", ip)) {
-        return sema.analyzeSpirvRuntimeArrayLen(block, src, object_ptr, field_name_src);
+        return spirv.analyzeSpirvRuntimeArrayLen(sema, block, src, object_ptr, field_name_src);
     }
     try sema.ensureLayoutResolved(pointee_ty, src, .ptr_access);
     if (try pointee_ty.onePossibleValue(pt)) |opv| {
@@ -26559,112 +26534,11 @@ fn fieldVal(
                     .{},
                 );
             }
-            return sema.analyzeSpirvRuntimeArrayLen(block, src, object, field_name_src);
+            return spirv.analyzeSpirvRuntimeArrayLen(sema, block, src, object, field_name_src);
         },
         else => {},
     }
     return sema.failWithInvalidFieldAccess(block, src, object_ty, field_name);
-}
-
-fn analyzeSpirvRuntimeArrayLen(
-    sema: *Sema,
-    block: *Block,
-    src: LazySrcLoc,
-    runtime_array_ptr: Air.Inst.Ref,
-    src_for_err: LazySrcLoc,
-) CompileError!Air.Inst.Ref {
-    const pt = sema.pt;
-    const zcu = pt.zcu;
-    const ip = &zcu.intern_pool;
-
-    const struct_operand: Air.Inst.Ref, const field_index: u32 = sf: {
-        if (runtime_array_ptr.toIndex()) |inst| {
-            const tag = sema.air_instructions.items(.tag)[@backingInt(inst)];
-            const data = sema.air_instructions.items(.data)[@backingInt(inst)];
-            switch (tag) {
-                .struct_field_ptr => {
-                    const extra = sema.getTmpAir().extraData(Air.StructField, data.ty_pl.payload).data;
-                    break :sf .{ extra.struct_operand, extra.field_index };
-                },
-                .struct_field_ptr_index_0 => break :sf .{ data.ty_op.operand, 0 },
-                .struct_field_ptr_index_1 => break :sf .{ data.ty_op.operand, 1 },
-                .struct_field_ptr_index_2 => break :sf .{ data.ty_op.operand, 2 },
-                .struct_field_ptr_index_3 => break :sf .{ data.ty_op.operand, 3 },
-                else => {},
-            }
-        }
-
-        const ptr_val = sema.resolveValue(runtime_array_ptr) orelse return sema.fail(
-            block,
-            src_for_err,
-            "'len' field on a SPIR-V runtime_array requires direct struct field access",
-            .{},
-        );
-        const ptr_key = ip.indexToKey(ptr_val.toIntern()).ptr;
-        if (ptr_key.base_addr == .field and ptr_key.byte_offset == 0) {
-            const field = ptr_key.base_addr.field;
-            break :sf .{ .fromIntern(field.base), @intCast(field.index) };
-        }
-
-        const parent_ty: Type = switch (ptr_key.base_addr) {
-            .nav => |nav| .fromInterned(ip.getNav(nav).resolved.?.type),
-            .uav => |uav| .fromInterned(ip.typeOf(uav.val)),
-            .comptime_alloc,
-            .comptime_field,
-            .eu_payload,
-            .opt_payload,
-            .arr_elem,
-            .field,
-            .int,
-            => return sema.fail(
-                block,
-                src_for_err,
-                "'len' field on a SPIR-V runtime_array requires direct struct field access",
-                .{},
-            ),
-        };
-        if (parent_ty.zigTypeTag(zcu) != .@"struct") return sema.fail(
-            block,
-            src_for_err,
-            "'len' field on a SPIR-V runtime_array requires the array to be a struct field",
-            .{},
-        );
-
-        const field_ptr_info = ip.indexToKey(ptr_key.ty).ptr_type;
-        const rtarr_ty_ip = field_ptr_info.child;
-        const struct_obj = ip.loadStructType(parent_ty.toIntern());
-        const field_idx: u32 = for (struct_obj.field_types.get(ip), 0..) |field_ty_ip, i| {
-            if (field_ty_ip == rtarr_ty_ip and
-                struct_obj.field_offsets.get(ip)[i] == ptr_key.byte_offset)
-            {
-                break @intCast(i);
-            }
-        } else unreachable;
-        const struct_ptr_ty = try pt.ptrType(.{
-            .child = parent_ty.toIntern(),
-            .flags = field_ptr_info.flags,
-        });
-        const struct_ptr_val = try sema.ptrSubtract(
-            block,
-            src_for_err,
-            ptr_val,
-            ptr_key.byte_offset,
-            struct_ptr_ty,
-        );
-        break :sf .{ .fromIntern(struct_ptr_val.toIntern()), field_idx };
-    };
-
-    try sema.requireRuntimeBlock(block, src, null);
-    return block.addInst(.{
-        .tag = .spirv_runtime_array_len,
-        .data = .{ .ty_pl = .{
-            .ty = .u32,
-            .payload = try sema.addExtra(Air.StructField{
-                .struct_operand = struct_operand,
-                .field_index = field_index,
-            }),
-        } },
-    });
 }
 
 fn fieldPtr(
@@ -30423,22 +30297,6 @@ fn errorCastUnchecked(
     return block.addTyOp(.error_cast, dest_ty, inst);
 }
 
-fn checkSpirvSliceAllowed(
-    sema: *Sema,
-    block: *Block,
-    src: LazySrcLoc,
-    address_space: std.lang.AddressSpace,
-) CompileError!void {
-    const zcu = sema.pt.zcu;
-    const target = zcu.getTarget();
-
-    if (!target.cpu.arch.isSpirv()) return;
-    if (block.isComptime()) return;
-
-    if (!target_util.addrSpaceIsLogical(target, address_space)) return;
-    return sema.fail(block, src, "cannot construct slice from logical address space '{t}'", .{address_space});
-}
-
 fn coerceArrayPtrToSlice(
     sema: *Sema,
     block: *Block,
@@ -30464,7 +30322,7 @@ fn coerceArrayPtrToSlice(
         } });
         return Air.internedToRef(slice_val);
     }
-    try sema.checkSpirvSliceAllowed(block, inst_src, dest_ty.ptrInfo(zcu).flags.address_space);
+    try spirv.checkSliceAllowed(sema, block, inst_src, dest_ty.ptrInfo(zcu).flags.address_space);
     try sema.requireRuntimeBlock(block, inst_src, null);
     const src_array_ty = inst_ty.childType(zcu);
     const src_elem_ty = src_array_ty.childType(zcu);
@@ -31867,7 +31725,7 @@ fn analyzeSlice(
     }
 
     try sema.ensureLayoutResolved(elem_ty, src, .ptr_access);
-    try sema.checkSpirvSliceAllowed(block, src, slice_ty.ptrInfo(zcu).flags.address_space);
+    try spirv.checkSliceAllowed(sema, block, src, slice_ty.ptrInfo(zcu).flags.address_space);
 
     const ptr = if (slice_ty.isSlice(zcu))
         try sema.analyzeSlicePtr(block, ptr_src, ptr_or_slice, slice_ty)
@@ -35355,6 +35213,17 @@ pub fn resolveNavPtrModifiers(
         if (zir_decl.is_threadlocal and @"addrspace" != .private and target.os.tag == .vulkan) {
             return sema.fail(block, addrspace_src, "threadlocal variables with address space '{t}' are not supported on {t}", .{ @"addrspace", target.os.tag });
         }
+    }
+
+    if (zir_decl.linkage == .@"extern") {
+        try spirv.validateVariableLayout(
+            sema,
+            block,
+            block.src(.{ .node_offset_var_decl_ty = .zero }),
+            nav_ty,
+            @"addrspace",
+            .one,
+        );
     }
 
     return .{

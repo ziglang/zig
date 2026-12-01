@@ -47,8 +47,8 @@ export fn main() callconv(.{ .spirv_fragment = .{} }) void {
 #}
 #update
 #check errors {
-test.zig:7:19: error: SPIR-V runtime array is not allowed in the 'input' address space
-test.zig:8:19: error: extern in 'uniform' address space must be a single-item pointer to a struct
-test.zig:9:19: error: extern in 'storage_buffer' address space must be a single-item pointer to a struct
-test.zig:10:19: error: extern in 'constant' address space must point to an opaque SPIR-V type, or to an array of one
+test.zig:7:19: error: SPIR-V runtime array is not allowed in the "input" address space
+test.zig:8:19: error: extern in "uniform" address space must be a single-item pointer to a struct
+test.zig:9:19: error: extern in "storage_buffer" address space must be a single-item pointer to a struct
+test.zig:10:19: error: extern in "constant" address space must point to an opaque SPIR-V type, or to an array of one
 #}

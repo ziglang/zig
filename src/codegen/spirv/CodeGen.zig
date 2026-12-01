@@ -40,12 +40,8 @@ tracked_allocas: std.AutoHashMapUnmanaged(Id, ?Id) = .empty,
 loop_switches: std.AutoHashMapUnmanaged(Air.Inst.Index, LoopSwitch) = .empty,
 id_scratch: std.ArrayList(Id) = .empty,
 
-fn hasInt64(target: *const std.Target) bool {
-    return target.cpu.arch == .spirv64 or target.cpu.has(.spirv, .int64);
-}
-
 fn bigIntBits(cg: *const CodeGen) u16 {
-    return if (hasInt64(cg.zcu.getTarget())) 64 else 32;
+    return if (target_util.supportsIntWidth(cg.zcu.getTarget(), 64)) 64 else 32;
 }
 
 fn limbType(cg: *const CodeGen) Type {
@@ -497,17 +493,11 @@ pub fn opaqueType(cg: *CodeGen, comptime fmt: []const u8, args: anytype) !Id {
 pub fn backingIntBits(cg: *const CodeGen, bits: u16) struct { u16, bool } {
     assert(bits != 0);
     const target = cg.zcu.getTarget();
-    const ints = [_]struct { bits: u16, enabled: bool }{
-        .{ .bits = 8, .enabled = target.cpu.has(.spirv, .int8) },
-        .{ .bits = 16, .enabled = target.cpu.has(.spirv, .int16) },
-        .{ .bits = 32, .enabled = true },
-        .{ .bits = 64, .enabled = hasInt64(target) },
-    };
-
-    for (ints) |int| {
-        if (bits <= int.bits and int.enabled) return .{ int.bits, false };
+    for ([_]u16{ 8, 16, 32, 64 }) |width| {
+        if (bits <= width and target_util.supportsIntWidth(target, width)) {
+            return .{ width, false };
+        }
     }
-
     return .{ std.mem.alignForward(u16, bits, cg.bigIntBits()), true };
 }
 
@@ -3824,7 +3814,7 @@ fn pointeeType(cg: *CodeGen, as: std.lang.AddressSpace, ty: Type, is_block_root:
     return if (cg.needsLayout(as, ty))
         cg.layoutType(ty, is_block_root)
     else
-        cg.resolveType(ty, .indirect);
+        cg.resolveType(ty, if (as == .input and ty.toIntern() == .bool_type) .direct else .indirect);
 }
 
 fn convertLayout(cg: *CodeGen, dst_ty_id: Id, src_id: Id, src_ty_id: Id) !Id {
@@ -3841,11 +3831,16 @@ fn convertLayout(cg: *CodeGen, dst_ty_id: Id, src_id: Id, src_ty_id: Id) !Id {
 fn load(cg: *CodeGen, value_ty: Type, ptr_id: Id, options: MemoryOptions) !Id {
     const zcu = cg.zcu;
     const alignment: u32 = @intCast(value_ty.abiAlignment(zcu).toByteUnits().?);
-    const bare_ty_id = try cg.resolveType(value_ty, .indirect);
+    const repr: Repr = repr: {
+        if (options.ptr_address_space == .input and value_ty.toIntern() == .bool_type) break :repr .direct;
+        break :repr .indirect;
+    };
+    const bare_ty_id = try cg.resolveType(value_ty, repr);
     const load_ty_id = if (cg.needsLayout(options.ptr_address_space, value_ty))
         try cg.layoutType(value_ty, cg.block_var_ids.contains(ptr_id))
     else
         bare_ty_id;
+
     const loaded_id = cg.allocId();
     try cg.body.emit(cg.gpa, .OpLoad, .{
         .id_result_type = load_ty_id,
@@ -3856,6 +3851,8 @@ fn load(cg: *CodeGen, value_ty: Type, ptr_id: Id, options: MemoryOptions) !Id {
             .aligned = .{ .literal_integer = alignment },
         },
     });
+    if (repr == .direct) return loaded_id;
+
     const result_id = try cg.convertLayout(bare_ty_id, loaded_id, load_ty_id);
     return try cg.convertToDirect(value_ty, result_id);
 }
@@ -4632,7 +4629,7 @@ fn airMulOverflow(cg: *CodeGen, inst: Air.Inst.Index) !?Id {
     //   of the result too.
 
     const target = cg.zcu.getTarget();
-    const largest_int_bits: u16 = if (hasInt64(target)) 64 else 32;
+    const largest_int_bits: u16 = if (target_util.supportsIntWidth(target, 64)) 64 else 32;
     // If non-null, the number of bits that the multiplication should be performed in. If
     // null, we have to use wide multiplication.
     const maybe_op_ty_bits: ?u16 = switch (info.bits) {
@@ -7965,7 +7962,7 @@ fn airPtrElemPtr(cg: *CodeGen, inst: Air.Inst.Index) !?Id {
     const elem_ty = src_ptr_ty.indexableElem(zcu);
     const ptr_id = try cg.resolve(bin_op.lhs);
 
-    assert(elem_ty.hasRuntimeBits(zcu));
+    assert(elem_ty.hasRuntimeBits(zcu) or elem_ty.zigTypeTag(zcu) == .spirv);
 
     const index_id = try cg.resolve(bin_op.rhs);
     return try cg.ptrElemPtr(

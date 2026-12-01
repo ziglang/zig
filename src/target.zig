@@ -700,6 +700,17 @@ pub fn addrSpaceIsLogical(target: *const std.Target, as: AddressSpace) bool {
     };
 }
 
+pub fn supportsIntWidth(target: *const std.Target, bits: u16) bool {
+    if (target.cpu.arch.isSpirv()) return switch (bits) {
+        8 => target.cpu.has(.spirv, .int8),
+        16 => target.cpu.has(.spirv, .int16),
+        32 => true,
+        64 => target.cpu.arch == .spirv64 or target.cpu.has(.spirv, .int64),
+        else => false,
+    };
+    return true;
+}
+
 pub fn llvmMachineAbi(target: *const std.Target) ?[:0]const u8 {
     return switch (target.cpu.arch) {
         .aarch64, .aarch64be => if (target.abi.float() == .soft)

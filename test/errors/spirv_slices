@@ -23,8 +23,8 @@ export fn b() void {
 #}
 #update
 #check errors {
-test.zig:3:16: error: cannot construct slice from logical address space 'generic'
-test.zig:14:11: error: cannot construct slice from logical address space 'generic'
+test.zig:3:16: error: cannot construct slice from logical address space "generic"
+test.zig:14:11: error: cannot construct slice from logical address space "generic"
 #}
 
 #zig build-obj {
@@ -34,6 +34,6 @@ test.zig:14:11: error: cannot construct slice from logical address space 'generi
 #}
 #update
 #check errors {
-test.zig:3:16: error: cannot construct slice from logical address space 'generic'
-test.zig:14:11: error: cannot construct slice from logical address space 'generic'
+test.zig:3:16: error: cannot construct slice from logical address space "generic"
+test.zig:14:11: error: cannot construct slice from logical address space "generic"
 #}
