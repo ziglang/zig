@@ -48,16 +48,17 @@ comptime {
         symbol(&memrchr, "memrchr");
         symbol(&mempcpy, "mempcpy");
 
-        symbol(&__strcoll_l, "__strcoll_l");
-        symbol(&__strxfrm_l, "__strxfrm_l");
-        symbol(&__strcoll_l, "strcoll_l");
-        symbol(&__strxfrm_l, "strxfrm_l");
+        symbol(&strcoll_l, "strcoll_l");
+        symbol(&strxfrm_l, "strxfrm_l");
 
-        // These symbols are not in the public ABI of musl. However it depends on these exports internally.
+        // These symbols are not in the public ABI of musl, however, it depends on these exports
+        // internally. Once the internal dependencies are eliminated, these exports can be removed.
         symbol(&stpcpy, "__stpcpy");
         symbol(&stpncpy, "__stpncpy");
         symbol(&strchrnul, "__strchrnul");
         symbol(&memrchr, "__memrchr");
+        symbol(&strcoll_l, "__strcoll_l");
+        symbol(&strxfrm_l, "__strxfrm_l");
     }
 
     if (builtin.target.isMinGW()) {
@@ -121,21 +122,20 @@ fn strcoll(a: [*:0]const c_char, b: [*:0]const c_char) callconv(.c) c_int {
     return strcmp(a, b);
 }
 
-fn __strcoll_l(a: [*:0]const c_char, b: [*:0]const c_char, locale: *anyopaque) callconv(.c) c_int {
+fn strcoll_l(a: [*:0]const c_char, b: [*:0]const c_char, locale: *anyopaque) callconv(.c) c_int {
     _ = locale;
     return strcoll(a, b);
 }
 
-// NOTE: If 'max' is 0, 'dst' is allowed to be a null pointer
-fn strxfrm(noalias dst: ?[*]c_char, noalias src: [*:0]const c_char, max: usize) callconv(.c) usize {
-    const src_len = std.mem.len(@as([*:0]const u8, @ptrCast(src)));
-    if (src_len < max) @memcpy(dst.?[0 .. src_len + 1], src[0 .. src_len + 1]);
-    return src_len;
+fn strxfrm(noalias dest: ?[*]c_char, noalias src: [*:0]const c_char, n: usize) callconv(.c) usize {
+    const l = std.c.strlen(src);
+    if (n > l) _ = std.c.strcpy(dest.?, src);
+    return l;
 }
 
-fn __strxfrm_l(noalias dst: ?[*]c_char, noalias src: [*:0]const c_char, max: usize, locale: *anyopaque) callconv(.c) usize {
+fn strxfrm_l(noalias dest: ?[*]c_char, noalias src: [*:0]const c_char, n: usize, locale: *anyopaque) callconv(.c) usize {
     _ = locale;
-    return strxfrm(dst, src, max);
+    return strxfrm(dest, src, n);
 }
 
 fn strchr(str: [*:0]const c_char, value: c_int) callconv(.c) ?[*:0]c_char {
