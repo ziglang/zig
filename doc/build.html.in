@@ -1202,6 +1202,26 @@ $ tree zig-out
     {#header_close#}
 
     {#header_open|Step Reference#}
+    {#header_open|Archive#}
+    <p><a href="../std/#std.Build.Step.Archive">API Documentation</a></p>
+    <p>Creates a tar or zip archive.</p>
+    <p>Currently supported formats:</p>
+    <ul>
+      <li>.tar</li>
+      <li>.tar.gz</li>
+    </ul>
+    <p>Tracking issues for other archive formats:</p>
+    <ul>
+      <li><a href="TODO">zip</a></li>
+      <li><a href="TODO">xz</a></li>
+      <li><a href="TODO">zstd</a></li>
+    </ul>
+    <p>Usage examples:</p>
+    <ul>
+      <li>{#link|Dealing With One or More Generated Files#}</li>
+    </ul>
+    {#header_close#}
+
     {#header_open|Compile#}
     <p>TODO documentation</p>
     {#header_close#}
@@ -1251,7 +1271,13 @@ $ tree zig-out
     {#header_close#}
 
     {#header_open|WriteFile#}
-    <p>TODO documentation</p>
+    <p><a href="../std/#std.Build.Step.WriteFile">API Documentation</a></p>
+    <p>Creates a directory inside the local cache which has a set of files that have either been
+    generated during the build, copied from the source package, or provided by configuration.</p>
+    <p>Usage examples:</p>
+    <ul>
+      <li>{#link|Dealing With One or More Generated Files#}</li>
+    </ul>
     {#header_close#}
     {#header_close#}
 
