@@ -734,13 +734,28 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                             .x25519 => &key_share.x25519_kp.public_key,
                             else => return error.TlsIllegalParameter,
                         };
+                        const empty_cert_msg = int(u24, 0);
+                        const cert_message = .{@backingInt(tls.HandshakeType.certificate)} ++ int(u24, empty_cert_msg.len) ++ empty_cert_msg;
 
-                        const client_key_exchange_prefix = .{@backingInt(tls.ContentType.handshake)} ++
+                        const client_key_exchange_cleartext = &cleartext_bufs[cert_buf_index % 2];
+                        var client_key_exchange_writer: std.Io.Writer = .fixed(client_key_exchange_cleartext);
+                        const message_len = public_key_bytes.len + 5 + if (cert_request_recieved) cert_message.len else 0;
+
+                        const header_buf = .{@backingInt(tls.ContentType.handshake)} ++
                             int(u16, @backingInt(tls.ProtocolVersion.tls_1_2)) ++
-                            int(u16, @intCast(public_key_bytes.len + 5)) ++ // record length
+                            int(u16, @intCast(message_len));
+                        try client_key_exchange_writer.writeAll(&header_buf);
+
+                        if (cert_request_recieved) {
+                            try client_key_exchange_writer.writeAll(&cert_message);
+                        }
+                        const client_key_exchange =
                             .{@backingInt(tls.HandshakeType.client_key_exchange)} ++
                             int(u24, @intCast(public_key_bytes.len + 1)) ++ // handshake message length
                             .{@as(u8, @intCast(public_key_bytes.len))}; // public key length
+                        try client_key_exchange_writer.writeAll(&client_key_exchange);
+                        const client_key_exchange_prefix = client_key_exchange_writer.buffered();
+
                         const client_change_cipher_spec_msg = .{@backingInt(tls.ContentType.change_cipher_spec)} ++
                             int(u16, @backingInt(tls.ProtocolVersion.tls_1_2)) ++
                             array(u16, tls.ChangeCipherSpecType, .{.change_cipher_spec});
@@ -805,7 +820,7 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                                     pv.app_cipher.client_write_key,
                                 );
                                 var all_msgs_vec: [4][]const u8 = .{
-                                    &client_key_exchange_prefix,
+                                    client_key_exchange_prefix,
                                     public_key_bytes,
                                     &client_change_cipher_spec_msg,
                                     &client_verify_msg,
@@ -819,7 +834,6 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                         handshake_state = .finished;
                     },
                     .certificate_request => {
-                        if (cipher_state != .handshake) return error.TlsUnexpectedMessage;
                         if (cert_request_recieved) return error.TlsUnexpectedMessage;
 
                         switch (handshake_cipher) {
@@ -827,32 +841,19 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                         }
                         switch (tls_version) {
                             .tls_1_3 => {
+                                if (cipher_state != .handshake) return error.TlsUnexpectedMessage;
                                 if (handshake_state != .certificate) return error.TlsUnexpectedMessage;
 
                                 try hsd.ensure(1);
                                 const context_len = hsd.decode(u8);
                                 // For handshake, the context SHALL be empty per 4.3.2
                                 if (context_len != 0) return error.TlsIllegalParameter;
-
-                                const empty_cert_msg = .{0} ++ int(u24, 0);
-
-                                const cert_handshake = .{
-                                    @backingInt(tls.HandshakeType.certificate),
-                                } ++
-                                 int(u24, empty_cert_msg.len)
-                                 ++ empty_cert_msg;
-
-                                try output.writeAll(&cert_handshake);
                             },
                             .tls_1_2 => {
                                 // Must come after server key exchange, which moves to the server hello done state.
                                 // https://www.rfc-editor.org/info/rfc5246/#section-7.4.4
+                                if (cipher_state != .cleartext) return error.TlsUnexpectedMessage;
                                 if (handshake_state != .server_hello_done) return error.TlsUnexpectedMessage;
-                                const cert_msg = .{
-                                    @backingInt(tls.HandshakeType.certificate),
-                                } ++ int(u24, 3) ++
-                                    int(u24, 0); // Empty certificate list
-                                try output.writeAll(&cert_msg);
                             },
                             else => return error.TlsUnexpectedMessage,
                         }
@@ -895,27 +896,47 @@ pub fn init(input: *Reader, output: *Writer, options: Options) InitError!Client 
                                     p.transcript_hash.update(wrapped_handshake);
                                     const expected_server_verify_data = tls.hmac(P.Hmac, &finished_digest, pv.server_finished_key);
                                     if (!std.crypto.timing_safe.eql([P.Hmac.mac_length]u8, expected_server_verify_data, hsd.array(P.Hmac.mac_length).*)) return error.TlsDecryptError;
-                                    const handshake_hash = p.transcript_hash.finalResult();
-                                    const verify_data = tls.hmac(P.Hmac, &handshake_hash, pv.client_finished_key);
-                                    const out_cleartext = .{@backingInt(tls.HandshakeType.finished)} ++
-                                        array(u24, u8, verify_data) ++
-                                        .{@backingInt(tls.ContentType.handshake)};
 
-                                    const wrapped_len = out_cleartext.len + P.AEAD.tag_length;
+                                    const handshake_hash = p.transcript_hash.peek();
 
-                                    var finished_msg = .{@backingInt(tls.ContentType.application_data)} ++
-                                        int(u16, @backingInt(tls.ProtocolVersion.tls_1_2)) ++
-                                        array(u16, u8, @as([wrapped_len]u8, undefined));
+                                    const cleartext = txt: {
+                                        const cleartext_buf = &cleartext_bufs[cert_buf_index % 2];
+                                        var cleartext_writer: std.Io.Writer = .fixed(cleartext_buf);
+
+                                        const empty_cert_msg = .{0} ++ int(u24, 0);
+                                        const cert_message = .{@backingInt(tls.HandshakeType.certificate)} ++ int(u24, empty_cert_msg.len) ++ empty_cert_msg;
+
+                                        if (cert_request_recieved) {
+                                            p.transcript_hash.update(&cert_message);
+                                            try cleartext_writer.writeAll(&cert_message);
+                                        }
+                                        const data_hash = p.transcript_hash.finalResult();
+                                        const verify_data = tls.hmac(P.Hmac, &data_hash, pv.client_finished_key);
+                                        const finished_cleartext = .{@backingInt(tls.HandshakeType.finished)} ++
+                                            array(u24, u8, verify_data) ++
+                                            .{@backingInt(tls.ContentType.handshake)};
+                                        try cleartext_writer.writeAll(&finished_cleartext);
+                                        break :txt cleartext_writer.buffered();
+                                    };
+
+                                    const finished_msg_buf = &cleartext_bufs[cert_buf_index + 1 % 2];
+                                    var finished_msg_writer: std.Io.Writer = .fixed(finished_msg_buf);
+
+                                    const header_buf = .{@backingInt(tls.ContentType.application_data)} ++ int(u16, @backingInt(tls.ProtocolVersion.tls_1_2)) ++ int(u16, @intCast(cleartext.len + P.AEAD.tag_length));
+                                    try finished_msg_writer.writeAll(&header_buf);
+                                    try finished_msg_writer.splatByteAll(undefined, cleartext.len);
+
+                                    const auth_tag = try finished_msg_writer.writableArray(P.AEAD.tag_length);
+                                    const finished_msg = finished_msg_writer.buffered();
 
                                     const ad = finished_msg[0..tls.record_header_len];
-                                    const ciphertext = finished_msg[tls.record_header_len..][0..out_cleartext.len];
-                                    const auth_tag = finished_msg[finished_msg.len - P.AEAD.tag_length ..];
+                                    const ciphertext = finished_msg[tls.record_header_len..][0..cleartext.len];
                                     const nonce = pv.client_handshake_iv;
-                                    P.AEAD.encrypt(ciphertext, auth_tag, &out_cleartext, ad, nonce, pv.client_handshake_key);
+                                    P.AEAD.encrypt(ciphertext, auth_tag, cleartext, ad, nonce, pv.client_handshake_key);
 
                                     var all_msgs_vec: [2][]const u8 = .{
                                         &client_change_cipher_spec_msg,
-                                        &finished_msg,
+                                        finished_msg,
                                     };
                                     try output.writeVecAll(&all_msgs_vec);
                                     try output.flush();
