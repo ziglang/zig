@@ -38,9 +38,7 @@ pub fn parse(comptime FT: type, s: []const u8) ParseError!FT {
             return if (engine.parseInfOrNan(F, s[i..])) |f| withSign(is_negative, f) else err;
         };
 
-        // Equivalent to floor(log10(floatMax(F))) + 1 for all zig floating point types.
-        // musl incorrectly computes log10 where the target c_longdouble is 128 bits, returning inf
-        // and causing a compile error.
+        // Equivalent to floor(log10(floatMax(F))) + 1. https://codeberg.org/ziglang/zig/issues/37794.
         const max_exp10: comptime_int = comptime engine.log10Pow2(std.math.floatExponentMax(F) + 1) + 1;
         const min_exp_subnormal = std.math.floatExponentMin(F) - std.math.floatFractionalBits(F) - 1;
         const min_exp10: comptime_int = @floor(min_exp_subnormal * @log10(2.0)) - engine.max_digits10;
