@@ -325,8 +325,7 @@ pub const aarch64 = struct {
                 }
             }
 
-            info.variant |= @as(u8, @intCast(@as(u4, @truncate(midr >> 20)))) << 4;
-            info.variant |= @as(u4, @truncate(midr));
+            info.variant = @as(u4, @truncate(midr >> 20));
             info.architecture = @as(u4, @truncate(midr >> 16));
         }
 

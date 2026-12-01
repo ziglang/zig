@@ -143,7 +143,7 @@ const aarch64 = struct {
             return if (maybe_model) |m| m.toCpu(arch) else null;
         };
 
-        return @import("arm.zig").aarch64.detectFeatures(
+        return std.zig.system.arm.aarch64.detectFeatures(
             arch,
             maybe_model orelse std.Target.Cpu.Model.generic(arch).?,
             registers,
