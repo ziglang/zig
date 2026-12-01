@@ -59,9 +59,11 @@ const aarch64 = struct {
         );
     }
 
-    pub fn detectCpuAndFeatures(arch: Target.Cpu.Arch) ?Target.Cpu {
-        const registers = [12]u64{
-            mrs("MIDR_EL1"),
+    pub fn detectCpuAndFeatures(io: Io, arch: Target.Cpu.Arch) ?Target.Cpu {
+        // Using `MIDR_EL1` makes model detection non-deterministic on big.LITTLE systems.
+        const model = arm.detectCpu(io, arch) orelse Target.Cpu.Model.generic(arch).?;
+
+        const registers = [11]u64{
             mrs("ID_AA64PFR0_EL1"),
             mrs("ID_AA64PFR1_EL1"),
             mrs("ID_AA64DFR0_EL1"),
@@ -75,7 +77,7 @@ const aarch64 = struct {
             mrs("ID_AA64MMFR2_EL1"),
         };
 
-        return std.zig.system.arm.aarch64.detectCpuAndFeatures(arch, registers);
+        return std.zig.system.arm.aarch64.detectFeatures(arch, model, registers);
     }
 };
 
@@ -162,10 +164,34 @@ const arm = struct {
             \\CPU part        : 0xd08
             \\CPU revision    : 3
         );
+
+        try testParser(CpuinfoParser, .aarch64, &Target.aarch64.cpu.cortex_a78c,
+            \\processor       : 0
+            \\BogoMIPS        : 38.40
+            \\Features        : fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp
+            \\CPU implementer : 0x41
+            \\CPU architecture: 8
+            \\CPU variant     : 0x1
+            \\CPU part        : 0xd4b
+            \\CPU revision    : 0
+            \\
+            \\processor       : 4
+            \\BogoMIPS        : 38.40
+            \\Features        : fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp
+            \\CPU implementer : 0x41
+            \\CPU architecture: 8
+            \\CPU variant     : 0x1
+            \\CPU part        : 0xd4c
+            \\CPU revision    : 0
+        );
+    }
+
+    pub fn detectCpu(io: Io, arch: Target.Cpu.Arch) ?*const Target.Cpu.Model {
+        return parseCpuInfo(CpuinfoParser, io, arch);
     }
 
     pub fn detectCpuAndFeatures(io: Io, arch: Target.Cpu.Arch) ?Target.Cpu {
-        return (parseCpuInfo(CpuinfoParser, io, arch) orelse return null).toCpu(arch);
+        return (detectCpu(io, arch) orelse return null).toCpu(arch);
     }
 };
 
@@ -793,7 +819,7 @@ const sparc = struct {
 pub fn detectCpuAndFeatures(io: Io) ?Target.Cpu {
     const current_arch = builtin.cpu.arch;
     return switch (current_arch) {
-        .aarch64, .aarch64be => aarch64.detectCpuAndFeatures(current_arch),
+        .aarch64, .aarch64be => aarch64.detectCpuAndFeatures(io, current_arch),
         .arm, .armeb, .thumb, .thumbeb => arm.detectCpuAndFeatures(io, current_arch),
         .csky => csky.detectCpuAndFeatures(io, current_arch),
         .m68k => m68k.detectCpuAndFeatures(io, current_arch),
