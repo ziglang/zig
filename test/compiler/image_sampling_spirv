@@ -1,11 +1,13 @@
 #require no-matrix
 #zig build-exe {
 --name test
--target spirv32-vulkan -fno-llvm
+-target spirv32-vulkan -mcpu vulkan_v1_2+runtime_descriptor_array+sampled_image_array_dynamic_indexing -fno-llvm
 -Mroot=test.zig
 #}
 
 #write test.zig {
+const spirv = @import("std").spirv;
+
 pub const Image = @SpirvType(.{ .image = .{
     .usage = .{ .sampled = f32 },
     .format = .unknown,
@@ -24,23 +26,19 @@ const image_in = @extern(*addrspace(.constant) const SampledImage, .{
 const uv_in = @extern(*addrspace(.input) @Vector(2, f32), .{ .name = "uv", .decoration = .{ .location = 0 } });
 const color_out = @extern(*addrspace(.output) @Vector(4, f32), .{ .name = "color", .decoration = .{ .location = 0 } });
 
-export fn main() callconv(.{ .spirv_fragment = .{} }) void {
-    color_out.* = imageSample(image_in, uv_in.*);
+export fn sampleImage() callconv(.{ .spirv_fragment = .{} }) void {
+    color_out.* = spirv.image.sample(image_in, uv_in.*);
 }
 
-fn imageSample(
-    sampled_image: *addrspace(.constant) const SampledImage,
-    uv: @Vector(2, f32),
-) @Vector(4, f32) {
-    return asm volatile (
-        \\%loaded_sampler = OpLoad %SampledImage %sampled_image
-        \\%ret            = OpImageSampleImplicitLod %Result %loaded_sampler %uv
-        : [ret] "" (-> @Vector(4, f32)),
-        : [SampledImage] "t" (SampledImage),
-          [sampled_image] "" (sampled_image),
-          [Result] "t" (@Vector(4, f32)),
-          [uv] "" (uv),
-    );
+const ImageArray = @SpirvType(.{ .runtime_array = SampledImage });
+const images = @extern(*addrspace(.constant) const ImageArray, .{
+    .name = "images",
+    .decoration = .{ .descriptor = .{ .set = 2, .binding = 1 } },
+});
+const image_index = @extern(*addrspace(.input) const u32, .{ .name = "image_index", .decoration = .{ .flat = 1 } });
+
+export fn sampleImageArray() callconv(.{ .spirv_fragment = .{} }) void {
+    color_out.* = spirv.image.sample(&images[image_index.*], uv_in.*);
 }
 #}
 #update
