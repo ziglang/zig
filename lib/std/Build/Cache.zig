@@ -19,9 +19,10 @@ gpa: Allocator,
 io: Io,
 manifest_dir: Io.Dir,
 hash: HashHelper = .{},
-/// This value is accessed from multiple threads, protected by mutex.
+
+/// This value is accessed from multiple threads, protected by `timestamp_mutex`.
 recent_problematic_timestamp: Io.Timestamp = .zero,
-mutex: Io.Mutex = .init,
+timestamp_mutex: Io.Mutex = .init,
 
 /// A set of strings such as the zig library directory or project source root, which
 /// are stripped from the file paths before putting into the cache. They
@@ -33,9 +34,29 @@ prefixes_len: usize = 0,
 /// Used to identify prefixes. References external memory.
 cwd: []const u8,
 
+/// Whether to memoize computed digests in `digests` to be reused across
+/// different `Manifest`s. If `true`, calling `deinit` is required to free the
+/// associated memory.
+memoize_digests: bool = false,
+digests_mutex: Io.Mutex = .init,
+/// Used for paths in `digests`.
+digests_arena: std.heap.ArenaAllocator.State = .init,
+digests: std.HashMapUnmanaged(
+    PrefixedPath,
+    MemoizedDigest,
+    PrefixedPath.Context,
+    std.hash_map.default_max_load_percentage,
+) = .empty,
+
 pub const Path = @import("Cache/Path.zig");
 pub const Directory = @import("Cache/Directory.zig");
 pub const DepTokenizer = @import("Cache/DepTokenizer.zig");
+
+/// Only needs to be called if `memoize_digests` is `true`.
+pub fn deinit(cache: *Cache) void {
+    cache.digests.deinit(cache.gpa);
+    cache.digests_arena.promote(cache.gpa).deinit();
+}
 
 pub fn addPrefix(cache: *Cache, directory: Directory) void {
     cache.prefixes_buffer[cache.prefixes_len] = directory;
@@ -61,6 +82,21 @@ const PrefixIndex = u3;
 const PrefixedPath = struct {
     prefix: PrefixIndex,
     sub_path: []const u8,
+
+    const Context = struct {
+        pub fn hash(_: Context, key: PrefixedPath) u64 {
+            return std.hash.Wyhash.hash(key.prefix, key.sub_path);
+        }
+
+        pub fn eql(_: Context, a: PrefixedPath, b: PrefixedPath) bool {
+            return a.prefix == b.prefix and mem.eql(u8, a.sub_path, b.sub_path);
+        }
+    };
+};
+
+const MemoizedDigest = struct {
+    stat: Manifest.Stat,
+    digest: BinDigest,
 };
 
 fn appendPrefixedPath(cache: *const Cache, contents: *std.ArrayList(u8), prefixed_path: PrefixedPath) !PrefixIndex {
@@ -1334,12 +1370,19 @@ pub const Manifest = struct {
                         .len = @intCast(m.all_input_content.items.len - start),
                     });
                 },
-                .unrequested => hashFile(io, gpa, opened_file, input_file.size, &input_file.digest) catch |err| switch (err) {
-                    error.Canceled => |e| return e,
-                    else => |e| return fail(diag, .{ .file_read = .{
-                        .file_offset = file_off,
-                        .err = e,
-                    } }),
+                .unrequested => {
+                    const prefixed_path: PrefixedPath = .{ .prefix = input_file.flags.prefix, .sub_path = file_path };
+                    if (!try m.getMemoizedDigest(prefixed_path, input_file.stat(), &input_file.digest)) {
+                        hashFile(io, gpa, opened_file, input_file.size, &input_file.digest) catch |err| switch (err) {
+                            error.Canceled => |e| return e,
+                            else => |e| return fail(diag, .{ .file_read = .{
+                                .file_offset = file_off,
+                                .err = e,
+                            } }),
+                        };
+
+                        try m.memoizeDigest(prefixed_path, input_file.stat(), &input_file.digest);
+                    }
                 },
                 .populated => unreachable,
             }
@@ -1531,12 +1574,19 @@ pub const Manifest = struct {
                         .len = @intCast(m.all_input_content.items.len - start),
                     });
                 },
-                .unrequested => hashFile(io, gpa, opened_file, input_file.size, &input_file.digest) catch |err| switch (err) {
-                    error.Canceled => |e| return e,
-                    else => |e| return fail(diag, .{ .file_read = .{
-                        .file_offset = file_off,
-                        .err = e,
-                    } }),
+                .unrequested => {
+                    const prefixed_path: PrefixedPath = .{ .prefix = disk_file.flags.prefix, .sub_path = file_path };
+                    if (!try m.getMemoizedDigest(prefixed_path, disk_file.stat(), &input_file.digest)) {
+                        hashFile(io, gpa, opened_file, disk_file.size, &input_file.digest) catch |err| switch (err) {
+                            error.Canceled => |e| return e,
+                            else => |e| return fail(diag, .{ .file_read = .{
+                                .file_offset = file_off,
+                                .err = e,
+                            } }),
+                        };
+
+                        try m.memoizeDigest(prefixed_path, disk_file.stat(), &input_file.digest);
+                    }
                 },
                 .populated => unreachable,
             }
@@ -1651,13 +1701,18 @@ pub const Manifest = struct {
 
         if (try file.setStatChanged(m, .init(actual_stat))) {
             const prev_digest: BinDigest = file.digest;
-            hashFile(io, gpa, opened_file, file.size, &file.digest) catch |err| switch (err) {
-                error.Canceled => |e| return e,
-                else => |e| return fail(diag, .{ .file_read = .{
-                    .file_offset = file_off,
-                    .err = e,
-                } }),
-            };
+            const prefixed_path: PrefixedPath = .{ .prefix = file.flags.prefix, .sub_path = file_path };
+            if (!try m.getMemoizedDigest(prefixed_path, file.stat(), &file.digest)) {
+                hashFile(io, gpa, opened_file, file.size, &file.digest) catch |err| switch (err) {
+                    error.Canceled => |e| return e,
+                    else => |e| return fail(diag, .{ .file_read = .{
+                        .file_offset = file_off,
+                        .err = e,
+                    } }),
+                };
+
+                try m.memoizeDigest(prefixed_path, file.stat(), &file.digest);
+            }
 
             if (!mem.eql(u8, &file.digest, &prev_digest)) return .{ .contents_changed = file_off };
         }
@@ -1680,8 +1735,8 @@ pub const Manifest = struct {
 
         // Next we will check the globally shared Cache timestamp, which is accessed
         // from multiple threads.
-        try man.cache.mutex.lock(io);
-        defer man.cache.mutex.unlock(io);
+        try man.cache.timestamp_mutex.lock(io);
+        defer man.cache.timestamp_mutex.unlock(io);
 
         // Save the global one to our local one to avoid locking next time.
         man.recent_problematic_timestamp = man.cache.recent_problematic_timestamp;
@@ -1711,6 +1766,66 @@ pub const Manifest = struct {
         }
 
         return timestamp.nanoseconds >= man.recent_problematic_timestamp.nanoseconds;
+    }
+
+    /// Assumes that `stat` has been obtained by way of `File.setStat` prior to
+    /// the file at `path` being read.
+    ///
+    /// Returns whether `digest` was modified.
+    fn getMemoizedDigest(
+        m: *Manifest,
+        path: PrefixedPath,
+        stat: Stat,
+        digest: *BinDigest,
+    ) Io.Cancelable!bool {
+        const cache = m.cache;
+
+        if (!cache.memoize_digests) return false;
+        if (stat.mtime.nanoseconds == 0) return false;
+
+        try cache.digests_mutex.lock(cache.io);
+        defer cache.digests_mutex.unlock(cache.io);
+
+        const entry = cache.digests.get(path) orelse return false;
+
+        if (entry.stat.size != stat.size or
+            entry.stat.inode != stat.inode or
+            entry.stat.mtime.nanoseconds != stat.mtime.nanoseconds) return false;
+
+        digest.* = entry.digest;
+        return true;
+    }
+
+    /// Assumes that `stat` has been obtained by way of `File.setStat` prior to
+    /// the file at `path` being read.
+    fn memoizeDigest(
+        m: *Manifest,
+        path: PrefixedPath,
+        stat: Stat,
+        digest: *const BinDigest,
+    ) Io.Cancelable!void {
+        const cache = m.cache;
+
+        if (!cache.memoize_digests) return;
+        if (stat.mtime.nanoseconds == 0) return;
+
+        try cache.digests_mutex.lock(cache.io);
+        defer cache.digests_mutex.unlock(cache.io);
+
+        // Memoization is just an optimization, so don't fail on OOM.
+        const gop = cache.digests.getOrPut(cache.gpa, path) catch return;
+
+        if (!gop.found_existing) {
+            var arena = cache.digests_arena.promote(cache.gpa);
+            defer cache.digests_arena = arena.state;
+
+            gop.key_ptr.sub_path = arena.allocator().dupe(u8, path.sub_path) catch {
+                cache.digests.removeByPtr(gop.key_ptr);
+                return;
+            };
+        }
+
+        gop.value_ptr.* = .{ .stat = stat, .digest = digest.* };
     }
 
     pub const AddDiscoveredPathOptions = struct {
@@ -1854,13 +1969,29 @@ pub const Manifest = struct {
             },
 
             .file => |opt_handle| if (opt_handle) |handle| {
-                try populateFile(m, header, handle, options.contents, metadata_only, options.diagnostic);
+                try populateFile(
+                    m,
+                    header,
+                    .{ .prefix = prefix, .sub_path = file_offset.path(m.contents.items) },
+                    handle,
+                    options.contents,
+                    metadata_only,
+                    options.diagnostic,
+                );
             } else {
                 const dir = cache.prefixes()[prefix].handle;
                 const sub_path = file_offset.path(m.contents.items);
                 if (dir.openFile(io, sub_path, .{ .mode = .read_only })) |handle| {
                     defer handle.close(io);
-                    try populateFile(m, header, handle, options.contents, metadata_only, options.diagnostic);
+                    try populateFile(
+                        m,
+                        header,
+                        .{ .prefix = prefix, .sub_path = sub_path },
+                        handle,
+                        options.contents,
+                        metadata_only,
+                        options.diagnostic,
+                    );
                 } else |err| switch (err) {
                     error.Canceled => |e| return e,
                     error.FileNotFound => |e| if (options.metadata_only) {
@@ -1939,6 +2070,7 @@ pub const Manifest = struct {
     fn populateFile(
         m: *Manifest,
         file: *File,
+        path: PrefixedPath,
         handle: Io.File,
         contents: ?[]const u8,
         metadata_only: bool,
@@ -1963,7 +2095,7 @@ pub const Manifest = struct {
             var hasher = hasher_init;
             hasher.update(bytes);
             hasher.final(&file.digest);
-        } else {
+        } else if (!try m.getMemoizedDigest(path, file.stat(), &file.digest)) {
             hashFile(io, m.cache.gpa, handle, file.size, &file.digest) catch |err| switch (err) {
                 error.Canceled => |e| return e,
                 else => |e| {
@@ -1971,6 +2103,8 @@ pub const Manifest = struct {
                     return error.FileSystemFailure;
                 },
             };
+
+            try m.memoizeDigest(path, file.stat(), &file.digest);
         }
     }
 
