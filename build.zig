@@ -163,6 +163,8 @@ pub fn build(b: *std.Build) !void {
     const spirv_test_drivers: []const tests.SpirvDriver = b.option([]const tests.SpirvDriver, "spirv-test-driver", "Driver(s) to run the SPIR-V tests on") orelse &.{};
     const spirv_test_lock_dir = b.option([]const u8, "spirv-test-lock-dir", "Directory in which SPIR-V test executors store advisory device locks");
 
+    const test_runner_no_batch = b.option(bool, "test-runner-no-batch", "Disable batching of runner-based tests") orelse false;
+
     if (!skip_install_lib_files) {
         b.installDirectory(.{
             .source_dir = b.path("lib"),
@@ -775,6 +777,8 @@ pub fn build(b: *std.Build) !void {
         .llvm_has_xtensa = llvm_has_xtensa,
         .gdb = b.option([]const u8, "gdb", "path to gdb binary"),
         .lldb = b.option([]const u8, "lldb", "path to lldb binary"),
+
+        .no_batch = test_runner_no_batch,
     };
 
     const test_compiler_step = b.step("test-compiler", "Run the compiler tests");

@@ -1334,7 +1334,7 @@ pub const Manifest = struct {
                         .len = @intCast(m.all_input_content.items.len - start),
                     });
                 },
-                .unrequested => hashFile(io, opened_file, &input_file.digest) catch |err| switch (err) {
+                .unrequested => hashFile(io, gpa, opened_file, input_file.size, &input_file.digest) catch |err| switch (err) {
                     error.Canceled => |e| return e,
                     else => |e| return fail(diag, .{ .file_read = .{
                         .file_offset = file_off,
@@ -1531,7 +1531,7 @@ pub const Manifest = struct {
                         .len = @intCast(m.all_input_content.items.len - start),
                     });
                 },
-                .unrequested => hashFile(io, opened_file, &input_file.digest) catch |err| switch (err) {
+                .unrequested => hashFile(io, gpa, opened_file, input_file.size, &input_file.digest) catch |err| switch (err) {
                     error.Canceled => |e| return e,
                     else => |e| return fail(diag, .{ .file_read = .{
                         .file_offset = file_off,
@@ -1651,7 +1651,7 @@ pub const Manifest = struct {
 
         if (try file.setStatChanged(m, .init(actual_stat))) {
             const prev_digest: BinDigest = file.digest;
-            hashFile(io, opened_file, &file.digest) catch |err| switch (err) {
+            hashFile(io, gpa, opened_file, file.size, &file.digest) catch |err| switch (err) {
                 error.Canceled => |e| return e,
                 else => |e| return fail(diag, .{ .file_read = .{
                     .file_offset = file_off,
@@ -1823,13 +1823,12 @@ pub const Manifest = struct {
             return;
         }
 
-        const need_stat = options.stat == null;
         const metadata_only = header.flags.metadata_only;
         const prefix = header.flags.prefix;
 
         switch (options.handle) {
             .dir => |opt_handle| if (opt_handle) |handle| {
-                try populateDirectory(m, header, need_stat, handle, options.contents, metadata_only, options.diagnostic);
+                try populateDirectory(m, header, handle, options.contents, metadata_only, options.diagnostic);
             } else {
                 const dir = cache.prefixes()[prefix].handle;
                 const sub_path = file_offset.path(m.contents.items);
@@ -1838,7 +1837,7 @@ pub const Manifest = struct {
                     .iterate = true,
                 })) |handle| {
                     defer handle.close(io);
-                    try populateDirectory(m, header, need_stat, handle, options.contents, metadata_only, options.diagnostic);
+                    try populateDirectory(m, header, handle, options.contents, metadata_only, options.diagnostic);
                 } else |err| switch (err) {
                     error.Canceled => |e| return e,
                     error.FileNotFound => |e| if (options.metadata_only) {
@@ -1855,13 +1854,13 @@ pub const Manifest = struct {
             },
 
             .file => |opt_handle| if (opt_handle) |handle| {
-                try populateFile(m, header, need_stat, handle, options.contents, metadata_only, options.diagnostic);
+                try populateFile(m, header, handle, options.contents, metadata_only, options.diagnostic);
             } else {
                 const dir = cache.prefixes()[prefix].handle;
                 const sub_path = file_offset.path(m.contents.items);
                 if (dir.openFile(io, sub_path, .{ .mode = .read_only })) |handle| {
                     defer handle.close(io);
-                    try populateFile(m, header, need_stat, handle, options.contents, metadata_only, options.diagnostic);
+                    try populateFile(m, header, handle, options.contents, metadata_only, options.diagnostic);
                 } else |err| switch (err) {
                     error.Canceled => |e| return e,
                     error.FileNotFound => |e| if (options.metadata_only) {
@@ -1940,7 +1939,6 @@ pub const Manifest = struct {
     fn populateFile(
         m: *Manifest,
         file: *File,
-        need_stat: bool,
         handle: Io.File,
         contents: ?[]const u8,
         metadata_only: bool,
@@ -1948,16 +1946,15 @@ pub const Manifest = struct {
     ) AddDiscoveredPathError!void {
         const io = m.cache.io;
 
-        if (need_stat) {
-            const stat = handle.stat(io) catch |err| switch (err) {
-                error.Canceled => |e| return e,
-                else => |e| {
-                    if (diagnostic) |d| d.* = .{ .stat_file = e };
-                    return error.FileSystemFailure;
-                },
-            };
-            try file.setStat(m, .init(stat));
-        }
+        const stat = handle.stat(io) catch |err| switch (err) {
+            error.Canceled => |e| return e,
+            else => |e| {
+                if (diagnostic) |d| d.* = .{ .stat_file = e };
+                return error.FileSystemFailure;
+            },
+        };
+        try file.setStat(m, .init(stat));
+
         if (metadata_only) {
             file.hashFromMetadata();
             return;
@@ -1967,7 +1964,7 @@ pub const Manifest = struct {
             hasher.update(bytes);
             hasher.final(&file.digest);
         } else {
-            hashFile(io, handle, &file.digest) catch |err| switch (err) {
+            hashFile(io, m.cache.gpa, handle, file.size, &file.digest) catch |err| switch (err) {
                 error.Canceled => |e| return e,
                 else => |e| {
                     if (diagnostic) |d| d.* = .{ .read_file = e };
@@ -1980,7 +1977,6 @@ pub const Manifest = struct {
     fn populateDirectory(
         m: *Manifest,
         file: *File,
-        need_stat: bool,
         handle: Io.Dir,
         contents: ?[]const u8,
         metadata_only: bool,
@@ -1990,16 +1986,15 @@ pub const Manifest = struct {
         const io = cache.io;
         const gpa = cache.gpa;
 
-        if (need_stat) {
-            const stat = handle.stat(io) catch |err| switch (err) {
-                error.Canceled => |e| return e,
-                else => |e| {
-                    if (diagnostic) |d| d.* = .{ .stat_dir = e };
-                    return error.FileSystemFailure;
-                },
-            };
-            try file.setStat(m, .init(stat));
-        }
+        const stat = handle.stat(io) catch |err| switch (err) {
+            error.Canceled => |e| return e,
+            else => |e| {
+                if (diagnostic) |d| d.* = .{ .stat_dir = e };
+                return error.FileSystemFailure;
+            },
+        };
+        try file.setStat(m, .init(stat));
+
         if (metadata_only) {
             file.hashFromMetadata();
             return;
@@ -2247,12 +2242,31 @@ pub const Manifest = struct {
         }
     }
 
-    fn hashFile(io: Io, file: Io.File, bin_digest: *[Hasher.mac_length]u8) Io.File.ReadPositionalError!void {
-        var buffer: [2048]u8 = undefined;
+    fn hashFile(
+        io: Io,
+        gpa: Allocator,
+        file: Io.File,
+        size: u64,
+        bin_digest: *[Hasher.mac_length]u8,
+    ) Io.File.ReadPositionalError!void {
+        var stack_buffer: [4 * 1024]u8 = undefined;
+        // We may be hashing huge files here, such as binaries that are hundreds
+        // of megabytes, or even several gigabytes, in size. Use a larger heap
+        // buffer to minimize the amount of syscalls if possible. This is only
+        // worth the syscall and page fault overhead if the buffer will be used
+        // multiple times, hence the multiplier on the threshold.
+        const heap_buffer_len = 256 * 1024;
+        const heap_buffer: ?[]u8 = if (size > 4 * heap_buffer_len)
+            gpa.alloc(u8, @min(size, heap_buffer_len)) catch null
+        else
+            null;
+        defer if (heap_buffer) |b| gpa.free(b);
+        const buffer: []u8 = heap_buffer orelse &stack_buffer;
+
         var hasher = hasher_init;
         var offset: u64 = 0;
         while (true) {
-            const n = try file.readPositional(io, &.{&buffer}, offset);
+            const n = try file.readPositional(io, &.{buffer}, offset);
             if (n == 0) break;
             hasher.update(buffer[0..n]);
             offset += n;

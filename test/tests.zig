@@ -4737,6 +4737,8 @@ pub const RunnerOptions = struct {
     llvm_has_xtensa: bool,
     gdb: ?[]const u8,
     lldb: ?[]const u8,
+
+    no_batch: bool,
 };
 pub fn addRunnerTests(
     b: *std.Build,
@@ -4767,7 +4769,7 @@ pub fn addRunnerTests(
         } else if (options.test_filters.len > 0) continue;
 
         // Manually batch the matrix until unit test concurrency is implemented.
-        const batch_len = @divCeil(matrix.len, 100);
+        const batch_len = if (options.no_batch) 1 else @divCeil(matrix.len, 100);
         for (0..batch_len, 1..) |batch_index, batch_number| {
             const run = b.addRunArtifact(runner);
             run.setName(if (batch_len > 1) b.fmt("[{d}/{d}] {s}", .{
