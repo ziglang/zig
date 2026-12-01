@@ -8,13 +8,10 @@ const mem = std.mem;
 const testing = std.testing;
 const Target = std.Target;
 
-/// Detect macOS version.
-/// `target_os` is not modified if the version can't be detected.
-pub fn detect(
+pub fn detectVersion(
     io: Io,
-    target_os: *Target.Os,
     diags: *std.zig.system.ResolveTargetDiagnostics,
-) std.zig.system.ResolveTargetError!void {
+) std.zig.system.ResolveTargetError!?std.SemanticVersion {
     // Drop use of osproductversion sysctl because:
     //   1. only available 10.13.4 High Sierra and later
     //   2. when used from a binary built against < SDK 11.0 it returns 10.16 and masks Big Sur 11.x version
@@ -83,12 +80,12 @@ pub fn detect(
 
         assert(ver.pre == null);
         assert(ver.build == null);
-        target_os.version_range.semver.min = ver;
-        target_os.version_range.semver.max = ver;
-        return;
+
+        return ver;
     }
 
     diags.os_version = diag orelse .{ .invalid_file = .{ .path = paths[paths.len - 1] } };
+    return null;
 }
 
 fn parseSystemVersion(buf: []const u8) !std.SemanticVersion {
@@ -411,7 +408,7 @@ test "detect" {
     }
 }
 
-pub fn detectNativeCpuAndFeatures() ?Target.Cpu {
+pub fn detectCpuAndFeatures() ?Target.Cpu {
     var cpu_family: std.c.CPUFAMILY = undefined;
     var len: usize = @sizeOf(@TypeOf(cpu_family));
     switch (posix.errno(posix.system.sysctlbyname("hw.cpufamily", &cpu_family, &len, null, 0))) {

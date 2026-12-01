@@ -35,7 +35,7 @@ fn setFeature(cpu: *std.Target.Cpu, feature: std.Target.loongarch.Feature, enabl
     if (enabled) cpu.features.addFeature(idx) else cpu.features.removeFeature(idx);
 }
 
-pub fn detectNativeCpuAndFeatures(arch: std.Target.Cpu.Arch) ?std.Target.Cpu {
+pub fn detectCpuAndFeatures(arch: std.Target.Cpu.Arch) ?std.Target.Cpu {
     const prid: Prid = @bitCast(cpucfg(0));
 
     var cpu: std.Target.Cpu = .{

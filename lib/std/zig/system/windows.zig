@@ -279,7 +279,7 @@ fn genericCpuAndNativeFeatures(arch: Target.Cpu.Arch) Target.Cpu {
     return cpu;
 }
 
-pub fn detectNativeCpuAndFeatures() ?Target.Cpu {
+pub fn detectCpuAndFeatures() ?Target.Cpu {
     const current_arch = builtin.cpu.arch;
     const cpu: ?Target.Cpu = switch (current_arch) {
         .aarch64, .aarch64be => blk: {
@@ -312,7 +312,7 @@ pub fn detectNativeCpuAndFeatures() ?Target.Cpu {
                 .{ .key = "CP 403A", .value_type = REG.ValueType.QWORD, .value_buf = @as(*[8]u8, @ptrCast(&registers[11])) },
             }) catch break :blk null;
 
-            break :blk @import("arm.zig").aarch64.detectNativeCpuAndFeatures(current_arch, registers);
+            break :blk @import("arm.zig").aarch64.detectCpuAndFeatures(current_arch, registers);
         },
         else => null,
     };

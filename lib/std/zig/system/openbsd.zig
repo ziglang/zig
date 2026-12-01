@@ -111,7 +111,7 @@ const aarch64 = struct {
         return value;
     }
 
-    fn detectNativeCpuAndFeatures(arch: std.Target.Cpu.Arch) ?std.Target.Cpu {
+    fn detectCpuAndFeatures(arch: std.Target.Cpu.Arch) ?std.Target.Cpu {
         const maybe_model: ?*const std.Target.Cpu.Model = blk: {
             var buf: [64:0]u8 = undefined;
             const name = hwModelName(&buf) orelse break :blk null;
@@ -143,7 +143,7 @@ const aarch64 = struct {
             return if (maybe_model) |m| m.toCpu(arch) else null;
         };
 
-        return @import("arm.zig").aarch64.detectNativeFeatures(
+        return @import("arm.zig").aarch64.detectFeatures(
             arch,
             maybe_model orelse std.Target.Cpu.Model.generic(arch).?,
             registers,
@@ -170,7 +170,7 @@ const arm = struct {
         .{ "ARM Cortex-A9", &std.Target.arm.cpu.cortex_a9 },
     };
 
-    fn detectNativeCpu(arch: std.Target.Cpu.Arch) ?std.Target.Cpu {
+    fn detectCpu(arch: std.Target.Cpu.Arch) ?std.Target.Cpu {
         var buf: [64:0]u8 = undefined;
         const name = hwModelName(&buf) orelse return null;
 
@@ -210,7 +210,7 @@ const powerpc = struct {
         .{ "IBM POWER9", &std.Target.powerpc.cpu.pwr9 },
     };
 
-    fn detectNativeCpu(arch: std.Target.Cpu.Arch) ?std.Target.Cpu {
+    fn detectCpu(arch: std.Target.Cpu.Arch) ?std.Target.Cpu {
         var buf: [64:0]u8 = undefined;
         const name = hwModelName(&buf) orelse return null;
 
@@ -230,7 +230,7 @@ const riscv = struct {
         .{ "SpacemiT X100", &std.Target.riscv.cpu.spacemit_x100 },
     };
 
-    fn detectNativeCpu(arch: std.Target.Cpu.Arch) ?std.Target.Cpu {
+    fn detectCpu(arch: std.Target.Cpu.Arch) ?std.Target.Cpu {
         var buf: [64:0]u8 = undefined;
         const name = hwModelName(&buf) orelse return null;
 
@@ -242,12 +242,12 @@ const riscv = struct {
     }
 };
 
-pub fn detectNativeCpuAndFeatures() ?std.Target.Cpu {
+pub fn detectCpuAndFeatures() ?std.Target.Cpu {
     return switch (native_arch) {
-        .aarch64 => aarch64.detectNativeCpuAndFeatures(native_arch),
-        .arm => arm.detectNativeCpu(native_arch),
-        .powerpc, .powerpc64 => powerpc.detectNativeCpu(native_arch),
-        .riscv64 => riscv.detectNativeCpu(native_arch),
+        .aarch64 => aarch64.detectCpuAndFeatures(native_arch),
+        .arm => arm.detectCpu(native_arch),
+        .powerpc, .powerpc64 => powerpc.detectCpu(native_arch),
+        .riscv64 => riscv.detectCpu(native_arch),
         else => null,
     };
 }

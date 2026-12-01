@@ -48,7 +48,7 @@ const aarch64 = struct {
         );
     }
 
-    pub fn detectNativeCpuAndFeatures(arch: Target.Cpu.Arch) ?Target.Cpu {
+    pub fn detectCpuAndFeatures(arch: Target.Cpu.Arch) ?Target.Cpu {
         const registers = [12]u64{
             mrs("MIDR_EL1"),
             mrs("ID_AA64PFR0_EL1"),
@@ -64,7 +64,7 @@ const aarch64 = struct {
             mrs("ID_AA64MMFR2_EL1"),
         };
 
-        return @import("arm.zig").aarch64.detectNativeCpuAndFeatures(arch, registers);
+        return @import("arm.zig").aarch64.detectCpuAndFeatures(arch, registers);
     }
 };
 
@@ -164,7 +164,7 @@ const arm = struct {
         );
     }
 
-    pub fn detectNativeCpu(io: Io, arch: Target.Cpu.Arch) ?Target.Cpu {
+    pub fn detectCpu(io: Io, arch: Target.Cpu.Arch) ?Target.Cpu {
         var file = Io.Dir.openFileAbsolute(io, "/proc/cpuinfo", .{}) catch return null;
         defer file.close(io);
 
@@ -224,7 +224,7 @@ const csky = struct {
         const Parser = CpuinfoParser(Impl);
     };
 
-    pub fn detectNativeCpu(io: Io, arch: Target.Cpu.Arch) ?Target.Cpu {
+    pub fn detectCpu(io: Io, arch: Target.Cpu.Arch) ?Target.Cpu {
         var file = Io.Dir.openFileAbsolute(io, "/proc/cpuinfo", .{}) catch return null;
         defer file.close(io);
 
@@ -279,7 +279,7 @@ const m68k = struct {
         const Parser = CpuinfoParser(Impl);
     };
 
-    pub fn detectNativeCpu(io: Io, arch: Target.Cpu.Arch) ?Target.Cpu {
+    pub fn detectCpu(io: Io, arch: Target.Cpu.Arch) ?Target.Cpu {
         var file = Io.Dir.openFileAbsolute(io, "/proc/cpuinfo", .{}) catch return null;
         defer file.close(io);
 
@@ -386,7 +386,7 @@ const mips = struct {
         );
     }
 
-    pub fn detectNativeCpu(io: Io, arch: Target.Cpu.Arch) ?Target.Cpu {
+    pub fn detectCpu(io: Io, arch: Target.Cpu.Arch) ?Target.Cpu {
         var file = Io.Dir.openFileAbsolute(io, "/proc/cpuinfo", .{}) catch return null;
         defer file.close(io);
 
@@ -518,7 +518,7 @@ const powerpc = struct {
         );
     }
 
-    pub fn detectNativeCpu(io: Io, arch: Target.Cpu.Arch) ?Target.Cpu {
+    pub fn detectCpu(io: Io, arch: Target.Cpu.Arch) ?Target.Cpu {
         var file = Io.Dir.openFileAbsolute(io, "/proc/cpuinfo", .{}) catch return null;
         defer file.close(io);
 
@@ -600,7 +600,7 @@ const riscv = struct {
         return (value & mask) == mask;
     }
 
-    pub fn detectNativeCpuAndFeatures(io: Io, arch: Target.Cpu.Arch) ?Target.Cpu {
+    pub fn detectCpuAndFeatures(io: Io, arch: Target.Cpu.Arch) ?Target.Cpu {
         var file = Io.Dir.openFileAbsolute(io, "/proc/cpuinfo", .{}) catch return null;
         defer file.close(io);
 
@@ -821,7 +821,7 @@ const s390x = struct {
         );
     }
 
-    pub fn detectNativeCpu(io: Io, arch: Target.Cpu.Arch) ?Target.Cpu {
+    pub fn detectCpu(io: Io, arch: Target.Cpu.Arch) ?Target.Cpu {
         var file = Io.Dir.openFileAbsolute(io, "/proc/cpuinfo", .{}) catch return null;
         defer file.close(io);
 
@@ -905,7 +905,7 @@ const sparc = struct {
         );
     }
 
-    pub fn detectNativeCpu(io: Io, arch: Target.Cpu.Arch) ?Target.Cpu {
+    pub fn detectCpu(io: Io, arch: Target.Cpu.Arch) ?Target.Cpu {
         var file = Io.Dir.openFileAbsolute(io, "/proc/cpuinfo", .{}) catch return null;
         defer file.close(io);
 
@@ -920,13 +920,13 @@ const sparc = struct {
     }
 };
 
-pub fn detectNativeCpuAndFeatures(io: Io) ?Target.Cpu {
+pub fn detectCpuAndFeatures(io: Io) ?Target.Cpu {
     const current_arch = builtin.cpu.arch;
     return switch (current_arch) {
-        .aarch64, .aarch64be => aarch64.detectNativeCpuAndFeatures(current_arch),
-        .arm, .armeb, .thumb, .thumbeb => arm.detectNativeCpu(io, current_arch),
-        .csky => csky.detectNativeCpu(io, current_arch),
-        .m68k => m68k.detectNativeCpu(io, current_arch),
+        .aarch64, .aarch64be => aarch64.detectCpuAndFeatures(current_arch),
+        .arm, .armeb, .thumb, .thumbeb => arm.detectCpu(io, current_arch),
+        .csky => csky.detectCpu(io, current_arch),
+        .m68k => m68k.detectCpu(io, current_arch),
         .mips,
         .mipsel,
         .mipsf32,
@@ -945,11 +945,11 @@ pub fn detectNativeCpuAndFeatures(io: Io) ?Target.Cpu {
         .mips64n8el,
         .mips64r6,
         .mips64r6el,
-        => mips.detectNativeCpu(io, current_arch),
-        .powerpc, .powerpcle, .powerpc64, .powerpc64le => powerpc.detectNativeCpu(io, current_arch),
-        .riscv64, .riscv32 => riscv.detectNativeCpuAndFeatures(io, current_arch),
-        .s390x => s390x.detectNativeCpu(io, current_arch),
-        .sparc, .sparc64 => sparc.detectNativeCpu(io, current_arch),
+        => mips.detectCpu(io, current_arch),
+        .powerpc, .powerpcle, .powerpc64, .powerpc64le => powerpc.detectCpu(io, current_arch),
+        .riscv64, .riscv32 => riscv.detectCpuAndFeatures(io, current_arch),
+        .s390x => s390x.detectCpu(io, current_arch),
+        .sparc, .sparc64 => sparc.detectCpu(io, current_arch),
         else => null,
     };
 }
@@ -957,6 +957,9 @@ pub fn detectNativeCpuAndFeatures(io: Io) ?Target.Cpu {
 test {
     _ = aarch64;
     _ = arm;
+    _ = csky;
+    _ = m68k;
+    _ = mips;
     _ = powerpc;
     _ = riscv;
     _ = s390x;
