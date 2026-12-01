@@ -20553,6 +20553,7 @@ fn zirReifyUnion(
     const gpa = comp.gpa;
     const io = comp.io;
     const ip = &zcu.intern_pool;
+    const target = zcu.getTarget();
 
     const name_strategy: Zir.Inst.NameStrategy = @fromBackingInt(@intCast(extended.small));
     const extra = sema.code.extraData(Zir.Inst.ReifyUnion, extended.operand).data;
@@ -20605,6 +20606,10 @@ fn zirReifyUnion(
     const layout_coerced = try sema.coerce(block, container_layout_ty, layout_uncoerced, layout_src);
     const layout_val = try sema.resolveConstDefinedValue(block, layout_src, layout_coerced, .{ .simple = .union_layout });
     const layout = try sema.interpretStdLangType(block, layout_src, layout_val, std.lang.Type.ContainerLayout);
+
+    if (target.cpu.arch.isSpirv() and layout == .@"extern") {
+        return sema.fail(block, layout_src, "SPIR-V target does not support extern unions", .{});
+    }
 
     const arg_ty_uncoerced = sema.resolveInst(extra.arg_ty);
     const arg_ty_coerced = try sema.coerce(block, .optional_type, arg_ty_uncoerced, arg_ty_src);
@@ -35781,6 +35786,9 @@ fn zirUnionDecl(
     };
 
     const union_decl = sema.code.getUnionDecl(inst);
+    if (union_decl.kind == .@"extern" and zcu.getTarget().cpu.arch.isSpirv()) {
+        return sema.fail(block, src, "SPIR-V target does not support extern unions", .{});
+    }
 
     const captures = try sema.getCaptures(block, src, union_decl.captures, union_decl.capture_names);
 
