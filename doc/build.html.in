@@ -1170,9 +1170,38 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
     </ol>
     {#header_close#}
 
-    {#header_open|Pristine Tarball vs Fork Strategy#}
-    <p>TODO pros and cons, suggestion</p>
-    <p>TODO suggested version strategy for pristine tarball strategy</p>
+    {#header_open|Packaging Third Party Projects#}
+    <p>When all of a project's dependencies can be provided by the Zig build system, it makes it
+    easier to contribute by reducing the steps to build from source to a single <code>zig build</code>
+    command. Furthermore, it enables cross-compilation and other toolchain features such as
+    fuzzing, undefined behavior sanitization, thread sanitization, cross-language Link Time
+    Optimization, and makes it easier to debug and patch dependencies.</p>
+    <p>Thus, when depending on a project that does not use the Zig build system, it is nevertheless
+    useful to package the project to integrate with the Zig build system.</p>
+    <p>There are two ways to do it: {#link|Forking#} and the <strong>pristine tarball strategy</strong>.
+    In both cases, <strong>upstream</strong> refers to the third-party project being packaged.
+    Forking is the more straightforward of the two. It's just like it sounds: fork the upstream
+    project into a new source repository, delete the unnecessary files (such as the old build
+    system), and add <code>build.zig</code> and <code>build.zig.zon</code> files.</p>
+    <p>Benefits of forking:</p>
+    <ul>
+      <li>Simpler. One package instead of two.</li>
+      <li>It minimizes the size of packages sitting around on disk.</li>
+      <li>It makes patching trivial.</li>
+    </ul>
+    <p>On the other hand, the pristine tarball strategy:</p>
+    <ul>
+      <li>Easier to audit and trust the package since it only includes the build system files.</li>
+      <li>Friendlier to distribution package maintainers such as Debian.</li>
+    </ul>
+    <p>Generally, more seasoned Zig developers tend to prefer the pristine tarball strategy.</p>
+    <p>In both cases, it is recommended to use <a href="https://semver.org/">SemVer</a>
+    <strong>build metadata</strong> to mark the upstream version, while using the main version as an
+    independent version that tracks the build package. Build metadata is
+    <em>ignored</em> as far as numerical version ordering is concerned. For example, when first creating
+    the build package for zlib <code>1.3.2</code>, the suggested initial release version
+    would be <code>1.0.0+1.3.2</code>. The main version number would track changes to the build
+    script itself, and would get bumped accordingly when switching to a newer upstream version.</p>
     {#header_close#}
     {#header_close#}
 
@@ -1350,7 +1379,7 @@ $ tree zig-out
     <p>String. Required.</p>
     <p><a href="https://semver.org/">SemVer</a></p>
     <p>Limited to 32 bytes.</p>
-    {#see_also|Recommended Release Workflow#}
+    {#see_also|Recommended Release Workflow|Packaging Third Party Projects#}
     {#header_close#}
 
     {#header_open|Top Level Field: minimum_zig_version#}
