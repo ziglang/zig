@@ -1191,13 +1191,34 @@ test len {
 pub const indexOfSentinel = findSentinel;
 
 /// Returns the index of the sentinel value in a sentinel-terminated pointer.
+///
 /// Linear search through memory until the sentinel is found.
+///
+/// https://codeberg.org/ziglang/zig/issues/31630
 pub fn findSentinel(comptime T: type, comptime sentinel: T, p: [*:sentinel]const T) usize {
     var i: usize = 0;
-    while (p[i] != sentinel) {
-        i += 1;
-    }
+    while (p[i] != sentinel) : (i += 1) {}
     return i;
+}
+
+/// Returns the index of a particular value in a sentinel-terminated pointer, or the index of the
+/// sentinel, if the searched for value is not found.
+///
+/// To distinguish between these two scenarios, make an equality check of the element at the
+/// returned index.
+///
+/// https://codeberg.org/ziglang/zig/issues/31630
+pub fn findScalarSentinel(comptime T: type, comptime sentinel: T, p: [*:sentinel]const T, value: T) usize {
+    if (value == sentinel) return findSentinel(T, sentinel, p);
+    var i: usize = 0;
+    while (p[i] != sentinel and p[i] != value) : (i += 1) {}
+    return i;
+}
+
+test findScalarSentinel {
+    try testing.expectEqual(3, findScalarSentinel(u8, 0, "foo bar", ' '));
+    try testing.expectEqual(7, findScalarSentinel(u8, 0, "foo bar", 'x'));
+    try testing.expectEqual(7, findScalarSentinel(u8, 0, "foo bar", 0));
 }
 
 test "findSentinel vector paths" {
