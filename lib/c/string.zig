@@ -95,7 +95,7 @@ fn strncat(noalias dst: [*:0]c_char, noalias src: [*:0]const c_char, max: usize)
     var s: [*:0]const u8 = @ptrCast(src);
     var d: [*:0]u8 = @ptrCast(dst);
     var n = max;
-    d += std.mem.len(d);
+    d += std.mem.findSentinel(u8, 0, d);
     while (n != 0 and s[0] != 0) {
         n -= 1;
         d[0] = s[0];
@@ -138,12 +138,11 @@ fn strxfrm_l(noalias dest: ?[*]c_char, noalias src: [*:0]const c_char, n: usize,
     return strxfrm(dest, src, n);
 }
 
-fn strchr(str: [*:0]const c_char, value: c_int) callconv(.c) ?[*:0]c_char {
-    const str_u8: [*:0]const u8 = @ptrCast(str);
-    const len = std.mem.len(str_u8);
-
-    if (value == 0) return @constCast(str + len);
-    return @constCast(str[std.mem.findScalar(u8, str_u8[0..len], @truncate(@as(c_uint, @bitCast(value)))) orelse return null ..]);
+fn strchr(char_string: [*:0]const c_char, signed_large_char: c_int) callconv(.c) ?[*:0]c_char {
+    const str: [*:0]const u8 = @ptrCast(char_string);
+    const char: u8 = @truncate(@as(c_uint, @bitCast(signed_large_char)));
+    const n = std.mem.findScalarSentinel(u8, 0, str, char);
+    return if (str[n] == char) @ptrCast(@constCast(str + n)) else null;
 }
 
 fn strrchr(str: [*:0]const c_char, value: c_int) callconv(.c) ?[*:0]c_char {
@@ -299,12 +298,10 @@ fn explicit_bzero(ptr: *anyopaque, len: usize) callconv(.c) void {
     std.crypto.secureZero(u8, bytes[0..len]);
 }
 
-fn strchrnul(str: [*:0]const c_char, value: c_int) callconv(.c) [*:0]c_char {
-    const str_u8: [*:0]const u8 = @ptrCast(str);
-    const len = std.mem.len(str_u8);
-
-    if (value == 0) return @constCast(str + len);
-    return @constCast(str[std.mem.findScalar(u8, str_u8[0..len], @truncate(@as(c_uint, @bitCast(value)))) orelse len ..]);
+fn strchrnul(char_string: [*:0]const c_char, signed_large_char: c_int) callconv(.c) [*:0]c_char {
+    const str: [*:0]const u8 = @ptrCast(char_string);
+    const char: u8 = @truncate(@as(c_uint, @bitCast(signed_large_char)));
+    return @ptrCast(@constCast(str + std.mem.findScalarSentinel(u8, 0, str, char)));
 }
 
 fn strcasestr(haystack: [*:0]const c_char, needle: [*:0]const c_char) callconv(.c) ?[*:0]c_char {
