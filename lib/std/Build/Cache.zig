@@ -1823,13 +1823,12 @@ pub const Manifest = struct {
             return;
         }
 
-        const need_stat = options.stat == null;
         const metadata_only = header.flags.metadata_only;
         const prefix = header.flags.prefix;
 
         switch (options.handle) {
             .dir => |opt_handle| if (opt_handle) |handle| {
-                try populateDirectory(m, header, need_stat, handle, options.contents, metadata_only, options.diagnostic);
+                try populateDirectory(m, header, handle, options.contents, metadata_only, options.diagnostic);
             } else {
                 const dir = cache.prefixes()[prefix].handle;
                 const sub_path = file_offset.path(m.contents.items);
@@ -1838,7 +1837,7 @@ pub const Manifest = struct {
                     .iterate = true,
                 })) |handle| {
                     defer handle.close(io);
-                    try populateDirectory(m, header, need_stat, handle, options.contents, metadata_only, options.diagnostic);
+                    try populateDirectory(m, header, handle, options.contents, metadata_only, options.diagnostic);
                 } else |err| switch (err) {
                     error.Canceled => |e| return e,
                     error.FileNotFound => |e| if (options.metadata_only) {
@@ -1855,13 +1854,13 @@ pub const Manifest = struct {
             },
 
             .file => |opt_handle| if (opt_handle) |handle| {
-                try populateFile(m, header, need_stat, handle, options.contents, metadata_only, options.diagnostic);
+                try populateFile(m, header, handle, options.contents, metadata_only, options.diagnostic);
             } else {
                 const dir = cache.prefixes()[prefix].handle;
                 const sub_path = file_offset.path(m.contents.items);
                 if (dir.openFile(io, sub_path, .{ .mode = .read_only })) |handle| {
                     defer handle.close(io);
-                    try populateFile(m, header, need_stat, handle, options.contents, metadata_only, options.diagnostic);
+                    try populateFile(m, header, handle, options.contents, metadata_only, options.diagnostic);
                 } else |err| switch (err) {
                     error.Canceled => |e| return e,
                     error.FileNotFound => |e| if (options.metadata_only) {
@@ -1940,7 +1939,6 @@ pub const Manifest = struct {
     fn populateFile(
         m: *Manifest,
         file: *File,
-        need_stat: bool,
         handle: Io.File,
         contents: ?[]const u8,
         metadata_only: bool,
@@ -1948,16 +1946,15 @@ pub const Manifest = struct {
     ) AddDiscoveredPathError!void {
         const io = m.cache.io;
 
-        if (need_stat) {
-            const stat = handle.stat(io) catch |err| switch (err) {
-                error.Canceled => |e| return e,
-                else => |e| {
-                    if (diagnostic) |d| d.* = .{ .stat_file = e };
-                    return error.FileSystemFailure;
-                },
-            };
-            try file.setStat(m, .init(stat));
-        }
+        const stat = handle.stat(io) catch |err| switch (err) {
+            error.Canceled => |e| return e,
+            else => |e| {
+                if (diagnostic) |d| d.* = .{ .stat_file = e };
+                return error.FileSystemFailure;
+            },
+        };
+        try file.setStat(m, .init(stat));
+
         if (metadata_only) {
             file.hashFromMetadata();
             return;
@@ -1980,7 +1977,6 @@ pub const Manifest = struct {
     fn populateDirectory(
         m: *Manifest,
         file: *File,
-        need_stat: bool,
         handle: Io.Dir,
         contents: ?[]const u8,
         metadata_only: bool,
@@ -1990,16 +1986,15 @@ pub const Manifest = struct {
         const io = cache.io;
         const gpa = cache.gpa;
 
-        if (need_stat) {
-            const stat = handle.stat(io) catch |err| switch (err) {
-                error.Canceled => |e| return e,
-                else => |e| {
-                    if (diagnostic) |d| d.* = .{ .stat_dir = e };
-                    return error.FileSystemFailure;
-                },
-            };
-            try file.setStat(m, .init(stat));
-        }
+        const stat = handle.stat(io) catch |err| switch (err) {
+            error.Canceled => |e| return e,
+            else => |e| {
+                if (diagnostic) |d| d.* = .{ .stat_dir = e };
+                return error.FileSystemFailure;
+            },
+        };
+        try file.setStat(m, .init(stat));
+
         if (metadata_only) {
             file.hashFromMetadata();
             return;
