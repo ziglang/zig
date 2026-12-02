@@ -3348,7 +3348,7 @@ const Reloc = struct {
             .size => switch (reloc.target()) {
                 .symbol => |target_sym_id| target_sym_id.size(elf),
                 .section, .node => 0, // uses a section symbol which always have a size of 0
-            },
+            } +% reloc.addend.unsigned,
 
             .gotabs_symbol => {
                 const got_vaddr = elf.shndx.got.vaddr(elf);

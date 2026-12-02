@@ -736,6 +736,34 @@ pub fn addCases(ctx: *LinkContext) void {
         const run_exe = case.addRunArtifact(exe);
         run_exe.expectStdErrEqual("get_number() = 1234\n");
     }
+
+    if (ctx.includeTest("size_reloc_addend")) |case| {
+        const exe = case.addExecutable(.{
+            .name = "test",
+            .zig_source_bytes =
+            \\extern const arr_size: u64;
+            \\pub fn main() void {
+            \\    std.debug.print("arr_size: {d}\n", .{arr_size});
+            \\}
+            \\const std = @import("std");
+            \\
+            ,
+            .asm_source_bytes =
+            \\.section .rodata
+            \\.global arr_size
+            \\.global arr
+            \\.balign 8
+            \\arr_size:
+            \\.quad arr@SIZE + 1
+            \\arr:
+            \\.zero 24
+            \\.size arr, 24
+            \\
+            ,
+        });
+        const run = case.addRunArtifact(exe);
+        run.expectStdErrEqual("arr_size: 25\n");
+    }
 }
 
 const LinkContext = @import("../tests.zig").LinkContext;
