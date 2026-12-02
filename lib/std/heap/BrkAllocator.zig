@@ -99,10 +99,11 @@ fn resize(
     const new_actual_len = @max(new_len +| @sizeOf(usize), buf_align);
     const old_small_slot_size = math.ceilPowerOfTwoAssert(usize, old_actual_len);
     const old_small_class = math.log2(old_small_slot_size) - min_class;
+    const new_small_slot_size = math.ceilPowerOfTwo(usize, new_actual_len) catch return false;
     if (old_small_class < size_class_count) {
-        const new_small_slot_size = math.ceilPowerOfTwo(usize, new_actual_len) catch return false;
         return old_small_slot_size == new_small_slot_size;
     } else {
+        if (new_small_slot_size < bigpage_size) return false;
         const old_bigpages_needed = bigPagesNeeded(old_actual_len);
         const old_big_slot_pages = math.ceilPowerOfTwoAssert(usize, old_bigpages_needed);
         const new_bigpages_needed = bigPagesNeeded(new_actual_len);
@@ -345,4 +346,10 @@ test "objects of size 1024 and 2048" {
 test "standard allocator tests" {
     try std.heap.testAllocator(test_ally);
     try std.heap.testAllocatorAligned(test_ally);
+}
+
+test "large object - do not shrink into a small size class" {
+    const slice = try test_ally.alloc(u8, bigpage_size / 2 + 1);
+    defer test_ally.free(slice);
+    try std.testing.expect(!test_ally.resize(slice, 1));
 }
