@@ -92,8 +92,8 @@ fn strcat(noalias dst: [*:0]c_char, noalias src: [*:0]const c_char) callconv(.c)
 }
 
 fn strncat(noalias dst: [*:0]c_char, noalias src: [*:0]const c_char, max: usize) callconv(.c) [*:0]c_char {
-    var s: [*:0]const u8 = @ptrCast(src);
     var d: [*:0]u8 = @ptrCast(dst);
+    var s: [*:0]const u8 = @ptrCast(src);
     var n = max;
     d += std.mem.findSentinel(u8, 0, d);
     while (n != 0 and s[0] != 0) {
@@ -221,9 +221,15 @@ fn strtok_r(noalias maybe_str: ?[*:0]c_char, noalias values: [*:0]const c_char, 
 }
 
 fn stpcpy(noalias dst: [*]c_char, noalias src: [*:0]const c_char) callconv(.c) [*]c_char {
-    const src_len = std.mem.len(@as([*:0]const u8, @ptrCast(src)));
-    @memcpy(dst[0 .. src_len + 1], src[0 .. src_len + 1]);
-    return dst + src_len;
+    var d: [*:0]u8 = @ptrCast(dst);
+    var s: [*:0]const u8 = @ptrCast(src);
+    while (true) {
+        const elem = s[0];
+        d[0] = elem;
+        if (elem == 0) return @ptrCast(d);
+        d += 1;
+        s += 1;
+    }
 }
 
 fn stpncpy(noalias dst: [*]c_char, noalias src: [*:0]const c_char, max: usize) callconv(.c) [*]c_char {
