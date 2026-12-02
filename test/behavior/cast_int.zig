@@ -138,6 +138,17 @@ test "coerce non byte-sized integers accross 32bits boundary" {
     }
 }
 
+test "i32 sign extends to i128" {
+    if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest;
+
+    inline for (.{ i8, i16, i32, i64 }) |T| {
+        var a: T = -1;
+        _ = &a;
+        try expect(@as(i128, -1) == -1);
+    }
+}
+
 fn testIntCast(comptime S: type, a: S, comptime D: type, expected: D) !void {
     const actual: D = @intCast(a);
     try expect(actual == expected);

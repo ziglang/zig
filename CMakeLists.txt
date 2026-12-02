@@ -256,7 +256,10 @@ set(ZIG_STAGE2_SOURCES
     lib/std/dwarf/TAG.zig
     lib/std/elf.zig
     lib/std/fmt.zig
-    lib/std/fmt/parse_float.zig
+    lib/std/fmt/fp.zig
+    lib/std/fmt/fp_bigint.zig
+    lib/std/fmt/pow10_f64.zig
+    lib/std/fmt/pow10_f128.zig
     lib/std/fs.zig
     lib/std/fs/path.zig
     lib/std/hash.zig
