@@ -293,6 +293,8 @@ fn testUnion() !void {
     try expect(notag_union_info.@"union".field_types[1] == u32);
     try expect(notag_union_info.@"union".field_attrs[1].@"align" == null);
 
+    if (builtin.cpu.arch.isSpirv()) return;
+
     const TestExternUnion = extern union {
         foo: *anyopaque,
     };

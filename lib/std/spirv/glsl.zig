@@ -1,16 +1,20 @@
 const builtin = @import("builtin");
 const std = @import("std");
 
-pub inline fn sign(v: anytype) @TypeOf(v) {
+pub fn sign(v: anytype) @TypeOf(v) {
     const V = @TypeOf(v);
-    return switch (comptime valueType(V)) {
-        .sint => ssign(v),
+    const E = if (@typeInfo(V) == .vector) @typeInfo(V).vector.child else V;
+    return switch (@typeInfo(E)) {
         .float => fsign(v),
-        .uint => @compileError("expected float, signed int, or vector, got '" ++ @typeName(V) ++ "'"),
+        .int => |info| if (info.signedness == .signed)
+            ssign(v)
+        else
+            @compileError("expected float, signed int, or vector, got '" ++ @typeName(V) ++ "'"),
+        else => @compileError("expected int, float, or vector type, got '" ++ @typeName(V) ++ "'"),
     };
 }
 
-inline fn fsign(v: anytype) @TypeOf(v) {
+fn fsign(v: anytype) @TypeOf(v) {
     const V = @TypeOf(v);
     return asm (
         \\%glsl = OpExtInstImport "GLSL.std.450"
@@ -21,7 +25,7 @@ inline fn fsign(v: anytype) @TypeOf(v) {
     );
 }
 
-inline fn ssign(v: anytype) @TypeOf(v) {
+fn ssign(v: anytype) @TypeOf(v) {
     const V = @TypeOf(v);
     return asm (
         \\%glsl = OpExtInstImport "GLSL.std.450"
@@ -32,7 +36,7 @@ inline fn ssign(v: anytype) @TypeOf(v) {
     );
 }
 
-pub inline fn fract(v: anytype) @TypeOf(v) {
+pub fn fract(v: anytype) @TypeOf(v) {
     const V = @TypeOf(v);
     return asm (
         \\%glsl = OpExtInstImport "GLSL.std.450"
@@ -43,7 +47,7 @@ pub inline fn fract(v: anytype) @TypeOf(v) {
     );
 }
 
-pub inline fn asin(v: anytype) @TypeOf(v) {
+pub fn asin(v: anytype) @TypeOf(v) {
     const V = @TypeOf(v);
     return asm (
         \\%glsl = OpExtInstImport "GLSL.std.450"
@@ -54,7 +58,7 @@ pub inline fn asin(v: anytype) @TypeOf(v) {
     );
 }
 
-pub inline fn acos(v: anytype) @TypeOf(v) {
+pub fn acos(v: anytype) @TypeOf(v) {
     const V = @TypeOf(v);
     return asm (
         \\%glsl = OpExtInstImport "GLSL.std.450"
@@ -65,7 +69,7 @@ pub inline fn acos(v: anytype) @TypeOf(v) {
     );
 }
 
-pub inline fn atan(v: anytype) @TypeOf(v) {
+pub fn atan(v: anytype) @TypeOf(v) {
     const V = @TypeOf(v);
     return asm (
         \\%glsl = OpExtInstImport "GLSL.std.450"
@@ -76,7 +80,7 @@ pub inline fn atan(v: anytype) @TypeOf(v) {
     );
 }
 
-pub inline fn atan2(y: anytype, x: anytype) @TypeOf(y, x) {
+pub fn atan2(y: anytype, x: anytype) @TypeOf(y, x) {
     const V = @TypeOf(y, x);
     return asm (
         \\%glsl = OpExtInstImport "GLSL.std.450"
@@ -88,7 +92,7 @@ pub inline fn atan2(y: anytype, x: anytype) @TypeOf(y, x) {
     );
 }
 
-pub inline fn pow(x: anytype, y: anytype) @TypeOf(x, y) {
+pub fn pow(x: anytype, y: anytype) @TypeOf(x, y) {
     const V = @TypeOf(x, y);
     return asm (
         \\%glsl = OpExtInstImport "GLSL.std.450"
@@ -100,16 +104,20 @@ pub inline fn pow(x: anytype, y: anytype) @TypeOf(x, y) {
     );
 }
 
-pub inline fn clamp(v: anytype, min_v: anytype, max_v: anytype) @TypeOf(v, min_v, max_v) {
+pub fn clamp(v: anytype, min_v: anytype, max_v: anytype) @TypeOf(v, min_v, max_v) {
     const V = @TypeOf(v, min_v, max_v);
-    return switch (comptime valueType(V)) {
+    const E = if (@typeInfo(V) == .vector) @typeInfo(V).vector.child else V;
+    return switch (@typeInfo(E)) {
         .float => fclamp(v, min_v, max_v),
-        .uint => uclamp(v, min_v, max_v),
-        .sint => sclamp(v, min_v, max_v),
+        .int => |info| switch (info.signedness) {
+            .unsigned => uclamp(v, min_v, max_v),
+            .signed => sclamp(v, min_v, max_v),
+        },
+        else => @compileError("expected int, float, or vector type, got '" ++ @typeName(V) ++ "'"),
     };
 }
 
-inline fn fclamp(v: anytype, min_v: anytype, max_v: anytype) @TypeOf(v, min_v, max_v) {
+fn fclamp(v: anytype, min_v: anytype, max_v: anytype) @TypeOf(v, min_v, max_v) {
     const V = @TypeOf(v, min_v, max_v);
     return asm (
         \\%glsl = OpExtInstImport "GLSL.std.450"
@@ -122,7 +130,7 @@ inline fn fclamp(v: anytype, min_v: anytype, max_v: anytype) @TypeOf(v, min_v, m
     );
 }
 
-inline fn uclamp(v: anytype, min_v: anytype, max_v: anytype) @TypeOf(v, min_v, max_v) {
+fn uclamp(v: anytype, min_v: anytype, max_v: anytype) @TypeOf(v, min_v, max_v) {
     const V = @TypeOf(v, min_v, max_v);
     return asm (
         \\%glsl = OpExtInstImport "GLSL.std.450"
@@ -135,7 +143,7 @@ inline fn uclamp(v: anytype, min_v: anytype, max_v: anytype) @TypeOf(v, min_v, m
     );
 }
 
-inline fn sclamp(v: anytype, min_v: anytype, max_v: anytype) @TypeOf(v, min_v, max_v) {
+fn sclamp(v: anytype, min_v: anytype, max_v: anytype) @TypeOf(v, min_v, max_v) {
     const V = @TypeOf(v, min_v, max_v);
     return asm (
         \\%glsl = OpExtInstImport "GLSL.std.450"
@@ -148,7 +156,7 @@ inline fn sclamp(v: anytype, min_v: anytype, max_v: anytype) @TypeOf(v, min_v, m
     );
 }
 
-pub inline fn mix(a: anytype, b: anytype, t: @TypeOf(a, b)) @TypeOf(a, b) {
+pub fn mix(a: anytype, b: anytype, t: @TypeOf(a, b)) @TypeOf(a, b) {
     const V = @TypeOf(a, b);
     return asm (
         \\%glsl = OpExtInstImport "GLSL.std.450"
@@ -161,7 +169,7 @@ pub inline fn mix(a: anytype, b: anytype, t: @TypeOf(a, b)) @TypeOf(a, b) {
     );
 }
 
-pub inline fn step(edge: anytype, x: anytype) @TypeOf(edge, x) {
+pub fn step(edge: anytype, x: anytype) @TypeOf(edge, x) {
     const V = @TypeOf(edge, x);
     return asm (
         \\%glsl = OpExtInstImport "GLSL.std.450"
@@ -173,7 +181,7 @@ pub inline fn step(edge: anytype, x: anytype) @TypeOf(edge, x) {
     );
 }
 
-pub inline fn smoothstep(edge0: anytype, edge1: anytype, x: anytype) @TypeOf(edge0, edge1, x) {
+pub fn smoothstep(edge0: anytype, edge1: anytype, x: anytype) @TypeOf(edge0, edge1, x) {
     const V = @TypeOf(edge0, edge1, x);
     return asm (
         \\%glsl = OpExtInstImport "GLSL.std.450"
@@ -186,7 +194,7 @@ pub inline fn smoothstep(edge0: anytype, edge1: anytype, x: anytype) @TypeOf(edg
     );
 }
 
-pub inline fn length(v: anytype) @typeInfo(@TypeOf(v)).vector.child {
+pub fn length(v: anytype) @typeInfo(@TypeOf(v)).vector.child {
     const V = @TypeOf(v);
     const E = @typeInfo(V).vector.child;
     return asm (
@@ -198,7 +206,7 @@ pub inline fn length(v: anytype) @typeInfo(@TypeOf(v)).vector.child {
     );
 }
 
-pub inline fn distance(p0: anytype, p1: anytype) @typeInfo(@TypeOf(p0, p1)).vector.child {
+pub fn distance(p0: anytype, p1: anytype) @typeInfo(@TypeOf(p0, p1)).vector.child {
     const V = @TypeOf(p0, p1);
     const E = @typeInfo(V).vector.child;
     return asm (
@@ -211,7 +219,7 @@ pub inline fn distance(p0: anytype, p1: anytype) @typeInfo(@TypeOf(p0, p1)).vect
     );
 }
 
-pub inline fn cross(x: anytype, y: anytype) @TypeOf(x, y) {
+pub fn cross(x: anytype, y: anytype) @TypeOf(x, y) {
     const V = @TypeOf(x, y);
     return asm (
         \\%glsl = OpExtInstImport "GLSL.std.450"
@@ -223,7 +231,7 @@ pub inline fn cross(x: anytype, y: anytype) @TypeOf(x, y) {
     );
 }
 
-pub inline fn normalize(v: anytype) @TypeOf(v) {
+pub fn normalize(v: anytype) @TypeOf(v) {
     const V = @TypeOf(v);
     return asm (
         \\%glsl = OpExtInstImport "GLSL.std.450"
@@ -234,7 +242,7 @@ pub inline fn normalize(v: anytype) @TypeOf(v) {
     );
 }
 
-pub inline fn reflect(i: anytype, n: anytype) @TypeOf(i, n) {
+pub fn reflect(i: anytype, n: anytype) @TypeOf(i, n) {
     const V = @TypeOf(i, n);
     return asm (
         \\%glsl = OpExtInstImport "GLSL.std.450"
@@ -246,7 +254,7 @@ pub inline fn reflect(i: anytype, n: anytype) @TypeOf(i, n) {
     );
 }
 
-pub inline fn refract(i: anytype, n: anytype, eta: @typeInfo(@TypeOf(i, n)).vector.child) @TypeOf(i, n) {
+pub fn refract(i: anytype, n: anytype, eta: @typeInfo(@TypeOf(i, n)).vector.child) @TypeOf(i, n) {
     const V = @TypeOf(i, n);
     return asm (
         \\%glsl = OpExtInstImport "GLSL.std.450"
@@ -259,25 +267,30 @@ pub inline fn refract(i: anytype, n: anytype, eta: @typeInfo(@TypeOf(i, n)).vect
     );
 }
 
-const ValueType = enum { float, uint, sint };
+pub fn inverseSqrt(v: anytype) @TypeOf(v) {
+    const V = @TypeOf(v);
+    return asm (
+        \\%glsl = OpExtInstImport "GLSL.std.450"
+        \\%ret = OpExtInst %V %glsl 32 %v
+        : [ret] "" (-> V),
+        : [V] "t" (V),
+          [v] "" (v),
+    );
+}
 
-fn valueType(comptime V: type) ValueType {
-    comptime {
-        return switch (@typeInfo(V)) {
-            .int => |i| switch (i.signedness) {
-                .signed => .sint,
-                .unsigned => .uint,
-            },
-            .float => .float,
-            .vector => |v| switch (@typeInfo(v.child)) {
-                .int => |i| switch (i.signedness) {
-                    .signed => .sint,
-                    .unsigned => .uint,
-                },
-                .float => .float,
-                else => unreachable,
-            },
-            else => @compileError("expected int, float, or vector type, got '" ++ @typeName(V) ++ "'"),
-        };
-    }
+pub fn faceForward(
+    normal: anytype,
+    incident: anytype,
+    reference: anytype,
+) @TypeOf(normal, incident, reference) {
+    const V = @TypeOf(normal, incident, reference);
+    return asm (
+        \\%glsl = OpExtInstImport "GLSL.std.450"
+        \\%ret = OpExtInst %V %glsl 70 %normal %incident %reference
+        : [ret] "" (-> V),
+        : [V] "t" (V),
+          [normal] "" (@as(V, normal)),
+          [incident] "" (@as(V, incident)),
+          [reference] "" (@as(V, reference)),
+    );
 }

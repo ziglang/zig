@@ -116,10 +116,14 @@ const ExternPtrOrInt = extern union {
     int: u64,
 };
 test "extern union size" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
+
     comptime assert(@sizeOf(ExternPtrOrInt) == 8);
 }
 
 test "0-sized extern union definition" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
+
     const U = extern union {
         a: void,
         const f = 1;
@@ -895,6 +899,8 @@ test "union no tag with struct member" {
 }
 
 test "extern union doesn't trigger field check at comptime" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
+
     const U = extern union {
         x: u32,
         y: u8,
@@ -1136,6 +1142,8 @@ test "union with a large struct field" {
 }
 
 test "comptime equality of extern unions with same tag" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
+
     const S = struct {
         const U = extern union {
             a: i32,
@@ -1899,6 +1907,8 @@ test "inner struct initializer uses bitpack union layout" {
 }
 
 test "extern union initialized via reintepreted struct field initializer" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
+
     const bytes = [_]u8{ 0xaa, 0xbb, 0xcc, 0xdd };
 
     const U = extern union {
@@ -2295,6 +2305,8 @@ test "tagged union @FieldType" {
 }
 
 test "extern union @FieldType" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
+
     const U = extern union {
         a: u32,
         b: f64,

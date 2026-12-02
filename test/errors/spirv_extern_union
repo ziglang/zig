@@ -1,0 +1,19 @@
+#zig build-obj {
+--name test -fno-emit-bin
+-target spirv32-vulkan -fno-llvm
+-Mroot=test.zig
+#}
+
+#write test.zig {
+comptime {
+    _ = extern union { x: u32 };
+}
+comptime {
+    _ = @Union(.@"extern", null, &.{"x"}, &.{u32}, &.{.{}});
+}
+#}
+#update
+#check errors {
+test.zig:2:16: error: SPIR-V target does not support extern unions
+test.zig:5:17: error: SPIR-V target does not support extern unions
+#}

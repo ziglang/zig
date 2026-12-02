@@ -1885,7 +1885,7 @@ test "pointers to fields of volatile pointer to struct are also volatile" {
 }
 
 test "pointers to fields of volatile pointer to union are also volatile" {
-    if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
 
     const D = extern union {
         a: u32,
