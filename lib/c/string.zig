@@ -145,8 +145,22 @@ fn strchr(char_string: [*:0]const c_char, signed_large_char: c_int) callconv(.c)
     return if (str[n] == char) @ptrCast(@constCast(str + n)) else null;
 }
 
-fn strrchr(s: [*:0]const c_char, char: c_int) callconv(.c) ?[*:0]c_char {
-    return @ptrCast(memrchr(s, char, std.c.strlen(s) + 1));
+fn strrchr(char_string: [*:0]const c_char, signed_large_char: c_int) callconv(.c) ?[*:0]c_char {
+    const char: u8 = @truncate(@as(c_uint, @bitCast(signed_large_char)));
+    var str: [*:0]const u8 = @ptrCast(char_string);
+
+    if (0 == char) {
+        return @constCast(char_string[std.mem.findSentinel(u8, 0, str)..]);
+    }
+
+    var found: ?[*:0]const u8 = null;
+    while (str[0] != 0) {
+        if (str[0] == char) {
+            found = str;
+        }
+        str += 1;
+    }
+    return @ptrCast(@constCast(found));
 }
 
 fn memrchr(ptr: *const anyopaque, signed_large_char: c_int, len: usize) callconv(.c) ?*anyopaque {
