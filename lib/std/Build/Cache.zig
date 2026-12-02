@@ -377,8 +377,6 @@ pub const Manifest = struct {
         request_handle: bool,
         /// Determines whether `handle` is populated.
         have_handle: bool,
-        /// Determines whether `File.size`, `File.inode`, and `File.mtime` are populated.
-        have_stat: bool,
         /// Determines whether `File.digest` is populated.
         have_digest: bool,
         contents: struct {
@@ -722,7 +720,6 @@ pub const Manifest = struct {
     pub const AddInputPathOptions = struct {
         /// If provided, will be closed when `check` is called, unless `request_handle` is also set.
         handle: PathHandle = .{ .file = null },
-        stat: ?Stat = null,
         /// If set, file handle will remain open after `check` is called.
         request_handle: bool = false,
         /// Can request file or directory contents depending on `handle`.
@@ -791,12 +788,6 @@ pub const Manifest = struct {
                 .populated => {},
             };
             const existing_header = m.files.keys()[gop.index].get(m.contents.items);
-            if (options.stat) |stat| {
-                existing_input_file.have_stat = true;
-                existing_header.size = stat.size;
-                existing_header.inode = stat.inode;
-                existing_header.mtime = @intCast(stat.mtime.toNanoseconds());
-            }
             // If it trips, the same file path has been added to the cache
             // manifest both as a directory and as a normal file, making the
             // intended caching behavior ambiguous.
@@ -813,15 +804,8 @@ pub const Manifest = struct {
                 },
                 .contents = if (options.request_contents) .requested else .unrequested,
                 .have_digest = false,
-                .have_stat = options.stat != null,
             });
             assert(m.input_paths.items.len - 1 == gop.index);
-            if (options.stat) |stat| {
-                const header = new_file_offset.get(m.contents.items);
-                header.size = stat.size;
-                header.inode = stat.inode;
-                header.mtime = @intCast(stat.mtime.toNanoseconds());
-            }
         }
         return @fromBackingInt(@intCast(gop.index));
     }
@@ -1232,7 +1216,7 @@ pub const Manifest = struct {
             .populated => true,
             .unrequested, .requested => input_file.flags.metadata_only,
         };
-        if (!input_path.have_stat and stat_path_ok) {
+        if (stat_path_ok) {
             // Since this is an input file, FileNotFound counts as a failure, not a cache miss.
             const stat_result = switch (input_path.getHandle(input_file)) {
                 .none => parent_dir.statFile(io, file_path, .{}),
@@ -1299,17 +1283,15 @@ pub const Manifest = struct {
                 input_path.have_handle = true;
             };
 
-            if (!input_path.have_stat) {
-                assert(!stat_path_ok);
-                const actual_stat = opened_dir.stat(io) catch |err| switch (err) {
-                    error.Canceled => |e| return e,
-                    else => |e| return fail(diag, .{ .file_stat = .{
-                        .file_offset = file_off,
-                        .err = e,
-                    } }),
-                };
-                try input_file.setStat(m, .init(actual_stat));
-            }
+            assert(!stat_path_ok);
+            const actual_stat = opened_dir.stat(io) catch |err| switch (err) {
+                error.Canceled => |e| return e,
+                else => |e| return fail(diag, .{ .file_stat = .{
+                    .file_offset = file_off,
+                    .err = e,
+                } }),
+            };
+            try input_file.setStat(m, .init(actual_stat));
 
             const dir_contents_start = m.all_input_content.items.len;
             hashDir(gpa, io, opened_dir, &input_file.digest, &m.all_input_content) catch |err| switch (err) {
@@ -1343,17 +1325,15 @@ pub const Manifest = struct {
                 input_path.have_handle = true;
             };
 
-            if (!input_path.have_stat) {
-                assert(!stat_path_ok);
-                const actual_stat = opened_file.stat(io) catch |err| switch (err) {
-                    error.Canceled => |e| return e,
-                    else => |e| return fail(diag, .{ .file_stat = .{
-                        .file_offset = file_off,
-                        .err = e,
-                    } }),
-                };
-                try input_file.setStat(m, .init(actual_stat));
-            }
+            assert(!stat_path_ok);
+            const actual_stat = opened_file.stat(io) catch |err| switch (err) {
+                error.Canceled => |e| return e,
+                else => |e| return fail(diag, .{ .file_stat = .{
+                    .file_offset = file_off,
+                    .err = e,
+                } }),
+            };
+            try input_file.setStat(m, .init(actual_stat));
 
             switch (input_path.contents.unwrap()) {
                 .requested => {
@@ -1415,54 +1395,45 @@ pub const Manifest = struct {
         // From this point in the function, since `input_file.digest` is not populated, it is used as a scratch
         // space to compute the digest in case stat changed, in order to compare with `disk_file.digest`.
 
-        if (input_path.have_stat) {
-            if (!disk_file.flags.exists) {
-                return .{ .path_created = file_off };
-            }
-            const changed = try disk_file.setStatChanged(m, input_file.stat());
-            if (!changed) return .hit;
-        }
-
         if (disk_file.flags.metadata_only) {
-            if (!input_path.have_stat) {
-                // Since this is an input file, FileNotFound counts as a failure, not a cache miss.
-                const stat_result = switch (input_path.getHandle(input_file)) {
-                    .none => parent_dir.statFile(io, file_path, .{}),
-                    .file => |opened_file| opened_file.stat(io),
-                    .dir => |opened_dir| opened_dir.stat(io),
-                };
-                const actual_stat = stat_result catch |err| switch (err) {
-                    error.Canceled => |e| return e,
-                    error.FileNotFound => |e| switch (disk_file.flags.exists) {
-                        false => return .hit,
-                        true => return fail(diag, .{ .file_stat = .{
-                            .file_offset = file_off,
-                            .err = e,
-                        } }),
-                    },
-                    else => |e| return fail(diag, .{ .file_stat = .{
+            // Since this is an input file, FileNotFound counts as a failure, not a cache miss.
+            const stat_result = switch (input_path.getHandle(input_file)) {
+                .none => parent_dir.statFile(io, file_path, .{}),
+                .file => |opened_file| opened_file.stat(io),
+                .dir => |opened_dir| opened_dir.stat(io),
+            };
+            const actual_stat = stat_result catch |err| switch (err) {
+                error.Canceled => |e| return e,
+                error.FileNotFound => |e| switch (disk_file.flags.exists) {
+                    false => return .hit,
+                    true => return fail(diag, .{ .file_stat = .{
                         .file_offset = file_off,
                         .err = e,
                     } }),
-                };
-                if (!disk_file.flags.exists) {
-                    return .{ .path_created = file_off };
-                }
-                // In the other case (have_stat=true), this check is redundant since we already asserted the flags are
-                // identical, which contains the prefix.
-                const actual_is_directory = actual_stat.kind == .directory;
-                if (actual_is_directory != disk_file.flags.is_directory) {
-                    // Since this is an input file, this is a failure, not a cache miss.
-                    return fail(diag, .{ .file_stat = .{
-                        .file_offset = file_off,
-                        .err = if (actual_is_directory) error.IsDir else error.NotDir,
-                    } });
-                }
-                const stat: Stat = .init(actual_stat);
-                const changed = try disk_file.setStatChanged(m, stat);
-                disk_file.hashFromMetadata();
-                if (!changed) return .hit;
+                },
+                else => |e| return fail(diag, .{ .file_stat = .{
+                    .file_offset = file_off,
+                    .err = e,
+                } }),
+            };
+            if (!disk_file.flags.exists) {
+                return .{ .path_created = file_off };
             }
+            // In the other case (have_stat=true), this check is redundant since we already asserted the flags are
+            // identical, which contains the prefix.
+            const actual_is_directory = actual_stat.kind == .directory;
+            if (actual_is_directory != disk_file.flags.is_directory) {
+                // Since this is an input file, this is a failure, not a cache miss.
+                return fail(diag, .{ .file_stat = .{
+                    .file_offset = file_off,
+                    .err = if (actual_is_directory) error.IsDir else error.NotDir,
+                } });
+            }
+            const stat: Stat = .init(actual_stat);
+            const changed = try disk_file.setStatChanged(m, stat);
+            disk_file.hashFromMetadata();
+            if (!changed) return .hit;
+
             return .{ .metadata_changed = file_off };
         }
 
@@ -1498,16 +1469,14 @@ pub const Manifest = struct {
                 input_path.have_handle = true;
             };
 
-            if (!input_path.have_stat) {
-                const actual_stat = opened_dir.stat(io) catch |err| switch (err) {
-                    error.Canceled => |e| return e,
-                    else => |e| return fail(diag, .{ .file_stat = .{
-                        .file_offset = file_off,
-                        .err = e,
-                    } }),
-                };
-                if (!try disk_file.setStatChanged(m, .init(actual_stat))) return .hit;
-            }
+            const actual_stat = opened_dir.stat(io) catch |err| switch (err) {
+                error.Canceled => |e| return e,
+                else => |e| return fail(diag, .{ .file_stat = .{
+                    .file_offset = file_off,
+                    .err = e,
+                } }),
+            };
+            if (!try disk_file.setStatChanged(m, .init(actual_stat))) return .hit;
 
             const dir_contents_start = m.all_input_content.items.len;
             hashDir(gpa, io, opened_dir, &input_file.digest, &m.all_input_content) catch |err| switch (err) {
@@ -1548,16 +1517,14 @@ pub const Manifest = struct {
                 input_path.have_handle = true;
             };
 
-            if (!input_path.have_stat) {
-                const actual_stat = opened_file.stat(io) catch |err| switch (err) {
-                    error.Canceled => |e| return e,
-                    else => |e| return fail(diag, .{ .file_stat = .{
-                        .file_offset = file_off,
-                        .err = e,
-                    } }),
-                };
-                if (!try disk_file.setStatChanged(m, .init(actual_stat))) return .hit;
-            }
+            const actual_stat = opened_file.stat(io) catch |err| switch (err) {
+                error.Canceled => |e| return e,
+                else => |e| return fail(diag, .{ .file_stat = .{
+                    .file_offset = file_off,
+                    .err = e,
+                } }),
+            };
+            if (!try disk_file.setStatChanged(m, .init(actual_stat))) return .hit;
 
             switch (input_path.contents.unwrap()) {
                 .requested => {
