@@ -8,13 +8,13 @@ https://ziglang.org/
 ## Documentation
 
 If you are looking at this README file in a source tree, please refer to the
-**Release Notes**, **Language Reference**, or **Standard Library
+**Release Notes**, **Language Reference**, or **Standard Module
 Documentation** corresponding to the version of Zig that you are using by
 following the appropriate link on the
 [download page](https://ziglang.org/download).
 
 Otherwise, you're looking at a release of Zig, so you can find the language
-reference at `doc/langref.html`, and the standard library documentation by
+reference at `doc/langref.html`, and the standard module documentation by
 running `zig std`, which will open a browser tab.
 
 ## Installation
@@ -78,12 +78,13 @@ This produces a `zig2` executable in the current working directory. This is a
 "stage2" build of the compiler,
 [without LLVM extensions](https://github.com/ziglang/zig/issues/16270), and is
 therefore lacking these features:
-- Release mode optimizations
+- [Release mode optimizations](https://codeberg.org/ziglang/zig/issues/37853)
 - [Some ELF linking features](https://github.com/ziglang/zig/issues/17749)
 - [Some COFF/PE linking features](https://github.com/ziglang/zig/issues/17751)
 - [Some WebAssembly linking features](https://github.com/ziglang/zig/issues/17750)
-- [Ability to create static archives from object files](https://github.com/ziglang/zig/issues/9828)
+- [Ability to create static archives from object files](https://codeberg.org/ziglang/zig/issues/36880)
 - [Ability to compile assembly files](https://github.com/ziglang/zig/issues/21169)
+- [Ability to provide libc when cross-compiling](https://codeberg.org/ziglang/zig/issues/30936)
 - Ability to compile C, C++, Objective-C, and Objective-C++ files
 
 Even when built this way, Zig provides an LLVM backend that produces bitcode
@@ -100,17 +101,19 @@ the build system as usual:
 ```
 
 However, due to the above listed caveats, it is recommended to not proceed to
-this step until this issue is resolved:
+this step until these issues are resolved:
 
-[completely eliminate dependency on LLVM library API calls](https://github.com/ziglang/zig/issues/25492)
+* [completely eliminate dependency on LLVM library API calls](https://github.com/ziglang/zig/issues/25492)
+* [release mode optimizations](https://codeberg.org/ziglang/zig/issues/37853)
 
 ## Building from Source Using Prebuilt Zig
 
 Dependencies:
 
  * A recent prior build of Zig. The exact version required depends on how
-   recently breaking changes occurred. If the language or std lib changed too
-   much since this version, then this method of building from source will fail.
+   recently breaking changes occurred. If the language or standard module
+   changed too much since this version, then this method of building from
+   source will fail.
  * LLVM, Clang, and LLD libraries built using Zig.
 
 The easiest way to obtain both of these artifacts is to use
@@ -457,10 +460,12 @@ Debug or Release LLVM.
 
 [Join a community](https://ziglang.org/community/).
 
+[Mind the Code of Conduct](https://ziglang.org/code-of-conduct/).
+
 Zig is Free and Open Source Software. We welcome bug reports and patches from
 everyone. However, keep in mind that Zig governance is BDFN (Benevolent
 Dictator For Now) which means that Andrew Kelley has final say on the design
-and implementation of everything.
+and implementation of everything... for now.
 
 ### Make Software With Zig
 
@@ -483,18 +488,6 @@ conference, or do either of those things for your project which uses Zig.
 Programming languages live and die based on the pulse of their ecosystems. The
 more people involved, the more we can build great things upon each other's
 abstractions.
-
-### Strict No LLM / No AI Policy
-
-No LLMs for issues.
-
-No LLMs for patches / pull requests.
-
-No LLMs for comments on the bug tracker, including translation.
-
-English is encouraged, but not required. You are welcome to post in your native
-language and rely on others to have their own translation tools of choice to
-interpret your words.
 
 ### Find a Contributor Friendly Issue
 
@@ -569,7 +562,7 @@ minutes, and this is a good enough amount of testing before making a pull
 request.
 
 Another example is choosing a different set of things to test. For example,
-`test-std` instead of `test` will only run the standard library tests, and
+`test-std` instead of `test` will only run the standard module tests, and
 not the other ones. Combining this suggestion with the previous one, you could
 do this:
 
@@ -577,16 +570,16 @@ do this:
 stage4/bin/zig build test-std -Dskip-release
 ```
 
-This will run only the standard library tests in debug mode for all targets.
+This will run only the standard module tests in debug mode for all targets.
 It will cross-compile the tests for non-native targets but not run them.
 
 When making changes to the compiler source code, the most helpful test step to
 run is `test-behavior`. When editing documentation it is `docs`. You can find
 this information and more in the `zig build --help` menu.
 
-#### Directly Testing the Standard Library with `zig test`
+#### Directly Testing the Standard Module with `zig test`
 
-This command will run the standard library tests with only the native target
+This command will run the standard module tests with only the native target
 configuration and is estimated to complete in 3 minutes:
 
 ```sh
@@ -622,7 +615,7 @@ stage3/bin/zig test ../lib/std/std.zig
 The Linux CI server additionally has qemu installed and sets `-fqemu`.
 This provides test coverage for, e.g. aarch64 even on x86_64 machines. It's
 recommended for Linux users to install qemu and enable this testing option
-when editing the standard library or anything related to a non-native
+when editing the standard module or anything related to a non-native
 architecture.
 
 QEMU packages provided by some system package managers (such as Debian) may be
@@ -645,16 +638,16 @@ CI machines provide coverage for these.
 #### Testing Windows from a Linux Machine with Wine
 
 When developing on Linux, another option is available to you: `-fwine`.
-This will enable running behavior tests and std lib tests with Wine. It's
-recommended for Linux users to install Wine and enable this testing option
-when editing the standard library or anything Windows-related.
+This will enable running behavior tests and standard module tests with Wine.
+It's recommended for Linux users to install Wine and enable this testing option
+when editing the standard module or anything Windows-related.
 
 #### Testing WebAssembly using wasmtime
 
 If you have [wasmtime](https://wasmtime.dev/) installed, take advantage of the
 `-fwasmtime` flag which will enable running WASI behavior tests and std
 lib tests. It's recommended for all users to install wasmtime and enable this
-testing option when editing the standard library and especially anything
+testing option when editing the standard module and especially anything
 WebAssembly-related.
 
 ### Improving Translate-C
@@ -709,14 +702,14 @@ These artifacts are produced by the compiler when `-femit-docs` is passed.
 #### Making Changes
 
 The command `zig std` spawns an HTTP server that provides all the assets
-mentioned above specifically for the standard library.
+mentioned above specifically for the standard module.
 
 The server creates the requested files on the fly, including rebuilding
 `main.wasm` if any of its source files changed, and constructing `sources.tar`,
 meaning that any source changes to the documented files, or to the autodoc
 system itself are immediately reflected when viewing docs.
 
-This means you can test changes to Zig standard library documentation, as well
+This means you can test changes to Zig standard module documentation, as well
 as autodocs functionality, by pressing refresh in the browser.
 
 Prefixing the URL with `/debug` results in a debug build of `main.wasm`.
@@ -733,13 +726,13 @@ This makes debugging Zig WebAssembly code a breeze.
 #### The Sources Tarball
 
 The system expects the top level of `sources.tar` to be the set of modules
-documented. So for the Zig standard library you would do this:
+documented. So for the Zig standard module you would do this:
 `tar cf std.tar std/`. Don't compress it; the idea is to rely on HTTP
 compression.
 
 Any files that are not `.zig` source files will be ignored by `main.wasm`,
 however, those files will take up wasted space in the tar file. For the
-standard library, use the set of files that zig installs to when running `zig
+standard module, use the set of files that zig installs to when running `zig
 build`, which is the same as the set of files that are provided on
 ziglang.org/download.
 
