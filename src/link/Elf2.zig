@@ -12437,10 +12437,11 @@ pub fn lostTracking(
     const di = elf.dwarf.getDeclIfExists(inst) orelse return;
     const decl_ni = di.ptr(&elf.dwarf).debug_info_ni.unwrap() orelse return;
     try decl_ni.nextMoved(comp.gpa, &elf.mf);
+    elf.resetNodeRelocs(decl_ni);
+    elf.dwarf.resetNodeRelocs(decl_ni);
     var di_nw: MappedFile.Node.Writer = undefined;
     decl_ni.writer(comp.gpa, &elf.mf, &di_nw);
     defer di_nw.deinit();
-    elf.resetNodeRelocs(decl_ni);
     elf.dwarf.lostTracking(&di_nw) catch |err| switch (err) {
         else => |e| return e,
         error.WriteFailed => unreachable,

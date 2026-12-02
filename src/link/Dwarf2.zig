@@ -194,6 +194,7 @@ pub const Func = struct {
     debug_info_first_reloc: Reloc.Index,
     debug_info_size: usize,
     debug_line_ni: link.MappedFile.Node.Index.Optional,
+    debug_line_first_reloc: Reloc.Index,
     debug_line_size: usize,
 
     pub const State = enum { unresolved, resolved };
@@ -1004,6 +1005,7 @@ pub const WipFunc = struct {
             const zf = zcu.fileByIndex(resolved_src_inst.file);
             const decl = zf.zir.?.getDeclaration(resolved_src_inst.inst);
             const dl_nw = &debug.line_writer;
+            dwarf.resetNodeRelocs(dl_nw.node);
             const dl_w = &dl_nw.interface;
             try dl_w.writeByte(DW.LNS.extended_op);
             if (zcu.comp.config.incremental) {
@@ -1759,6 +1761,7 @@ pub fn getFunc(dwarf: *Dwarf, nav: InternPool.Nav.Index) link.Error!Func.Index {
         .debug_info_first_reloc = .none,
         .debug_info_size = 0,
         .debug_line_ni = .none,
+        .debug_line_first_reloc = .none,
         .debug_line_size = 0,
     };
     const fi: Func.Index = @fromBackingInt(@intCast(func_gop.index));
@@ -5075,31 +5078,58 @@ fn constPoolUser(dwarf: *Dwarf) link.ConstPool.User {
     } else unreachable;
 }
 
-fn resetNodeRelocs(dwarf: *Dwarf, node: link.MappedFile.Node.Index) void {
+pub fn resetNodeRelocs(dwarf: *Dwarf, node: link.MappedFile.Node.Index) void {
     if (dwarf.lf.cast(.elf2)) |elf| {
-        const first_reloc: *Reloc.Index = switch (elf.getNode(node)) {
+        const opts: struct {
+            first_reloc: *Reloc.Index,
+            skip_nodes: [1]link.MappedFile.Node.Index.Optional = @splat(.none),
+        } = switch (elf.getNode(node)) {
             else => unreachable,
-            .debug_info_module_header => |mi| &mi.ptr(dwarf).debug_info_header_first_reloc,
-            .debug_info_qualified_type => |qti| &qti.ptr(dwarf).debug_info_first_reloc,
-            .debug_info_const => |cpi| &Const.ptr(cpi, dwarf).debug_info_first_reloc,
-            .debug_info_global => |gi| &gi.ptr(dwarf).debug_info_first_reloc,
-            .debug_info_func => |fi| &fi.ptr(dwarf).debug_info_first_reloc,
-            .debug_info_decl => |di| &di.ptr(dwarf).debug_info_first_reloc,
-            .debug_rnglists_header => &dwarf.debug_rnglists.header_first_reloc,
+            .debug_info_module_header => |mi| .{
+                .first_reloc = &mi.ptr(dwarf).debug_info_header_first_reloc,
+            },
+            .debug_info_qualified_type => |qti| .{
+                .first_reloc = &qti.ptr(dwarf).debug_info_first_reloc,
+            },
+            .debug_info_const => |cpi| .{
+                .first_reloc = &Const.ptr(cpi, dwarf).debug_info_first_reloc,
+            },
+            .debug_info_global => |gi| .{ .first_reloc = &gi.ptr(dwarf).debug_info_first_reloc },
+            .debug_info_func => |fi| opts: {
+                const func = fi.ptr(dwarf);
+                break :opts .{
+                    .first_reloc = &func.debug_info_first_reloc,
+                    .skip_nodes = .{func.debug_line_ni},
+                };
+            },
+            .debug_info_decl => |di| .{ .first_reloc = &di.ptr(dwarf).debug_info_first_reloc },
+            .debug_line_func => |fi| opts: {
+                const func = fi.ptr(dwarf);
+                break :opts .{
+                    .first_reloc = &func.debug_line_first_reloc,
+                    .skip_nodes = .{func.debug_info_ni},
+                };
+            },
+            .debug_rnglists_header => .{ .first_reloc = &dwarf.debug_rnglists.header_first_reloc },
         };
-        switch (first_reloc.*) {
+        switch (opts.first_reloc.*) {
             .none => {},
             _ => |first_ri| for (
                 dwarf.relocs.items[@backingInt(first_ri)..],
                 @backingInt(first_ri)..,
             ) |*reloc, reloc_index| {
                 if (reloc.bits.deleted) continue;
-                if (reloc.node != node) break;
+                if (reloc.node != node) {
+                    for (opts.skip_nodes) |skip_node| {
+                        if (reloc.node.toOptional() == skip_node) break;
+                    } else break;
+                    continue;
+                }
                 const ri: Reloc.Index = @fromBackingInt(@intCast(reloc_index));
                 ri.delete(dwarf);
             },
         }
-        first_reloc.* = @fromBackingInt(@intCast(dwarf.relocs.items.len));
+        opts.first_reloc.* = @fromBackingInt(@intCast(dwarf.relocs.items.len));
     } else unreachable;
 }
 
