@@ -2066,7 +2066,6 @@ const have_poll = switch (native_os) {
     else => true,
 };
 
-const open_sym = if (posix.lfs64_abi) posix.system.open64 else posix.system.open;
 const openat_sym = if (posix.lfs64_abi) posix.system.openat64 else posix.system.openat;
 const fstat_sym = if (posix.lfs64_abi) posix.system.fstat64 else posix.system.fstat;
 const fstatat_sym = if (posix.lfs64_abi) posix.system.fstatat64 else posix.system.fstatat;
@@ -15669,7 +15668,7 @@ fn getDevNullFd(t: *Threaded) !posix.fd_t {
     const mode: u32 = 0;
     const syscall: Syscall = try .start();
     while (true) {
-        const rc = open_sym("/dev/null", .{ .ACCMODE = .RDWR }, mode);
+        const rc = openat_sym(-1, "/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, mode);
         switch (posix.errno(rc)) {
             .SUCCESS => {
                 syscall.finish();
