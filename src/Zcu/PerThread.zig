@@ -607,15 +607,12 @@ pub fn updateFile(
     };
     defer cache_file.close(io);
 
-    // Under `--time-report`, ignore cache hits; do the work anyway for those juicy numbers.
-    const ignore_hit = comp.time_report != null;
-
     const need_update = while (true) {
         const result = switch (file.getMode()) {
             inline else => |mode| try loadZirZoirCache(zcu, cache_file, stat, file, mode),
         };
         switch (result) {
-            .success => if (!ignore_hit) {
+            .success => {
                 log.debug("AstGen cached success: {f}", .{file.path.fmt(comp)});
                 break false;
             },
