@@ -19,9 +19,12 @@ running `zig std`, which will open a browser tab.
 
 ## Installation
 
- * [download a pre-built binary](https://ziglang.org/download/)
- * [install from a package manager](https://ziglang.org/learn/getting-started/#managers)
+ * [download a pre-built executable](https://ziglang.org/download/)
+   - Recommended unless you intend to contribute to the compiler, in which case
+     you need to build from source (see below).
  * [bootstrap zig for any target](https://codeberg.org/ziglang/zig-bootstrap)
+   - For advanced users who want to cross-compile Zig for obscure targets. This
+     is how the pre-built executables above are produced.
 
 A Zig installation is composed of two things:
 
