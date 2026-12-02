@@ -152,6 +152,9 @@ pub const Object = struct {
     /// Values for `@llvm.used`.
     used: std.ArrayList(Builder.Constant),
 
+    /// Whether any function has the `minsize` attribute.
+    any_minsize: bool,
+
     pub const Ptr = if (@import("../dev.zig").env.supports(.llvm_backend)) *Object else noreturn;
 
     const TypeMap = std.AutoHashMapUnmanaged(InternPool.Index, Builder.Type);
@@ -243,6 +246,7 @@ pub const Object = struct {
             .error_name_table = .none,
             .errors_len_variable = .none,
             .used = .empty,
+            .any_minsize = false,
         };
         return obj;
     }
@@ -2019,6 +2023,7 @@ pub const Object = struct {
         if (owner_mod.optimize_mode == .small) {
             try attributes.addFnAttr(.minsize, &o.builder);
             try attributes.addFnAttr(.optsize, &o.builder);
+            o.any_minsize = true;
         }
         const target = &owner_mod.resolved_target.result;
         if (target.cpu.model.llvm_name) |s| {

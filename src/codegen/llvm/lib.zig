@@ -265,6 +265,7 @@ pub const EmitOptions = struct {
     asm_path: ?[:0]const u8,
     opt_ir_path: ?[:0]const u8,
     opt_bc_path: ?[:0]const u8,
+    any_minsize: bool,
 };
 pub fn emit(
     comp: *Compilation,
@@ -356,7 +357,13 @@ pub fn emit(
         .allow_fast_isel = true,
         // LLVM's RISC-V backend for some reason enables the machine outliner by default even
         // though it's clearly not ready and produces multiple miscompilations in our std tests.
-        .allow_machine_outliner = !target.cpu.arch.isRiscv(),
+        //
+        // By default the outliner only outlines from `minsize` functions. Without any, it has
+        // nothing to do, but as a module pass it still keeps every function's machine code
+        // alive until all of them have been generated, so we only turn it on if there's at least
+        // one such function.
+        // TODO: Cleanup once https://github.com/llvm/llvm-project/issues/247938 is fixed.
+        .allow_machine_outliner = !target.cpu.arch.isRiscv() and options.any_minsize,
         .asm_filename = null,
         .bin_filename = if (options.bin_path) |x| x.ptr else null,
         .llvm_ir_filename = if (options.opt_ir_path) |x| x.ptr else null,

@@ -3254,6 +3254,8 @@ fn flush(comp: *Compilation, arena: Allocator) (Io.Cancelable || Allocator.Error
             };
             defer gpa.free(llvm_triple);
 
+            const any_minsize = llvm_object.any_minsize;
+
             // At this point we've emitted the IR/bitcode, so unless we're using incremental (where
             // we need to preserve state for future updates), we are allowed to free `llvm_object`.
             // We want to do this if possible because it can sometimes significantly reduce peak RSS
@@ -3319,6 +3321,7 @@ fn flush(comp: *Compilation, arena: Allocator) (Io.Cancelable || Allocator.Error
                     const p = try comp.resolveEmitPathFlush(arena, .artifact, raw);
                     break :p try p.toStringZ(arena);
                 },
+                .any_minsize = any_minsize,
             }) catch |err| switch (err) {
                 error.AlreadyReported => return,
                 else => |e| return e,
