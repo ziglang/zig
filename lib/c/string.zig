@@ -145,10 +145,14 @@ fn strchr(char_string: [*:0]const c_char, signed_large_char: c_int) callconv(.c)
     return if (str[n] == char) @ptrCast(@constCast(str + n)) else null;
 }
 
-fn strrchr(str: [*:0]const c_char, value: c_int) callconv(.c) ?[*:0]c_char {
-    const str_u8: [*:0]const u8 = @ptrCast(str);
-    // std.mem.len(str) + 1 to not special case '\0'
-    return @constCast(str[std.mem.findScalarLast(u8, str_u8[0 .. std.mem.len(str_u8) + 1], @truncate(@as(c_uint, @bitCast(value)))) orelse return null ..]);
+fn strrchr(s: [*:0]const c_char, char: c_int) callconv(.c) ?[*:0]c_char {
+    return @ptrCast(memrchr(s, char, std.c.strlen(s) + 1));
+}
+
+fn memrchr(ptr: *const anyopaque, signed_large_char: c_int, len: usize) callconv(.c) ?*anyopaque {
+    const char: u8 = @truncate(@as(c_uint, @bitCast(signed_large_char)));
+    const bytes: [*]const u8 = @ptrCast(ptr);
+    return @constCast(bytes[std.mem.findScalarLast(u8, bytes[0..len], char) orelse return null ..]);
 }
 
 fn strcspn(dst: [*:0]const c_char, values: [*:0]const c_char) callconv(.c) usize {
@@ -306,11 +310,6 @@ fn strchrnul(char_string: [*:0]const c_char, signed_large_char: c_int) callconv(
 
 fn strcasestr(haystack: [*:0]const c_char, needle: [*:0]const c_char) callconv(.c) ?[*:0]c_char {
     return @constCast(haystack[std.ascii.findIgnoreCase(std.mem.span(@as([*:0]const u8, @ptrCast(haystack))), std.mem.span(@as([*:0]const u8, @ptrCast(needle)))) orelse return null ..]);
-}
-
-fn memrchr(ptr: *const anyopaque, value: c_int, len: usize) callconv(.c) ?*anyopaque {
-    const bytes: [*]const u8 = @ptrCast(ptr);
-    return @constCast(bytes[std.mem.findScalarLast(u8, bytes[0..len], @truncate(@as(c_uint, @bitCast(value)))) orelse return null ..]);
 }
 
 fn mempcpy(noalias dst: *anyopaque, noalias src: *const anyopaque, len: usize) callconv(.c) *anyopaque {
