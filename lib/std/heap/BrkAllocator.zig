@@ -79,8 +79,7 @@ fn alloc(ctx: *anyopaque, len: usize, alignment: Alignment, return_address: usiz
         };
         return @ptrFromInt(addr);
     }
-    const bigpages_needed = bigPagesNeeded(actual_len);
-    return @ptrFromInt(allocBigPages(bigpages_needed));
+    return @ptrFromInt(allocBigPages(bigPagesNeeded(@max(len, alignment.toByteUnits()))));
 }
 
 fn resize(
@@ -104,9 +103,9 @@ fn resize(
         return old_small_slot_size == new_small_slot_size;
     } else {
         if (new_small_slot_size < bigpage_size) return false;
-        const old_bigpages_needed = bigPagesNeeded(old_actual_len);
+        const old_bigpages_needed = bigPagesNeeded(@max(buf.len, buf_align));
         const old_big_slot_pages = math.ceilPowerOfTwoAssert(usize, old_bigpages_needed);
-        const new_bigpages_needed = bigPagesNeeded(new_actual_len);
+        const new_bigpages_needed = bigPagesNeeded(@max(new_len, buf_align));
         const new_big_slot_pages = math.ceilPowerOfTwo(usize, new_bigpages_needed) catch return false;
         return old_big_slot_pages == new_big_slot_pages;
     }
@@ -140,7 +139,7 @@ fn free(
         node.* = global.frees[class];
         global.frees[class] = addr;
     } else {
-        const bigpages_needed = bigPagesNeeded(actual_len);
+        const bigpages_needed = bigPagesNeeded(@max(buf.len, buf_align));
         const pow2_pages = math.ceilPowerOfTwoAssert(usize, bigpages_needed);
         const big_slot_size_bytes = pow2_pages * bigpage_size;
         const node: *usize = @ptrFromInt(addr + (big_slot_size_bytes - @sizeOf(usize)));
@@ -151,7 +150,7 @@ fn free(
 }
 
 inline fn bigPagesNeeded(byte_count: usize) usize {
-    return (byte_count + (bigpage_size + (@sizeOf(usize) - 1))) / bigpage_size;
+    return (byte_count + (bigpage_size - 1)) / bigpage_size;
 }
 
 fn allocBigPages(n: usize) usize {
@@ -278,8 +277,6 @@ test "shrink" {
 }
 
 test "large object - grow" {
-    if (builtin.os.tag == .linux) return error.SkipZigTest;
-
     var slice1 = try test_ally.alloc(u8, bigpage_size * 2 - 20);
     defer test_ally.free(slice1);
 
