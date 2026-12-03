@@ -511,14 +511,17 @@ fn alloc(ctx: *anyopaque, n: usize, alignment: Alignment, ret_addr: usize) ?[*]u
                 @branchHint(.cold);
             }
 
-            const size: Node.Size = size: {
-                const min_size = @sizeOf(Node) + alignment.toByteUnits() + n;
+            const min_size = @sizeOf(Node) + alignment.toByteUnits() + n;
+            var size: Node.Size = size: {
                 const big_enough_size = prev_size + min_size + 16;
                 const size = mem.alignForward(usize, big_enough_size + big_enough_size / 2, 2);
                 break :size .fromInt(size);
             };
-            const ptr = arena.child_allocator.rawAlloc(size.toInt(), .of(Node), @returnAddress()) orelse
-                return null;
+            const ptr = arena.child_allocator.rawAlloc(size.toInt(), .of(Node), @returnAddress()) orelse ptr: {
+                // The child allocator may be unable to satisfy the amortized size; fall back to an exact fit.
+                size = .fromInt(mem.alignForward(usize, min_size, 2));
+                break :ptr arena.child_allocator.rawAlloc(size.toInt(), .of(Node), @returnAddress()) orelse return null;
+            };
             const new_node: *Node = @ptrCast(@alignCast(ptr));
             new_node.* = .{
                 .size = size,
@@ -680,6 +683,22 @@ test "reset while retaining a buffer" {
     try std.testing.expect(arena_allocator.reset(.{ .retain_with_limit = 2 }));
     try std.testing.expect(arena_allocator.state.used_list.?.next == null);
     try std.testing.expectEqual(2, arena_allocator.queryCapacity());
+}
+
+test "falls back to an exact fit when the child cannot provide the amortized size" {
+    var buffer: [1024]u8 align(@alignOf(Node)) = undefined;
+    var fba: std.heap.FixedBufferAllocator = .init(&buffer);
+    var arena_allocator = ArenaAllocator.init(fba.allocator());
+    defer arena_allocator.deinit();
+    const a = arena_allocator.allocator();
+
+    // 1.5x of this does not fit in the child, an exact fit does.
+    const big = try a.alloc(u8, 800);
+    @memset(big, 0xaa);
+    // The first node is full and its 1.5x successor does not fit either.
+    const small = try a.alloc(u8, 64);
+    @memset(small, 0xbb);
+    try std.testing.expect(std.mem.allEqual(u8, big, 0xaa));
 }
 
 test "fuzz multi threaded" {
