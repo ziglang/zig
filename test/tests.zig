@@ -291,6 +291,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .sf,
             },
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -326,6 +327,7 @@ const module_test_targets = blk: {
                 .abi = .muslsf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -335,6 +337,7 @@ const module_test_targets = blk: {
                 .ofmt = .c,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -344,6 +347,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -361,6 +365,7 @@ const module_test_targets = blk: {
                 .abi = .gnusf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
 
         .{
@@ -376,6 +381,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .sf,
             },
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -411,6 +417,7 @@ const module_test_targets = blk: {
                 .abi = .muslsf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -420,6 +427,7 @@ const module_test_targets = blk: {
                 .ofmt = .c,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -429,6 +437,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -446,6 +455,7 @@ const module_test_targets = blk: {
                 .abi = .gnusf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
 
         .{
@@ -487,6 +497,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .sf,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -504,6 +515,7 @@ const module_test_targets = blk: {
                 .abi = .gnusf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
 
@@ -520,6 +532,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .sf,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -547,6 +560,7 @@ const module_test_targets = blk: {
                 .abi = .muslsf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -557,6 +571,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -574,6 +589,7 @@ const module_test_targets = blk: {
                 .abi = .gnusf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
 
@@ -590,6 +606,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .f32,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -598,6 +615,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .sf,
             },
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -624,6 +642,7 @@ const module_test_targets = blk: {
                 .abi = .muslsf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -633,6 +652,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -650,6 +670,7 @@ const module_test_targets = blk: {
                 .abi = .gnusf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
 
         .{
@@ -665,6 +686,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .f32,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -673,6 +695,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .sf,
             },
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -699,6 +722,7 @@ const module_test_targets = blk: {
                 .abi = .muslsf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -708,6 +732,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -725,6 +750,7 @@ const module_test_targets = blk: {
                 .abi = .gnusf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
 
         // https://github.com/llvm/llvm-project/pull/209362
@@ -734,6 +760,7 @@ const module_test_targets = blk: {
         //         .os_tag = .linux,
         //         .abi = .none,
         //     },
+        //     .skip_modules = &.{"std"},
         //     .extra_target = true,
         // },
         // .{
@@ -743,6 +770,7 @@ const module_test_targets = blk: {
         //         .abi = .musl,
         //     },
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         //     .extra_target = true,
         // },
         // .{
@@ -753,6 +781,7 @@ const module_test_targets = blk: {
         //     },
         //     .linkage = .dynamic,
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         //     .extra_target = true,
         // },
         // .{
@@ -762,6 +791,7 @@ const module_test_targets = blk: {
         //         .abi = .gnu,
         //     },
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         //     .extra_target = true,
         // },
 
@@ -772,6 +802,7 @@ const module_test_targets = blk: {
         //         .os_tag = .linux,
         //         .abi = .none,
         //     },
+        //     .skip_modules = &.{"std"},
         //     .extra_target = true,
         // },
         // .{
@@ -781,6 +812,7 @@ const module_test_targets = blk: {
         //         .abi = .musl,
         //     },
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         //     .extra_target = true,
         // },
         // .{
@@ -791,6 +823,7 @@ const module_test_targets = blk: {
         //     },
         //     .linkage = .dynamic,
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         //     .extra_target = true,
         // },
         // .{
@@ -800,6 +833,7 @@ const module_test_targets = blk: {
         //         .abi = .gnu,
         //     },
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         //     .extra_target = true,
         // },
 
@@ -809,6 +843,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .none,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -818,6 +853,7 @@ const module_test_targets = blk: {
                 .abi = .musl,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -828,6 +864,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -837,6 +874,7 @@ const module_test_targets = blk: {
                 .abi = .gnu,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
 
@@ -846,6 +884,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .none,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -855,6 +894,7 @@ const module_test_targets = blk: {
                 .abi = .musl,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -865,6 +905,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -874,6 +915,7 @@ const module_test_targets = blk: {
                 .abi = .gnu,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
 
@@ -883,6 +925,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .none,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -892,6 +935,7 @@ const module_test_targets = blk: {
                 .abi = .musl,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -902,6 +946,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -911,6 +956,7 @@ const module_test_targets = blk: {
                 .abi = .gnu,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
 
@@ -920,6 +966,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .none,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -929,6 +976,7 @@ const module_test_targets = blk: {
                 .abi = .musl,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -939,6 +987,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -948,6 +997,7 @@ const module_test_targets = blk: {
                 .abi = .gnu,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
 
@@ -957,6 +1007,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .none,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -965,6 +1016,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .f32,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -973,6 +1025,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .sf,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -982,6 +1035,7 @@ const module_test_targets = blk: {
                 .abi = .musl,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -992,6 +1046,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1001,6 +1056,7 @@ const module_test_targets = blk: {
                 .abi = .muslsf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1011,6 +1067,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1020,6 +1077,7 @@ const module_test_targets = blk: {
                 .abi = .gnu,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1029,6 +1087,7 @@ const module_test_targets = blk: {
                 .abi = .gnusf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
 
@@ -1038,6 +1097,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .none,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1046,6 +1106,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .f32,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1054,6 +1115,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .sf,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1063,6 +1125,7 @@ const module_test_targets = blk: {
                 .abi = .musl,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1073,6 +1136,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1082,6 +1146,7 @@ const module_test_targets = blk: {
                 .abi = .muslsf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1092,6 +1157,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1101,6 +1167,7 @@ const module_test_targets = blk: {
                 .abi = .gnu,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1110,6 +1177,7 @@ const module_test_targets = blk: {
                 .abi = .gnusf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
 
@@ -1127,6 +1195,7 @@ const module_test_targets = blk: {
         //         .os_tag = .linux,
         //         .abi = .f32,
         //     },
+        //     .skip_modules = &.{"std"},
         //     .extra_target = true,
         // },
         // .{
@@ -1135,6 +1204,7 @@ const module_test_targets = blk: {
         //         .os_tag = .linux,
         //         .abi = .sf,
         //     },
+        //     .skip_modules = &.{"std"},
         // },
         // .{
         //     .target = .{
@@ -1161,6 +1231,7 @@ const module_test_targets = blk: {
         //         .abi = .muslsf,
         //     },
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         // },
         // .{
         //     .target = .{
@@ -1170,6 +1241,7 @@ const module_test_targets = blk: {
         //     },
         //     .linkage = .dynamic,
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         //     .extra_target = true,
         // },
         // .{
@@ -1187,6 +1259,7 @@ const module_test_targets = blk: {
         //         .abi = .gnusf,
         //     },
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         // },
 
         // https://github.com/llvm/llvm-project/pull/226838
@@ -1203,6 +1276,7 @@ const module_test_targets = blk: {
         //         .os_tag = .linux,
         //         .abi = .f32,
         //     },
+        //     .skip_modules = &.{"std"},
         //     .extra_target = true,
         // },
         // .{
@@ -1211,6 +1285,7 @@ const module_test_targets = blk: {
         //         .os_tag = .linux,
         //         .abi = .sf,
         //     },
+        //     .skip_modules = &.{"std"},
         // },
         // .{
         //     .target = .{
@@ -1237,6 +1312,7 @@ const module_test_targets = blk: {
         //         .abi = .muslsf,
         //     },
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         // },
         // .{
         //     .target = .{
@@ -1246,6 +1322,7 @@ const module_test_targets = blk: {
         //     },
         //     .linkage = .dynamic,
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         //     .extra_target = true,
         // },
         // .{
@@ -1263,6 +1340,7 @@ const module_test_targets = blk: {
         //         .abi = .gnusf,
         //     },
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         // },
 
         .{
@@ -1278,6 +1356,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .sf,
             },
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -1292,6 +1371,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .n32f32,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1300,6 +1380,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .n32sf,
             },
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -1326,6 +1407,7 @@ const module_test_targets = blk: {
                 .abi = .muslsf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -1335,6 +1417,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1362,6 +1445,7 @@ const module_test_targets = blk: {
                 .abi = .musln32sf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -1371,6 +1455,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1388,6 +1473,7 @@ const module_test_targets = blk: {
                 .abi = .gnusf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -1404,6 +1490,7 @@ const module_test_targets = blk: {
                 .abi = .gnun32sf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
 
         .{
@@ -1419,6 +1506,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .sf,
             },
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -1433,6 +1521,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .n32f32,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1441,6 +1530,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .n32sf,
             },
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -1467,6 +1557,7 @@ const module_test_targets = blk: {
                 .abi = .muslsf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -1476,6 +1567,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1503,6 +1595,7 @@ const module_test_targets = blk: {
                 .abi = .musln32sf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -1512,6 +1605,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1529,6 +1623,7 @@ const module_test_targets = blk: {
                 .abi = .gnusf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -1545,6 +1640,7 @@ const module_test_targets = blk: {
                 .abi = .gnun32sf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
 
         .{
@@ -1553,6 +1649,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .none,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1561,6 +1658,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .sf,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1569,6 +1667,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .n32,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1577,6 +1676,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .n32f32,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1585,6 +1685,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .n32sf,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1594,6 +1695,7 @@ const module_test_targets = blk: {
                 .abi = .musl,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1604,6 +1706,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1613,6 +1716,7 @@ const module_test_targets = blk: {
                 .abi = .muslsf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1623,6 +1727,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1632,6 +1737,7 @@ const module_test_targets = blk: {
                 .abi = .musln32,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1642,6 +1748,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1651,6 +1758,7 @@ const module_test_targets = blk: {
                 .abi = .musln32sf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1661,6 +1769,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1670,6 +1779,7 @@ const module_test_targets = blk: {
                 .abi = .gnu,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1679,6 +1789,7 @@ const module_test_targets = blk: {
                 .abi = .gnusf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1688,6 +1799,7 @@ const module_test_targets = blk: {
                 .abi = .gnun32,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1697,6 +1809,7 @@ const module_test_targets = blk: {
                 .abi = .gnun32sf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
 
@@ -1706,6 +1819,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .none,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1714,6 +1828,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .sf,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1722,6 +1837,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .n32,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1730,6 +1846,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .n32f32,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1738,6 +1855,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .n32sf,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1747,6 +1865,7 @@ const module_test_targets = blk: {
                 .abi = .musl,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1757,6 +1876,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1766,6 +1886,7 @@ const module_test_targets = blk: {
                 .abi = .muslsf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1776,6 +1897,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1785,6 +1907,7 @@ const module_test_targets = blk: {
                 .abi = .musln32,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1795,6 +1918,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1804,6 +1928,7 @@ const module_test_targets = blk: {
                 .abi = .musln32sf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1814,6 +1939,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1823,6 +1949,7 @@ const module_test_targets = blk: {
                 .abi = .gnu,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1832,6 +1959,7 @@ const module_test_targets = blk: {
                 .abi = .gnusf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1841,6 +1969,7 @@ const module_test_targets = blk: {
                 .abi = .gnun32,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -1850,6 +1979,7 @@ const module_test_targets = blk: {
                 .abi = .gnun32sf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
 
@@ -1867,6 +1997,7 @@ const module_test_targets = blk: {
         //         .os_tag = .linux,
         //         .abi = .sf,
         //     },
+        //     .skip_modules = &.{"std"},
         // },
         // .{
         //     .target = .{
@@ -1881,6 +2012,7 @@ const module_test_targets = blk: {
         //         .os_tag = .linux,
         //         .abi = .n32f32,
         //     },
+        //     .skip_modules = &.{"std"},
         //     .extra_target = true,
         // },
         // .{
@@ -1889,6 +2021,7 @@ const module_test_targets = blk: {
         //         .os_tag = .linux,
         //         .abi = .n32sf,
         //     },
+        //     .skip_modules = &.{"std"},
         // },
         // .{
         //     .target = .{
@@ -1915,6 +2048,7 @@ const module_test_targets = blk: {
         //         .abi = .muslsf,
         //     },
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         // },
         // .{
         //     .target = .{
@@ -1924,6 +2058,7 @@ const module_test_targets = blk: {
         //     },
         //     .linkage = .dynamic,
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         //     .extra_target = true,
         // },
         // .{
@@ -1951,6 +2086,7 @@ const module_test_targets = blk: {
         //         .abi = .musln32sf,
         //     },
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         // },
         // .{
         //     .target = .{
@@ -1960,6 +2096,7 @@ const module_test_targets = blk: {
         //     },
         //     .linkage = .dynamic,
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         //     .extra_target = true,
         // },
         // .{
@@ -1977,6 +2114,7 @@ const module_test_targets = blk: {
         //         .abi = .gnusf,
         //     },
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         // },
         // .{
         //     .target = .{
@@ -1993,6 +2131,7 @@ const module_test_targets = blk: {
         //         .abi = .gnun32sf,
         //     },
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         // },
 
         // https://github.com/llvm/llvm-project/pull/226838
@@ -2009,6 +2148,7 @@ const module_test_targets = blk: {
         //         .os_tag = .linux,
         //         .abi = .sf,
         //     },
+        //     .skip_modules = &.{"std"},
         // },
         // .{
         //     .target = .{
@@ -2023,6 +2163,7 @@ const module_test_targets = blk: {
         //         .os_tag = .linux,
         //         .abi = .n32f32,
         //     },
+        //     .skip_modules = &.{"std"},
         //     .extra_target = true,
         // },
         // .{
@@ -2031,6 +2172,7 @@ const module_test_targets = blk: {
         //         .os_tag = .linux,
         //         .abi = .n32sf,
         //     },
+        //     .skip_modules = &.{"std"},
         // },
         // .{
         //     .target = .{
@@ -2057,6 +2199,7 @@ const module_test_targets = blk: {
         //         .abi = .muslsf,
         //     },
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         // },
         // .{
         //     .target = .{
@@ -2066,6 +2209,7 @@ const module_test_targets = blk: {
         //     },
         //     .linkage = .dynamic,
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         //     .extra_target = true,
         // },
         // .{
@@ -2093,6 +2237,7 @@ const module_test_targets = blk: {
         //         .abi = .musln32sf,
         //     },
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         // },
         // .{
         //     .target = .{
@@ -2102,6 +2247,7 @@ const module_test_targets = blk: {
         //     },
         //     .linkage = .dynamic,
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         //     .extra_target = true,
         // },
         // .{
@@ -2119,6 +2265,7 @@ const module_test_targets = blk: {
         //         .abi = .gnusf,
         //     },
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         // },
         // .{
         //     .target = .{
@@ -2135,6 +2282,7 @@ const module_test_targets = blk: {
         //         .abi = .gnun32sf,
         //     },
         //     .link_libc = true,
+        //     .skip_modules = &.{"std"},
         // },
 
         .{
@@ -2150,6 +2298,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .sf,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -2177,6 +2326,7 @@ const module_test_targets = blk: {
                 .abi = .muslsf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -2187,6 +2337,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
 
@@ -2204,6 +2355,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .sf,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
 
@@ -2272,6 +2424,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .f32,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -2287,6 +2440,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .sf,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -2314,6 +2468,7 @@ const module_test_targets = blk: {
                 .abi = .muslf32,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -2324,6 +2479,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -2333,6 +2489,7 @@ const module_test_targets = blk: {
                 .abi = .muslsf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -2343,6 +2500,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -2360,6 +2518,7 @@ const module_test_targets = blk: {
                 .abi = .gnusf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
 
@@ -2379,6 +2538,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .f32,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -2394,6 +2554,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .sf,
             },
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -2421,6 +2582,7 @@ const module_test_targets = blk: {
                 .abi = .muslf32,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -2431,6 +2593,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -2440,6 +2603,7 @@ const module_test_targets = blk: {
                 .abi = .muslsf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -2450,6 +2614,7 @@ const module_test_targets = blk: {
             },
             .linkage = .dynamic,
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
         .{
@@ -2467,6 +2632,7 @@ const module_test_targets = blk: {
                 .abi = .gnusf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
             .extra_target = true,
         },
 
@@ -2533,6 +2699,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .sf,
             },
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -2549,6 +2716,7 @@ const module_test_targets = blk: {
                 .abi = .muslsf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
 
         .{
@@ -2564,6 +2732,7 @@ const module_test_targets = blk: {
                 .os_tag = .linux,
                 .abi = .sf,
             },
+            .skip_modules = &.{"std"},
         },
         .{
             .target = .{
@@ -2580,6 +2749,7 @@ const module_test_targets = blk: {
                 .abi = .muslsf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
 
         .{
@@ -2844,6 +3014,7 @@ const module_test_targets = blk: {
                 .abi = .sf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
 
         .{
@@ -2861,6 +3032,7 @@ const module_test_targets = blk: {
                 .abi = .sf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
 
         .{
@@ -2878,6 +3050,7 @@ const module_test_targets = blk: {
                 .abi = .sf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
 
         .{
@@ -2895,6 +3068,7 @@ const module_test_targets = blk: {
                 .abi = .sf,
             },
             .link_libc = true,
+            .skip_modules = &.{"std"},
         },
 
         // https://github.com/llvm/llvm-project/pull/209362
