@@ -1135,7 +1135,20 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
     {#header_close#}
 
     {#header_open|Package Configuration Options Conflicts#}
-    <p>TODO documentation</p>
+    <p>When the same package is <em>instantiated</em> multiple times with different options, it
+    causes a configuration failure to occur:</p>
+    {#code|options-conflict/build.zig.zon#}
+    {#code|options-conflict/print-tree.zig#}
+    {#code|options-conflict/build.zig#}
+    <p>What happened in this example is the <code>nasm</code> dependency configured
+    <code>zlib</code> with <code>-Ofast</code>, but the <code>binutils</code> dependency
+    configured it with <code>-Odebug</code>.</p>
+    <p>It's possible to create multiple instances of a package, but it may not be desirable, so the
+    build system requires you to explicitly choose a resolution:</p>
+    <ul>
+    <li>To allow multiple instances, use {#link|Conflict Resolution via Namespacing#}.</li>
+    <li>To choose a winning configuration, use {#link|Canonical Package Configuration Options#}.</li>
+    </ul>
     {#header_close#}
 
     {#header_open|Canonical Package Configuration Options#}
