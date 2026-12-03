@@ -834,13 +834,15 @@ update-protocol<span class="sgr-32m"> success</span>
     {#header_close#}
 
     {#header_open|Translating C to Zig#}
-    <p>Converting from C to Zig is not included in the language or toolchain, however, there is a
+    <p>Converting from C code to Zig code is not included in the language or toolchain, however, there is a
     package available for C translation, including header files and source files, which
     is officially supported by the <a href="https://ziglang.org/zsf/">Zig Software Foundation</a>.</p>
-    <p>Other than being officially supported, the package is not special; any third party could
-    create their own competing C-to-Zig translation package.</p>
-    <p>Usage example:</p>
-    <p>TODO</p>
+    <p>Other than receiving frequent maintenance by the core team, the package is not special; any
+    third party could create their own competing C-to-Zig translation package.</p>
+    <p>For documentation of this package, please refer to <code>README.md</code> in the
+    <a href="https://codeberg.org/ziglang/translate-c">ziglang/translate-c source repository</a>.</p>
+    <p>If your dependency tree uses this package multiple times, you may be interested in
+    {#link|Conflict Resolution via Selection#}.</p>
     {#header_close#}
     {#header_close#}
 
