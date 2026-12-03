@@ -1165,6 +1165,12 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
     whole dependency tree.</p>
     <p>{#link|namespaces|Conflict Resolution via Namespacing#} and canonical configuration options
     can be arbitrarily combined to achieve the exact set of instances with respective configuration.</p>
+    <p>The set of functions that choose canonical configuration options are:</p>
+    <ul>
+      <li>{#syntax#}std.Build.dependencyCanonical{#endsyntax#}</li>
+      <li>{#syntax#}std.Build.dependencyStepCanonical{#endsyntax#}</li>
+      <li>{#syntax#}std.Build.dependencyLazyCanonical{#endsyntax#}</li>
+    </ul>
     {#header_close#}
 
     {#header_open|Allowing Multiple Versions to Coexist#}
@@ -1233,7 +1239,23 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
     {#header_close#}
 
     {#header_open|File System Watching#}
-    <p>TODO documentation</p>
+    <p>Pass <code>--watch</code> to <code>zig build</code> to enable file system watching. This
+    causes the build system to stay running indefinitely until killed with Ctrl+C. During that time,
+    outdated steps of the build pipeline will automatically re-run based on file system notifications.</p>
+    <p>When changes are detected, the build system waits for a short amount of time before
+    triggering the rebuild, in case other changes arrive during that time. If they do, the timer is
+    reset. This is called <em>debouncing</em>, and the default interval is 50 milliseconds. This is
+    adjustable via the <code>--debounce</code> CLI parameter.</p>
+    <p>Sometimes, the <code>build.zig</code> logic itself should be rerun depending on when certain
+    files change. These functions address that use case:</p>
+    <ul>
+    <li>{#syntax#}std.Build.dependOnFileContents{#endsyntax#}</li>
+    <li>{#syntax#}std.Build.dependOnFileMetadata{#endsyntax#}</li>
+    <li>{#syntax#}std.Build.dependOnDirectoryContents{#endsyntax#}</li>
+    <li>{#syntax#}std.Build.dependOnDirectoryMetadata{#endsyntax#}</li>
+    </ul>
+    <p>Currently, in order to enable {#link|Incremental Compilation#} it is required to also enable
+    file system watching.</p>
     {#header_close#}
 
     {#header_open|Incremental Compilation#}
