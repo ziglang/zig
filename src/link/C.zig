@@ -26,17 +26,20 @@ const AnyMir = @import("../codegen.zig").AnyMir;
 
 base: link.File,
 
-/// All the string bytes of rendered C code, all squished into one array. `String` is used to refer
-/// to specific slices of this array, used for the rendered C code of an individual UAV/NAV/type.
+/// All the string bytes of rendered C code, split into fixed-size chunks that are never reallocated
+/// so that adding more code doesn't have to move (and thus temporarily duplicate) the code that has
+/// been rendered so far.
 ///
-/// During code generation for functions, a separate buffer is used, and the contents of that buffer
-/// are copied into `string_bytes` when the function is emitted by `updateFunc`.
-string_bytes: std.ArrayList(u8),
+/// `String` is used to refer to a range of these bytes, used for the rendered C code of an
+/// individual UAV/NAV/type. A `String` may span several chunks; as such, at any given time, every
+/// chunk but the last is full.
+string_chunks: std.ArrayList(*[string_chunk_size]u8),
+/// Appends to `string_chunks`; its buffer is the last chunk. See `beginString` and `endString`.
+string_writer: std.Io.Writer,
 
-/// Like with `string_bytes`, we concatenate all type dependencies into one array, and slice into it
-/// for specific groups of dependencies. These values are indices into `type_pool`, and thus also
-/// into `types`. We store these instead of `InternPool.Index` because it lets us avoid some hash
-/// map lookups in `flush`.
+/// We concatenate all type dependencies into one array, and slice into it for specific groups of
+/// dependencies. These values are indices into `type_pool`, and thus also into `types`. We store
+/// these instead of `InternPool.Index` because it lets us avoid some hash map lookups in `flush`.
 type_dependencies: std.ArrayList(link.ConstPool.Index),
 /// For storing dependencies on "aligned" versions of types, we must associate each type with a
 /// bitmask of required alignments. As with `type_dependencies`, we concatenate all such masks into
@@ -66,8 +69,12 @@ bigint_types: std.array_hash_map.Auto(codegen.CType.BigInt, void),
 exported_navs: std.array_hash_map.Auto(InternPool.Nav.Index, String),
 exported_uavs: std.array_hash_map.Auto(InternPool.Index, String),
 
-/// A reference into `string_bytes`.
+/// The size of a chunk in `string_chunks`.
+const string_chunk_size = 1 << 16;
+
+/// A reference into `string_chunks`.
 const String = extern struct {
+    /// Offset of this string from the first byte of the first chunk in `string_chunks`.
     start: u32,
     len: u32,
 
@@ -75,11 +82,69 @@ const String = extern struct {
         .start = 0,
         .len = 0,
     };
-
-    fn get(s: String, c: *C) []const u8 {
-        return c.string_bytes.items[s.start..][0..s.len];
-    }
 };
+
+/// Returns the offset of the next byte written to `string_writer` starting from the first byte of
+/// the first chunk in `string_chunks`. Must be passed to `endString` once the string has been
+/// fully written to obtain a `String`.
+fn beginString(c: *const C) u32 {
+    const chunks_len = c.string_chunks.items.len;
+    return if (chunks_len == 0) 0 else @intCast((chunks_len - 1) * string_chunk_size + c.string_writer.end);
+}
+fn endString(c: *const C, start: u32) String {
+    return .{ .start = start, .len = c.beginString() - start };
+}
+
+const string_writer_vtable: std.Io.Writer.VTable = .{
+    .drain = stringDrain,
+    .flush = std.Io.Writer.noopFlush,
+    .rebase = stringRebase,
+};
+
+fn stringDrain(w: *std.Io.Writer, data: []const []const u8, splat: usize) std.Io.Writer.Error!usize {
+    if (w.end == w.buffer.len) {
+        const c: *C = @alignCast(@fieldParentPtr("string_writer", w));
+        const gpa = c.base.comp.gpa;
+
+        const chunk = gpa.create([string_chunk_size]u8) catch return error.WriteFailed;
+        c.string_chunks.appendAssumeCapacity(chunk);
+        c.string_writer.buffer = chunk;
+        c.string_writer.end = 0;
+
+        return 0;
+    }
+
+    const start = w.end;
+    for (data[0 .. data.len - 1]) |bytes| {
+        const dest = w.buffer[w.end..];
+        const len = @min(bytes.len, dest.len);
+        @memcpy(dest[0..len], bytes[0..len]);
+        w.end += len;
+        if (bytes.len > dest.len) return w.end - start;
+    }
+
+    const pattern = data[data.len - 1];
+    const dest = w.buffer[w.end..];
+    for (0..splat) |i| {
+        const remaining = dest[i * pattern.len ..];
+        const len = @min(pattern.len, remaining.len);
+        @memcpy(remaining[0..len], pattern[0..len]);
+        w.end += len;
+        if (w.end == w.buffer.len) break;
+    }
+
+    return w.end - start;
+}
+
+/// The only case where this function would be able to make room is when it's called exactly at the
+/// end of the current chunk. That would not be a particularly useful implementation, so for now the
+/// rule is that `string_writer` does not support rebasing.
+fn stringRebase(w: *std.Io.Writer, preserve: usize, capacity: usize) std.Io.Writer.Error!void {
+    _ = w;
+    _ = preserve;
+    _ = capacity;
+    unreachable; // not supported on `string_writer`
+}
 
 const CTypeDependencies = struct {
     len: u32,
@@ -218,29 +283,19 @@ pub fn addConst(
     const ty: Type = .fromInterned(val);
 
     const fwd_decl: String = fwd_decl: {
-        var aw: std.Io.Writer.Allocating = .fromArrayList(gpa, &c.string_bytes);
-        defer c.string_bytes = aw.toArrayList();
-        const start = aw.written().len;
-        codegen.CType.render_defs.fwdDecl(ty, &aw.writer, zcu) catch |err| switch (err) {
+        const start = c.beginString();
+        codegen.CType.render_defs.fwdDecl(ty, &c.string_writer, zcu) catch |err| switch (err) {
             error.WriteFailed => return error.OutOfMemory,
         };
-        break :fwd_decl .{
-            .start = @intCast(start),
-            .len = @intCast(aw.written().len - start),
-        };
+        break :fwd_decl c.endString(start);
     };
 
     const errunion_fwd_decl: String = errunion_fwd_decl: {
-        var aw: std.Io.Writer.Allocating = .fromArrayList(gpa, &c.string_bytes);
-        defer c.string_bytes = aw.toArrayList();
-        const start = aw.written().len;
-        codegen.CType.render_defs.errunionFwdDecl(ty, &aw.writer, zcu) catch |err| switch (err) {
+        const start = c.beginString();
+        codegen.CType.render_defs.errunionFwdDecl(ty, &c.string_writer, zcu) catch |err| switch (err) {
             error.WriteFailed => return error.OutOfMemory,
         };
-        break :errunion_fwd_decl .{
-            .start = @intCast(start),
-            .len = @intCast(aw.written().len - start),
-        };
+        break :errunion_fwd_decl c.endString(start);
     };
 
     try c.types.append(gpa, .{
@@ -276,7 +331,6 @@ pub fn updateConstIncomplete(
     val: InternPool.Index,
 ) Allocator.Error!void {
     const zcu = pt.zcu;
-    const gpa = zcu.comp.gpa;
 
     assert(zcu.intern_pool.typeOf(val) == .type_type);
     const ty: Type = .fromInterned(val);
@@ -292,16 +346,11 @@ pub fn updateConstIncomplete(
             break :definition rendered.fwd_decl;
         }
         // Otherwise, we might need to `typedef` to `void`.
-        var aw: std.Io.Writer.Allocating = .fromArrayList(gpa, &c.string_bytes);
-        defer c.string_bytes = aw.toArrayList();
-        const start = aw.written().len;
-        codegen.CType.render_defs.defineIncomplete(ty, &aw.writer, pt) catch |err| switch (err) {
+        const start = c.beginString();
+        codegen.CType.render_defs.defineIncomplete(ty, &c.string_writer, pt) catch |err| switch (err) {
             error.WriteFailed => return error.OutOfMemory,
         };
-        break :definition .{
-            .start = @intCast(start),
-            .len = @intCast(aw.written().len - start),
-        };
+        break :definition c.endString(start);
     };
 }
 /// Only called by `link.ConstPool` due to `c.type_pool`, so `val` is always a type.
@@ -326,36 +375,29 @@ pub fn updateConst(
     defer deps.deinit(gpa);
 
     {
-        var aw: std.Io.Writer.Allocating = .fromArrayList(gpa, &c.string_bytes);
-        defer c.string_bytes = aw.toArrayList();
-        const start = aw.written().len;
+        const start = c.beginString();
         codegen.CType.render_defs.errunionDefineComplete(
             ty,
             &deps,
             arena.allocator(),
-            &aw.writer,
+            &c.string_writer,
             pt,
         ) catch |err| switch (err) {
             error.WriteFailed => return error.OutOfMemory,
             error.OutOfMemory => |e| return e,
         };
-        rendered.errunion_definition = .{
-            .start = @intCast(start),
-            .len = @intCast(aw.written().len - start),
-        };
+        rendered.errunion_definition = c.endString(start);
     }
 
     deps.clearRetainingCapacity();
 
     {
-        var aw: std.Io.Writer.Allocating = .fromArrayList(gpa, &c.string_bytes);
-        defer c.string_bytes = aw.toArrayList();
-        const start = aw.written().len;
+        const start = c.beginString();
         codegen.CType.render_defs.defineComplete(
             ty,
             &deps,
             arena.allocator(),
-            &aw.writer,
+            &c.string_writer,
             pt,
         ) catch |err| switch (err) {
             error.WriteFailed => return error.OutOfMemory,
@@ -364,10 +406,7 @@ pub fn updateConst(
         // Remove dependency on a forward declaration of ourselves; we're defining this type so that
         // forward declaration obviously exists!
         _ = deps.type_fwd.swapRemove(ty.toIntern());
-        rendered.definition = .{
-            .start = @intCast(start),
-            .len = @intCast(aw.written().len - start),
-        };
+        rendered.definition = c.endString(start);
     }
 
     {
@@ -375,20 +414,6 @@ pub fn updateConst(
         const definition_deps = try c.addCTypeDependencies(pt, &deps);
         c.types.items[@backingInt(index)].definition_deps = definition_deps;
     }
-}
-
-fn addString(c: *C, vec: []const []const u8) Allocator.Error!String {
-    const gpa = c.base.comp.gpa;
-
-    var len: u32 = 0;
-    for (vec) |s| len += @intCast(s.len);
-    try c.string_bytes.ensureUnusedCapacity(gpa, len);
-
-    const start: u32 = @intCast(c.string_bytes.items.len);
-    for (vec) |s| c.string_bytes.appendSliceAssumeCapacity(s);
-    assert(c.string_bytes.items.len == start + len);
-
-    return .{ .start = start, .len = len };
 }
 
 pub fn open(
@@ -436,7 +461,8 @@ pub fn createEmpty(
             .file = file,
             .build_id = options.build_id,
         },
-        .string_bytes = .empty,
+        .string_chunks = .empty,
+        .string_writer = .{ .vtable = &string_writer_vtable, .buffer = &.{} },
         .type_dependencies = .empty,
         .align_dependency_masks = .empty,
         .header = .empty,
@@ -448,6 +474,7 @@ pub fn createEmpty(
         .exported_navs = .empty,
         .exported_uavs = .empty,
     };
+    try c.string_chunks.ensureTotalCapacity(comp.gpa, @divExact(1 << 32, string_chunk_size));
     return c;
 }
 
@@ -457,7 +484,8 @@ pub fn deinit(c: *C) void {
     for (c.navs.values()) |*r| r.deinit(gpa);
     for (c.uavs.values()) |*r| r.deinit(gpa);
 
-    c.string_bytes.deinit(gpa);
+    for (c.string_chunks.items) |chunk| gpa.destroy(chunk);
+    c.string_chunks.deinit(gpa);
     c.type_dependencies.deinit(gpa);
     c.align_dependency_masks.deinit(gpa);
     c.navs.deinit(gpa);
@@ -475,13 +503,12 @@ pub fn prelink(c: *C, prog_node: std.Progress.Node) !void {
     const sub_prog_node = prog_node.start("Generate Header", 0);
     defer sub_prog_node.end();
 
-    var header_aw: std.Io.Writer.Allocating = .init(comp.gpa);
-    defer header_aw.deinit();
-    codegen.genHeader(comp.zcu.?, &header_aw.writer) catch |err| switch (err) {
+    const start = c.beginString();
+    codegen.genHeader(comp.zcu.?, &c.string_writer) catch |err| switch (err) {
         error.WriteFailed => return error.OutOfMemory,
         else => |e| return e,
     };
-    c.header = try c.addString(&.{header_aw.written()});
+    c.header = c.endString(start);
 }
 
 pub fn updateContainerType(
@@ -512,8 +539,21 @@ pub fn updateFunc(
     defer c.navs.unlockPointers();
 
     rendered_decl.* = .{
-        .fwd_decl = try c.addString(&.{mir.c.fwd_decl}),
-        .code = try c.addString(&.{ mir.c.code_header, mir.c.code }),
+        .fwd_decl = b: {
+            const start = c.beginString();
+            c.string_writer.writeAll(mir.c.fwd_decl) catch |err| switch (err) {
+                error.WriteFailed => return error.OutOfMemory,
+            };
+            break :b c.endString(start);
+        },
+        .code = b: {
+            const start = c.beginString();
+            var code = [_][]const u8{ mir.c.code_header, mir.c.code };
+            c.string_writer.writeVecAll(&code) catch |err| switch (err) {
+                error.WriteFailed => return error.OutOfMemory,
+            };
+            break :b c.endString(start);
+        },
         .ctype_deps = try c.addCTypeDependencies(pt, &mir.c.ctype_deps),
         .need_uavs = mir.c.need_uavs.move(),
         .need_tag_name_funcs = mir.c.need_tag_name_funcs.move(),
@@ -594,33 +634,23 @@ pub fn updateNav(c: *C, pt: Zcu.PerThread, nav_index: InternPool.Nav.Index) link
         }
 
         rendered_decl.fwd_decl = fwd_decl: {
-            var aw: std.Io.Writer.Allocating = .fromArrayList(gpa, &c.string_bytes);
-            defer c.string_bytes = aw.toArrayList();
-            const start = aw.written().len;
-            codegen.genDeclFwd(&dg, &aw.writer) catch |err| switch (err) {
+            const start = c.beginString();
+            codegen.genDeclFwd(&dg, &c.string_writer) catch |err| switch (err) {
                 error.AlreadyReported => return,
                 error.WriteFailed => return error.OutOfMemory,
                 error.Canceled, error.OutOfMemory => |e| return e,
             };
-            break :fwd_decl .{
-                .start = @intCast(start),
-                .len = @intCast(aw.written().len - start),
-            };
+            break :fwd_decl c.endString(start);
         };
 
         rendered_decl.code = code: {
-            var aw: std.Io.Writer.Allocating = .fromArrayList(gpa, &c.string_bytes);
-            defer c.string_bytes = aw.toArrayList();
-            const start = aw.written().len;
-            codegen.genDecl(&dg, &aw.writer) catch |err| switch (err) {
+            const start = c.beginString();
+            codegen.genDecl(&dg, &c.string_writer) catch |err| switch (err) {
                 error.AlreadyReported => return,
                 error.WriteFailed => return error.OutOfMemory,
                 error.Canceled, error.OutOfMemory => |e| return e,
             };
-            break :code .{
-                .start = @intCast(start),
-                .len = @intCast(aw.written().len - start),
-            };
+            break :code c.endString(start);
         };
 
         rendered_decl.ctype_deps = try c.addCTypeDependencies(pt, &dg.ctype_deps);
@@ -679,10 +709,8 @@ fn updateUav(
     }
 
     rendered_decl.fwd_decl = fwd_decl: {
-        var aw: std.Io.Writer.Allocating = .fromArrayList(gpa, &c.string_bytes);
-        defer c.string_bytes = aw.toArrayList();
-        const start = aw.written().len;
-        codegen.genDeclValueFwd(&dg, &aw.writer, .{
+        const start = c.beginString();
+        codegen.genDeclValueFwd(&dg, &c.string_writer, .{
             .name = .{ .constant = val },
             .@"const" = true,
             .@"threadlocal" = false,
@@ -692,17 +720,12 @@ fn updateUav(
             error.WriteFailed => return error.OutOfMemory,
             error.Canceled, error.OutOfMemory => |e| return e,
         };
-        break :fwd_decl .{
-            .start = @intCast(start),
-            .len = @intCast(aw.written().len - start),
-        };
+        break :fwd_decl c.endString(start);
     };
 
     rendered_decl.code = code: {
-        var aw: std.Io.Writer.Allocating = .fromArrayList(gpa, &c.string_bytes);
-        defer c.string_bytes = aw.toArrayList();
-        const start = aw.written().len;
-        codegen.genDeclValue(&dg, &aw.writer, .{
+        const start = c.beginString();
+        codegen.genDeclValue(&dg, &c.string_writer, .{
             .name = .{ .constant = val },
             .@"const" = true,
             .@"threadlocal" = false,
@@ -712,10 +735,7 @@ fn updateUav(
             error.WriteFailed => return error.OutOfMemory,
             error.Canceled, error.OutOfMemory => |e| return e,
         };
-        break :code .{
-            .start = @intCast(start),
-            .len = @intCast(aw.written().len - start),
-        };
+        break :code c.endString(start);
     };
 
     rendered_decl.ctype_deps = try c.addCTypeDependencies(pt, &dg.ctype_deps);
@@ -978,28 +998,10 @@ pub fn flush(c: *C, arena: Allocator, tid: Zcu.PerThread.Id, prog_node: std.Prog
     // an alignment annotation. We couldn't emit the alignment into the UAV's `RenderedDecl` because
     // we couldn't have known the required alignment until now!
 
-    var f: Flush = .{ .all_buffers = .empty, .file_size = 0 };
+    var f: Flush = .{ .c = c, .all_buffers = .empty, .file_size = 0 };
     defer f.deinit(gpa);
 
-    // We know exactly what we'll be emitting, so can reserve capacity for all of our buffers!
-
-    try f.all_buffers.ensureUnusedCapacity(gpa, 1 + // Header
-        1 + // Big-int type definitions
-        need_types.count() + // `RenderedType.fwd_decl` (worst-case)
-        need_types.count() + // `RenderedType.definition`
-        need_errunion_types.count() + // `RenderedType.errunion_fwd_decl` (worst-case)
-        need_errunion_types.count() + // `RenderedType.errunion_definition`
-        need_aligned_types.count() + // `aligned_type_strings`
-        1 + // Global assembly
-        c.exported_uavs.count() + // UAV export block
-        c.exported_navs.count() + // NAV export block
-        need_uavs.count() + // UAV forward declarations
-        need_navs.count() + // NAV forward declarations
-        1 + // Lazy declarations
-        need_uavs.count() * 3 + // UAV definitions ("static ", "zig_align(4)", "<definition body>")
-        need_navs.count() * 2); // NAV definitions ("static ", "<definition body>")
-
-    f.appendBufAssumeCapacity(c.header.get(c));
+    try f.appendString(c.header);
 
     // Big-int type definitions
     var bigint_aw: std.Io.Writer.Allocating = .init(gpa);
@@ -1009,7 +1011,7 @@ pub fn flush(c: *C, arena: Allocator, tid: Zcu.PerThread.Id, prog_node: std.Prog
             error.WriteFailed => return error.OutOfMemory,
         };
     }
-    f.appendBufAssumeCapacity(bigint_aw.written());
+    try f.appendBuf(bigint_aw.written());
 
     // CType definitions
     {
@@ -1032,13 +1034,13 @@ pub fn flush(c: *C, arena: Allocator, tid: Zcu.PerThread.Id, prog_node: std.Prog
         try ft.aligned_status.ensureUnusedCapacity(gpa, need_aligned_types.count());
 
         for (need_types.keys()) |pool_index| {
-            ft.doType(pool_index);
+            try ft.doType(pool_index);
         }
         for (need_errunion_types.keys()) |pool_index| {
-            ft.doErrunionType(pool_index);
+            try ft.doErrunionType(pool_index);
         }
         for (need_aligned_types.keys()) |pool_index| {
-            ft.doAlignedTypeFwd(pool_index);
+            try ft.doAlignedTypeFwd(pool_index);
         }
     }
 
@@ -1048,7 +1050,7 @@ pub fn flush(c: *C, arena: Allocator, tid: Zcu.PerThread.Id, prog_node: std.Prog
     codegen.genGlobalAsm(zcu, &asm_aw.writer) catch |err| switch (err) {
         error.WriteFailed => return error.OutOfMemory,
     };
-    f.appendBufAssumeCapacity(asm_aw.written());
+    try f.appendBuf(asm_aw.written());
 
     var export_names: std.AutoHashMapUnmanaged(InternPool.NullTerminatedString, void) = .empty;
     defer export_names.deinit(gpa);
@@ -1065,19 +1067,19 @@ pub fn flush(c: *C, arena: Allocator, tid: Zcu.PerThread.Id, prog_node: std.Prog
 
     // UAV export block
     for (c.exported_uavs.values()) |code| {
-        f.appendBufAssumeCapacity(code.get(c));
+        try f.appendString(code);
     }
 
     // NAV export block
     for (c.exported_navs.values()) |code| {
-        f.appendBufAssumeCapacity(code.get(c));
+        try f.appendString(code);
     }
 
     // UAV forward declarations
     for (need_uavs.keys()) |val| {
         if (c.exported_uavs.contains(val)) continue; // the export was the declaration
         const fwd_decl = c.uavs.getPtr(val).?.fwd_decl;
-        f.appendBufAssumeCapacity(fwd_decl.get(c));
+        try f.appendString(fwd_decl);
     }
 
     // NAV forward declarations
@@ -1088,7 +1090,7 @@ pub fn flush(c: *C, arena: Allocator, tid: Zcu.PerThread.Id, prog_node: std.Prog
             else => {},
         }
         const fwd_decl = c.navs.getPtr(nav).?.fwd_decl;
-        f.appendBufAssumeCapacity(fwd_decl.get(c));
+        try f.appendString(fwd_decl);
     }
 
     // Lazy declarations
@@ -1156,14 +1158,14 @@ pub fn flush(c: *C, arena: Allocator, tid: Zcu.PerThread.Id, prog_node: std.Prog
             };
         }
     }
-    f.appendBufAssumeCapacity(lazy_decls_aw.written());
+    try f.appendBuf(lazy_decls_aw.written());
 
     // UAV definitions
     for (need_uavs.keys(), need_uavs.values()) |val, overalign| {
         const code = c.uavs.getPtr(val).?.code;
         if (code.len == 0) continue;
         if (!c.exported_uavs.contains(val)) {
-            f.appendBufAssumeCapacity("static ");
+            try f.appendBuf("static ");
         }
         if (overalign != .none) {
             // As long as `Alignment` isn't too big, it's reasonable to just generate all possible
@@ -1180,9 +1182,9 @@ pub fn flush(c: *C, arena: Allocator, tid: Zcu.PerThread.Id, prog_node: std.Prog
                 }
                 break :table table;
             };
-            f.appendBufAssumeCapacity(table[overalign.toLog2Units()]);
+            try f.appendBuf(table[overalign.toLog2Units()]);
         }
-        f.appendBufAssumeCapacity(code.get(c));
+        try f.appendString(code);
     }
 
     // NAV definitions
@@ -1191,9 +1193,9 @@ pub fn flush(c: *C, arena: Allocator, tid: Zcu.PerThread.Id, prog_node: std.Prog
         if (code.len == 0) continue;
         if (!c.exported_navs.contains(nav)) {
             const is_extern = ip.indexToKey(ip.getNav(nav).resolved.?.value) == .@"extern";
-            f.appendBufAssumeCapacity(if (is_extern) "zig_extern " else "static ");
+            try f.appendBuf(if (is_extern) "zig_extern " else "static ");
         }
-        f.appendBufAssumeCapacity(code.get(c));
+        try f.appendString(code);
     }
 
     // We've collected all of our buffers; it's now time to actually write the file!
@@ -1209,15 +1211,31 @@ pub fn flush(c: *C, arena: Allocator, tid: Zcu.PerThread.Id, prog_node: std.Prog
 }
 
 const Flush = struct {
+    c: *C,
     /// We collect a list of buffers to write, and write them all at once with pwritev 😎
     all_buffers: std.ArrayList([]const u8),
     /// Keeps track of the total bytes of `all_buffers`.
     file_size: u64,
 
-    fn appendBufAssumeCapacity(f: *Flush, buf: []const u8) void {
+    fn appendBuf(f: *Flush, buf: []const u8) Allocator.Error!void {
         if (buf.len == 0) return;
-        f.all_buffers.appendAssumeCapacity(buf);
+        try f.all_buffers.append(f.c.base.comp.gpa, buf);
         f.file_size += buf.len;
+    }
+
+    fn appendString(f: *Flush, s: String) Allocator.Error!void {
+        var start = s.start;
+        const end = s.start + s.len;
+
+        while (start < end) {
+            const chunk = f.c.string_chunks.items[start / string_chunk_size];
+            const offset = start % string_chunk_size;
+            const len = @min(end - start, string_chunk_size - offset);
+
+            try f.appendBuf(chunk[offset..][0..len]);
+
+            start += len;
+        }
     }
 
     fn deinit(f: *Flush, gpa: Allocator) void {
@@ -1268,17 +1286,12 @@ pub fn updateExports(
             dg.ctype_deps.deinit(gpa);
         }
         const code: String = code: {
-            var aw: std.Io.Writer.Allocating = .fromArrayList(gpa, &c.string_bytes);
-            defer c.string_bytes = aw.toArrayList();
-            const start = aw.written().len;
-            codegen.genExports(&dg, &aw.writer, exported, exports_of_this.items) catch |err| switch (err) {
+            const start = c.beginString();
+            codegen.genExports(&dg, &c.string_writer, exported, exports_of_this.items) catch |err| switch (err) {
                 error.WriteFailed => return error.OutOfMemory,
                 error.OutOfMemory => |e| return e,
             };
-            break :code .{
-                .start = @intCast(start),
-                .len = @intCast(aw.written().len - start),
-            };
+            break :code c.endString(start);
         };
         switch (exported) {
             .nav => |nav| try c.exported_navs.put(gpa, nav, code),
@@ -1434,89 +1447,89 @@ const FlushTypes = struct {
     errunion_status: std.array_hash_map.Auto(link.ConstPool.Index, bool),
     aligned_status: std.array_hash_map.Auto(link.ConstPool.Index, void),
 
-    fn processDeps(ft: *FlushTypes, deps: *const CTypeDependencies) void {
+    fn processDeps(ft: *FlushTypes, deps: *const CTypeDependencies) Allocator.Error!void {
         const resolved = deps.get(ft.c);
-        for (resolved.type) |pool_index| ft.doType(pool_index);
-        for (resolved.type_fwd) |pool_index| ft.doTypeFwd(pool_index);
-        for (resolved.errunion_type) |pool_index| ft.doErrunionType(pool_index);
-        for (resolved.errunion_type_fwd) |pool_index| ft.doErrunionTypeFwd(pool_index);
-        for (resolved.aligned_type_fwd) |pool_index| ft.doAlignedTypeFwd(pool_index);
+        for (resolved.type) |pool_index| try ft.doType(pool_index);
+        for (resolved.type_fwd) |pool_index| try ft.doTypeFwd(pool_index);
+        for (resolved.errunion_type) |pool_index| try ft.doErrunionType(pool_index);
+        for (resolved.errunion_type_fwd) |pool_index| try ft.doErrunionTypeFwd(pool_index);
+        for (resolved.aligned_type_fwd) |pool_index| try ft.doAlignedTypeFwd(pool_index);
     }
-    fn processDepsAsFwd(ft: *FlushTypes, deps: *const CTypeDependencies) void {
+    fn processDepsAsFwd(ft: *FlushTypes, deps: *const CTypeDependencies) Allocator.Error!void {
         const resolved = deps.get(ft.c);
-        for (resolved.type) |pool_index| ft.doTypeFwd(pool_index);
-        for (resolved.type_fwd) |pool_index| ft.doTypeFwd(pool_index);
-        for (resolved.errunion_type) |pool_index| ft.doErrunionTypeFwd(pool_index);
-        for (resolved.errunion_type_fwd) |pool_index| ft.doErrunionTypeFwd(pool_index);
-        for (resolved.aligned_type_fwd) |pool_index| ft.doAlignedTypeFwd(pool_index);
+        for (resolved.type) |pool_index| try ft.doTypeFwd(pool_index);
+        for (resolved.type_fwd) |pool_index| try ft.doTypeFwd(pool_index);
+        for (resolved.errunion_type) |pool_index| try ft.doErrunionTypeFwd(pool_index);
+        for (resolved.errunion_type_fwd) |pool_index| try ft.doErrunionTypeFwd(pool_index);
+        for (resolved.aligned_type_fwd) |pool_index| try ft.doAlignedTypeFwd(pool_index);
     }
 
-    fn doAlignedTypeFwd(ft: *FlushTypes, pool_index: link.ConstPool.Index) void {
+    fn doAlignedTypeFwd(ft: *FlushTypes, pool_index: link.ConstPool.Index) Allocator.Error!void {
         const c = ft.c;
         if (ft.aligned_status.contains(pool_index)) return;
         if (ft.aligned_types.getIndex(pool_index)) |i| {
             const rendered = &c.types.items[@backingInt(pool_index)];
-            ft.processDepsAsFwd(&rendered.deps);
-            ft.f.appendBufAssumeCapacity(ft.aligned_type_strings[i]);
+            try ft.processDepsAsFwd(&rendered.deps);
+            try ft.f.appendBuf(ft.aligned_type_strings[i]);
         }
         ft.aligned_status.putAssumeCapacity(pool_index, {});
     }
-    fn doTypeFwd(ft: *FlushTypes, pool_index: link.ConstPool.Index) void {
+    fn doTypeFwd(ft: *FlushTypes, pool_index: link.ConstPool.Index) Allocator.Error!void {
         const c = ft.c;
         if (ft.status.contains(pool_index)) return;
         const rendered = &c.types.items[@backingInt(pool_index)];
         if (rendered.fwd_decl.len > 0) {
-            ft.f.appendBufAssumeCapacity(rendered.fwd_decl.get(c));
+            try ft.f.appendString(rendered.fwd_decl);
             ft.status.putAssumeCapacityNoClobber(pool_index, false);
         } else {
-            ft.processDepsAsFwd(&rendered.definition_deps);
+            try ft.processDepsAsFwd(&rendered.definition_deps);
             const gop = ft.status.getOrPutAssumeCapacity(pool_index);
             if (!gop.found_existing) {
                 gop.value_ptr.* = false;
-                ft.f.appendBufAssumeCapacity(rendered.definition.get(c));
+                try ft.f.appendString(rendered.definition);
             }
         }
     }
-    fn doType(ft: *FlushTypes, pool_index: link.ConstPool.Index) void {
+    fn doType(ft: *FlushTypes, pool_index: link.ConstPool.Index) Allocator.Error!void {
         const c = ft.c;
         if (ft.status.get(pool_index)) |completed| {
             if (completed) return;
         }
         const rendered = &c.types.items[@backingInt(pool_index)];
-        ft.processDeps(&rendered.definition_deps);
+        try ft.processDeps(&rendered.definition_deps);
         if (rendered.fwd_decl.len == 0 and ft.status.contains(pool_index)) {
             // `doTypeFwd` already rendered the defintion, we just had to complete the type by
             // fully resolving its dependencies.
         } else if (rendered.definition.len > 0) {
-            ft.f.appendBufAssumeCapacity(rendered.definition.get(c));
+            try ft.f.appendString(rendered.definition);
         } else if (!ft.status.contains(pool_index)) {
             // The type will never be completed, but it must be forward declared to avoid it being
             // declared in the wrong scope.
-            ft.f.appendBufAssumeCapacity(rendered.fwd_decl.get(c));
+            try ft.f.appendString(rendered.fwd_decl);
         }
         ft.status.putAssumeCapacity(pool_index, true);
     }
-    fn doErrunionTypeFwd(ft: *FlushTypes, pool_index: link.ConstPool.Index) void {
+    fn doErrunionTypeFwd(ft: *FlushTypes, pool_index: link.ConstPool.Index) Allocator.Error!void {
         const c = ft.c;
         const gop = ft.errunion_status.getOrPutAssumeCapacity(pool_index);
         if (gop.found_existing) return;
         const rendered = &c.types.items[@backingInt(pool_index)];
-        ft.f.appendBufAssumeCapacity(rendered.errunion_fwd_decl.get(c));
+        try ft.f.appendString(rendered.errunion_fwd_decl);
         gop.value_ptr.* = false;
     }
-    fn doErrunionType(ft: *FlushTypes, pool_index: link.ConstPool.Index) void {
+    fn doErrunionType(ft: *FlushTypes, pool_index: link.ConstPool.Index) Allocator.Error!void {
         const c = ft.c;
         if (ft.errunion_status.get(pool_index)) |completed| {
             if (completed) return;
         }
         const rendered = &c.types.items[@backingInt(pool_index)];
-        ft.processDeps(&rendered.deps);
+        try ft.processDeps(&rendered.deps);
         if (rendered.errunion_definition.len > 0) {
-            ft.f.appendBufAssumeCapacity(rendered.errunion_definition.get(c));
+            try ft.f.appendString(rendered.errunion_definition);
         } else {
             // The error union type will never be completed, but forward declare it to avoid the
             // type being first declared in a different scope.
-            ft.f.appendBufAssumeCapacity(rendered.errunion_fwd_decl.get(c));
+            try ft.f.appendString(rendered.errunion_fwd_decl);
         }
         ft.errunion_status.putAssumeCapacity(pool_index, true);
     }
