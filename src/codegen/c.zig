@@ -2140,7 +2140,12 @@ pub fn genHeader(zcu: *Zcu, w: *Writer) !void {
 
 pub fn genGlobalAsm(zcu: *Zcu, w: *Writer) !void {
     for (zcu.global_assembly.values()) |asm_source| {
-        try w.print("__asm({f});\n", .{fmtStringLiteral(asm_source, null)});
+        try w.writeAll("__asm(");
+        if (zcu.getTarget().cpu.arch.isArm() and asm_source.len != 0) {
+            // GCC on ARM does not use unified syntax by default, but our inline assembly does.
+            try w.writeAll("zig_arm_syntax_unified ");
+        }
+        try w.print("{f});\n", .{fmtStringLiteral(asm_source, null)});
     }
 }
 
@@ -4999,6 +5004,7 @@ fn asmInputNeedsLocal(f: *Function, constraint: []const u8, value: CValue) bool 
 fn airAsm(f: *Function, inst: Air.Inst.Index) !CValue {
     const pt = f.dg.pt;
     const zcu = pt.zcu;
+    const target = &f.dg.mod.resolved_target.result;
     const unwrapped_asm = f.air.unwrapAsm(inst);
     const is_volatile = unwrapped_asm.is_volatile;
     const gpa = f.dg.gpa;
@@ -5136,7 +5142,12 @@ fn airAsm(f: *Function, inst: Air.Inst.Index) !CValue {
 
             try w.writeAll("__asm");
             if (is_volatile) try w.writeAll(" volatile");
-            try w.print("({f}", .{fmtStringLiteral(fixed_asm_source[0..dst_i], null)});
+            try w.writeByte('(');
+            if (target.cpu.arch.isArm() and dst_i != 0) {
+                // GCC on ARM does not use unified syntax by default, but our inline assembly does.
+                try w.writeAll("zig_arm_syntax_unified ");
+            }
+            try w.print("{f}", .{fmtStringLiteral(fixed_asm_source[0..dst_i], null)});
         }
 
         var locals_index = locals_begin;
@@ -5200,7 +5211,6 @@ fn airAsm(f: *Function, inst: Air.Inst.Index) !CValue {
             const field_name = clobbers_ty.structFieldName(field_index, zcu).toSlice(ip).?;
             assert(field_name.len != 0);
 
-            const target = &f.dg.mod.resolved_target.result;
             var c_name_buf: [16]u8 = undefined;
             const name =
                 if ((target.cpu.arch.isMips() or target.cpu.arch == .alpha) and field_name[0] == 'r') name: {
