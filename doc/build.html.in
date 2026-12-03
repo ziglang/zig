@@ -1141,8 +1141,8 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
     {#code|options-conflict/print-tree.zig#}
     {#code|options-conflict/build.zig#}
     <p>What happened in this example is the <code>nasm</code> dependency configured
-    <code>zlib</code> with <code>-Ofast</code>, but the <code>binutils</code> dependency
-    configured it with <code>-Odebug</code>.</p>
+    <code>zlib</code> with <code>optimize</code> set to <code>fast</code>, but the <code>binutils</code> dependency
+    configured it set to <code>debug</code>.</p>
     <p>It's possible to create multiple instances of a package, but it may not be desirable, so the
     build system requires you to explicitly choose a resolution:</p>
     <ul>
@@ -1152,7 +1152,19 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
     {#header_close#}
 
     {#header_open|Canonical Package Configuration Options#}
-    <p>TODO documentation</p>
+    <p>To choose a set of canonical package configuration options, first
+    {#link|select|Conflict Resolution via Selection#} the package by adding it as a direct
+    dependency of the root project:</p>
+    {#code|canonical-options/build.zig.zon#}
+    <p>Next, switch the dependency function call to be one of the "canonical" variants:</p>
+    {#code|canonical-options/build.zig#}
+    <p>Now, the build succeeds because even though <code>binutils</code> tries to configure its
+    <code>zlib</code> dependency with <code>optimize</code> set to <code>debug</code>, those
+    configuration options are overridden by the canonical option of <code>fast</code>. Thus,
+    there is now only one instance of <code>zlib</code> with one canonical set of options across the
+    whole dependency tree.</p>
+    <p>{#link|namespaces|Conflict Resolution via Namespacing#} and canonical configuration options
+    can be arbitrarily combined to achieve the exact set of instances with respective configuration.</p>
     {#header_close#}
 
     {#header_open|Allowing Multiple Versions to Coexist#}
