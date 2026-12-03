@@ -3341,6 +3341,8 @@ fn airArg(f: *Function, inst: Air.Inst.Index) !CValue {
     const result: CValue = .{ .arg = i };
 
     if (f.liveness.isUnused(inst)) {
+        if (f.dg.is_naked_fn) return .none;
+
         const w = &f.code.writer;
         try w.writeByte('(');
         try f.renderType(w, .void);
