@@ -26,10 +26,7 @@ test stringToEnum {
     try testing.expect(null == stringToEnum(E1, "C"));
 }
 
-/// Returns the alignment of type T.
-/// Note that if T is a pointer type the result is different than the one
-/// returned by @alignOf(T).
-/// If T is a pointer type the alignment of the type it points to is returned.
+/// Deprecated in favor of `std.lang.Type.Pointer.alignment`.
 pub fn alignment(comptime T: type) comptime_int {
     return switch (@typeInfo(T)) {
         .optional => |info| switch (@typeInfo(info.child)) {
@@ -1126,4 +1123,46 @@ test Slice {
 
 test AbsorbSentinel {
     try testing.expectEqual(*[5]u32, AbsorbSentinel(*[4:0]u32));
+}
+
+/// Given a pointer type, adds the const attribute if not present, returning an equivalent pointer
+/// type that is const.
+pub fn Const(T: type) type {
+    const info = @typeInfo(T).pointer;
+    var attrs = info.attrs;
+    attrs.@"const" = true;
+    return @Pointer(
+        info.size,
+        attrs,
+        info.child,
+        info.sentinel(),
+    );
+}
+
+test Const {
+    try testing.expectEqual(*const i32, Const(*i32));
+    try testing.expectEqual(*const i32, Const(*const i32));
+    try testing.expectEqual([:0]align(1) const i32, Const([:0]align(1) i32));
+    try testing.expectEqual([:0]align(1) const i32, Const([:0]align(1) const i32));
+}
+
+/// Given a pointer type, removes the const attribute if present, returning an equivalent pointer
+/// type that is mutable.
+pub fn Mutable(T: type) type {
+    const info = @typeInfo(T).pointer;
+    var attrs = info.attrs;
+    attrs.@"const" = false;
+    return @Pointer(
+        info.size,
+        attrs,
+        info.child,
+        info.sentinel(),
+    );
+}
+
+test Mutable {
+    try testing.expectEqual(*i32, Mutable(*i32));
+    try testing.expectEqual(*i32, Mutable(*const i32));
+    try testing.expectEqual([:0]align(1) i32, Mutable([:0]align(1) i32));
+    try testing.expectEqual([:0]align(1) i32, Mutable([:0]align(1) const i32));
 }
