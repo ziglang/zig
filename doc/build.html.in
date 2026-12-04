@@ -1259,7 +1259,34 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
     {#header_close#}
 
     {#header_open|Incremental Compilation#}
-    <p>TODO documentation</p>
+    <p>Incremental compilation is a feature of the Zig compiler that enables rapid edit-compile-test
+    cycles.</p>
+    <p>It is not yet enabled by default, so you can opt in to using it by adding
+    <code>-fincremental</code> and <code>--watch</code> to the <code>zig build</code> command line.
+    Currently, in order to enable incremental compilation, it is required to also enable
+    {#link|File System Watching#}. This causes all {#link|Compile#} steps to default to
+    <code>incremental</code> being set to {#syntax#}true{#endsyntax#} rather than default, which is
+    currently {#syntax#}false{#endsyntax#}. Individual Compile steps can be configured independently
+    via setting the {#syntax#}incremental{#endsyntax#} field, which will override the setting from
+    the command line.</p>
+    <p>Normally, every combination of source files and corresponding output files are cached separately.
+    In incremental mode, when source files change, the same output files are updated in-place. This
+    has the benefit of preventing the zig-cache directory from growing with each update.</p>
+    <p>Incremental compilation is available in the following backends:</p>
+    <ul>
+    <li>x86_64 backend on ELF targets</li>
+    <li>WebAssembly backend</li>
+    <li>C backend (but then you presumably will still have to wait for a C compiler to produce an object file, and
+    then a separate linking step)</li>
+    <li>LLVM backend (but then you presumably still have to wait for LLVM to convert the bitcode file to an object
+    file, and then a separate linking step)</li>
+    </ul>
+    <p>Incremental compilation is not yet available for:</p>
+    <ul>
+    <li><a href="https://codeberg.org/ziglang/zig/issues/37871">Windows</a></li>
+    <li><a href="https://codeberg.org/ziglang/zig/issues/37868">macOS</a></li>
+    <li><a href="https://codeberg.org/ziglang/zig/issues/36609">Aarch64 (64-bit ARM)</a></li>
+    </ul>
     {#header_close#}
 
     {#header_open|Web Interface#}
