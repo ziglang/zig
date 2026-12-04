@@ -583,6 +583,35 @@ th pre code {
   the manifest has different inode, size, or mtime, the contents are re-hashed to check if
   anything has changed. Finally, the output directory within the <strong>zig-cache</strong>
   directory is determined by the hash of all content hashes.</p>
+  <p>There is a <strong>global zig cache</strong> which stores artifacts that may be freely reused
+  by any <code>zig</code> invocation, and a <strong>local zig cache</strong> per project which
+  stores artifacts that are only relevant to that specific project. For example, <code>maker</code>
+  is cached globally since it can be reused by any project, but <code>configurer</code> is cached
+  locally since it pertains to one project's <code>build.zig</code> logic specifically (see
+  {#link|Configuration Phase vs Make Phase#}).</p>
+  <p>The global zig cache path can be found by examining the output of <code>zig env</code>, and the
+  local zig cache is always in the same directory as <code>build.zig</code>, always named
+  <code>.zig-cache</code>. The environment variables <code>ZIG_GLOBAL_CACHE_DIR</code> and
+  <code>ZIG_LOCAL_CACHE_DIR</code> may be used to override these default settings.</p>
+  <p><a href="https://codeberg.org/ziglang/zig/issues/30193">Automatic zig cache garbage collection</a>
+  is not yet implemented, so it is recommended to periodically delete zig cache directories to
+  prevent them from growing too large. They should never be committed to source control.</p>
+  <p>Inside a zig cache directory, there are these subdirectories:</p>
+  <ul>
+    <li><code>h</code> - manifest files<ul>
+      <li>The list of input files and discovered files along with their metadata.</li>
+      <li>Binary format; can be converted to ZON with <code>zig cache-cat</code>.</li>
+      <li>The cache system uses advisory locks on these files to coordinate between different zig
+      processes running on the same system so that they can cooperate and reuse each other's cache
+      artifacts.</li>
+    </ul></li>
+    <li><code>o</code> - build artifacts</li>
+    <li><code>z</code> - ZIR, one per .zig source file</li>
+    <li><code>c</code> - configurations (<code>build.zig</code> results)<ul>
+      <li>Local cache only</li>
+    </ul></li>
+    <li><code>tmp</code> - temporary files</li>
+  </ul>
 
   {#header_open|Cache Poisoning#}
   <p>Depending on what options you pass to <code>zig build</code> there may be a configuration
@@ -867,6 +896,10 @@ update-protocol<span class="sgr-32m"> success</span>
   <p>Once the dependency is declared in the manifest file, it can be
   <strong>instantiated</strong> from <code>build.zig</code> by providing the <em>package options</em>.</p>
   {#code|add-dependency/build.zig.diff#}
+  <p>By calling the {#syntax#}dependency{#endsyntax#} function, we are creating a <strong>Package Instance</strong>,
+  or receiving an already-made one.</p>
+  <p>It is possible, due to an ancestor in the dependency tree using {#link|Canonical Package Configuration Options#},
+  to receive a Package Instance whose options differ from our requested ones.</p>
   <p>In this code snippet, we depend on the "mime" module exposed by the package. Full list of things
   that can be exposed:</p>
   <ul>
@@ -1228,7 +1261,7 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
   <p>When all of a project's dependencies can be provided by the Zig build system, it makes it
   easier to contribute by reducing the steps to build from source to a single <code>zig build</code>
   command. Furthermore, it enables cross-compilation and other toolchain features such as
-  fuzzing, undefined behavior sanitization, thread sanitization, cross-language Link Time
+  {#link|Fuzzing#}, undefined behavior sanitization, thread sanitization, cross-language Link Time
   Optimization, and makes it easier to debug and patch dependencies.</p>
   <p>Thus, when depending on a project that does not use the Zig build system, it is nevertheless
   useful to package the project to integrate with the Zig build system.</p>
