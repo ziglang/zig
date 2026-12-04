@@ -910,6 +910,10 @@ update-protocol<span class="sgr-32m"> success</span>
     <li>All the files of the package are always available to access as lazy paths.</li>
   </ul>
   <p>See the {#syntax#}std.Build.Dependency{#endsyntax#} API documentation for precise details.</p>
+  <p>Open issues related to this:</p>
+  <ul>
+    <li><a href="https://codeberg.org/ziglang/zig/issues/37889">make zig fetch be able to install package by name from global cache #37889</a></li>
+  </ul>
   {#header_close#}
 
   {#header_open|Importing Configuration Logic#}
@@ -922,7 +926,7 @@ update-protocol<span class="sgr-32m"> success</span>
   example, if the helper function will call {#syntax#}std.Build.addRunArtifact{#endsyntax#}, then
   the {#link|Run#} step should be attached to the caller's package configuration. This is because
   the dependency's configuration will have already completed and is therefore closed and
-  read-only. It is the caller's configuration which is in the process of being completed.</p>
+  read-only. It is the caller's configuration which is in the process of being constructed.</p>
   <p>{#link|Importing a Lazy Dependency#} is possible.</p>
   {#header_close#}
 
@@ -931,6 +935,11 @@ update-protocol<span class="sgr-32m"> success</span>
   the {#syntax#}std.Build.lazyImport{#endsyntax#} function.</p>
   {#code|lazy-import/build.zig.zon#}
   {#code|lazy-import/build.zig#}
+  <p>Open issues related to this:</p>
+  <ul>
+    <li><a href="https://codeberg.org/ziglang/zig/issues/37879">add std.Build.lazyImportStep #37879</a></li>
+    <li><a href="https://codeberg.org/ziglang/zig/issues/37880">make std.Build.lazyImport O(1) #37880</a></li>
+  </ul>
   {#header_close#}
 
   {#header_open|Package Storage#}
@@ -1029,6 +1038,11 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
   <code>zlib</code> <code>1.3.1</code>, but received <code>2.0.0+1.3.2</code> instead, because
   the root package declared a direct dependency on <code>zlib</code>, as you can see in
   <code>build.zig.zon</code> above.</p>
+  <p>Open issues related to this:</p>
+  <ul>
+    <li><a href="https://codeberg.org/ziglang/zig/issues/37884">make --print-tree point out unversioned packages #37884</a></li>
+    <li><a href="https://codeberg.org/ziglang/zig/issues/37885">additional tooling like --print-tree but is based on Configuration and shows package instances #37885</a></li>
+  </ul>
   {#header_close#}
 
   {#header_open|Lazy Dependencies#}
@@ -1426,22 +1440,23 @@ $ tree zig-out
 
   {#header_open|Step Reference#}
   {#header_open|Archive#}
-  <p><a href="../std/#std.Build.Step.Archive">API Documentation</a></p>
+  <p><a href="./std/#std.Build.Step.Archive">API Documentation</a></p>
   <p>Creates a tar or zip archive.</p>
   <p>Currently supported formats:</p>
   <ul>
     <li>.tar</li>
     <li>.tar.gz</li>
   </ul>
-  <p>Tracking issues for other archive formats:</p>
-  <ul>
-    <li><a href="https://codeberg.org/ziglang/zig/issues/37536">zip</a></li>
-    <li><a href="https://codeberg.org/ziglang/zig/issues/37881">xz</a></li>
-    <li><a href="https://codeberg.org/ziglang/zig/issues/37882">zstd</a></li>
-  </ul>
   <p>Usage examples:</p>
   <ul>
     <li>{#link|Dealing With One or More Generated Files#}</li>
+  </ul>
+  <p>Open issues related to this:</p>
+  <ul>
+    <li><a href="https://codeberg.org/ziglang/zig/issues/37536">add zip compression support to std #37536</a></li>
+    <li><a href="https://codeberg.org/ziglang/zig/issues/37881">add xz compression to std #37881</a></li>
+    <li><a href="https://codeberg.org/ziglang/zig/issues/37882">add zstd compression to std #37882</a></li>
+    <li><a href="https://codeberg.org/ziglang/zig/issues/37883">Archive step feature completion #37883</a></li>
   </ul>
   {#header_close#}
 
@@ -1566,6 +1581,10 @@ $ tree zig-out
   <code>hash</code>, otherwise you are communicating that you expect to find the old hash at
   the new URL. If the contents of a URL change this will result in a hash mismatch
   which will prevent zig from using it.</p>
+  <p>Open issues related to this:</p>
+  <ul>
+    <li><a href="https://codeberg.org/ziglang/zig/issues/37886">url-less dependencies #37886</a></li>
+  </ul>
   {#header_close#}
 
   {#header_open|hash#}
@@ -1600,6 +1619,10 @@ $ tree zig-out
   "foo.bar",
   "baz",
 },</code></pre>
+  <p>Open issues related to this:</p>
+  <ul>
+    <li><a href="https://codeberg.org/ziglang/zig/issues/37888">invalid package path errors: attach them to manifest AST nodes #37888</a></li>
+  </ul>
   {#header_close#}
   {#header_close#}
 
