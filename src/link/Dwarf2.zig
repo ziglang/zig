@@ -92,6 +92,7 @@ const File = struct {
     dir: Dir.Index,
 
     const Index = enum(u32) {
+        main_root,
         _,
 
         fn zigFile(fi: File.Index, dwarf: *const Dwarf) Zcu.File.Index {
@@ -301,7 +302,6 @@ pub const Info = struct {
 
 pub const Line = struct {
     header: Header,
-    header_changed: bool,
     header_ni: link.MappedFile.Node.Index.Optional,
     header_size: usize,
 
@@ -313,11 +313,6 @@ pub const Line = struct {
         line_range: u8,
         opcode_base: u8,
     };
-
-    pub fn cleanHeaderChanged(l: *Line) bool {
-        defer l.header_changed = false;
-        return l.header_changed;
-    }
 };
 
 pub const Rnglists = struct {
@@ -1022,7 +1017,7 @@ pub const WipFunc = struct {
                 try dl_w.writeByte(DW.LNE.set_address);
                 try dwarf.addrSym(dl_nw, debug.wip_func.func_si, 0);
 
-                const fi = try dwarf.getFile(zcu, resolved_src_inst.file);
+                const fi = dwarf.getFileIfExists(resolved_src_inst.file).?;
                 try dl_w.writeByte(DW.LNS.set_file);
                 try dl_w.writeUleb128(@backingInt(fi));
 
@@ -1411,7 +1406,7 @@ pub const WipFunc = struct {
             const old_resolved_src_inst = ip.getNav(old_owner_nav).srcInst(ip).resolveFull(ip).?;
             const new_resolved_src_inst = ip.getNav(new_owner_nav).srcInst(ip).resolveFull(ip).?;
             if (old_resolved_src_inst.file != new_resolved_src_inst.file) {
-                const new_fi = try dwarf.getFile(zcu, new_resolved_src_inst.file);
+                const new_fi = dwarf.getFileIfExists(new_resolved_src_inst.file).?;
 
                 try dl_w.writeByte(DW.LNS.set_file);
                 try dl_w.writeUleb128(@backingInt(new_fi));
@@ -1596,7 +1591,6 @@ pub fn init(lf: *link.File, format: DW.Format) Dwarf {
                     .opcode_base = DW.LNS.set_isa + 1,
                 },
             },
-            .header_changed = false,
             .header_ni = .none,
             .header_size = 0,
         },
@@ -1637,8 +1631,11 @@ pub fn deinit(dwarf: *Dwarf) void {
 }
 
 pub fn initDebugInfo(dwarf: *Dwarf, arena: std.mem.Allocator) std.mem.Allocator.Error!void {
-    const comp_dir: Compilation.Path = try .fromRoot(arena, &dwarf.lf.comp.dirs, .build_root, "");
-    assert(.comp == try dwarf.getDir(comp_dir));
+    const comp = dwarf.lf.comp;
+    try dwarf.dirs.ensureUnusedCapacity(comp.gpa, 1);
+    const comp_dir: Compilation.Path = try .fromRoot(arena, &comp.dirs, .build_root, "");
+    const di, _ = dwarf.getDirAssumeCapacity(comp_dir);
+    assert(.comp == di);
 }
 
 pub fn initModules(
@@ -1661,8 +1658,21 @@ pub fn initModules(
         .debug_rnglists_end = 0,
     });
 }
-pub fn updateModules(dwarf: *Dwarf, zcu: *const Zcu) std.mem.Allocator.Error!bool {
-    var modules_changed = false;
+pub const UpdateModulesResult = bitpack struct {
+    modules_changed: bool,
+    files_changed: bool,
+
+    pub const nothing_changed: UpdateModulesResult = .{
+        .modules_changed = false,
+        .files_changed = false,
+    };
+};
+pub fn updateModules(dwarf: *Dwarf, zcu: *const Zcu) std.mem.Allocator.Error!UpdateModulesResult {
+    const gpa = dwarf.lf.comp.gpa;
+    try dwarf.dirs.ensureTotalCapacity(gpa, 1 + zcu.module_roots.count());
+    try dwarf.files.ensureTotalCapacity(gpa, zcu.import_table.count());
+
+    var result: UpdateModulesResult = .nothing_changed;
     for (
         zcu.module_roots.keys(),
         zcu.module_roots.values(),
@@ -1671,37 +1681,51 @@ pub fn updateModules(dwarf: *Dwarf, zcu: *const Zcu) std.mem.Allocator.Error!boo
         const root_zfi = root.unwrap() orelse continue; // non-zig
         const alive = zcu.alive_files.contains(root_zfi);
         if (module.alive == alive) continue; // unchanged
-        modules_changed = true;
+        result.modules_changed = true;
         module.alive = alive;
         if (!alive) continue; // unreferenced
         assert(zcu.fileByIndex(root_zfi).mod != null);
-        module.dir = try dwarf.getDir(zig_module.root);
+        module.dir, const dir_changed = dwarf.getDirAssumeCapacity(zig_module.root);
+        result.files_changed |= dir_changed;
     }
-    return modules_changed;
+
+    {
+        const fi, const file_changed =
+            dwarf.getFileAssumeCapacity(zcu, dwarf.getModule(zcu.main_mod).zigRootFile(dwarf));
+        assert(.main_root == fi);
+        result.files_changed |= file_changed;
+    }
+    for (zcu.alive_files.keys()) |zfi| {
+        _, const file_changed = dwarf.getFileAssumeCapacity(zcu, zfi);
+        result.files_changed |= file_changed;
+    }
+    return result;
 }
 
 pub fn getModule(dwarf: *const Dwarf, zig_module: *ZigModule) Module.Index {
     return @fromBackingInt(@intCast(dwarf.lf.comp.zcu.?.module_roots.getIndex(zig_module).?));
 }
 
-fn getDir(dwarf: *Dwarf, path: Compilation.Path) std.mem.Allocator.Error!Dir.Index {
-    const dir_gop = try dwarf.dirs.getOrPut(dwarf.lf.comp.gpa, path);
-    if (!dir_gop.found_existing) {
-        dir_gop.value_ptr.* = .{};
-        dwarf.debug_line.header_changed = true;
-    }
-    return @fromBackingInt(@intCast(dir_gop.index));
+fn getDirAssumeCapacity(dwarf: *Dwarf, path: Compilation.Path) struct { Dir.Index, bool } {
+    const dir_gop = dwarf.dirs.getOrPutAssumeCapacity(path);
+    if (!dir_gop.found_existing) dir_gop.value_ptr.* = .{};
+    return .{ @fromBackingInt(@intCast(dir_gop.index)), !dir_gop.found_existing };
 }
 
-fn getFile(dwarf: *Dwarf, zcu: *const Zcu, zfi: Zcu.File.Index) std.mem.Allocator.Error!File.Index {
-    const file_gop = try dwarf.files.getOrPut(zcu.gpa, zfi);
-    if (!file_gop.found_existing) {
-        const module = dwarf.getModule(zcu.fileByIndex(zfi).mod.?).ptr(dwarf);
-        assert(module.alive);
-        file_gop.value_ptr.* = .{ .dir = module.dir };
-        dwarf.debug_line.header_changed = true;
-    }
-    return @fromBackingInt(@intCast(file_gop.index));
+fn getFileAssumeCapacity(
+    dwarf: *Dwarf,
+    zcu: *const Zcu,
+    zfi: Zcu.File.Index,
+) struct { File.Index, bool } {
+    const module = dwarf.getModule(zcu.fileByIndex(zfi).mod.?).ptr(dwarf);
+    assert(module.alive);
+    const file_gop = dwarf.files.getOrPutAssumeCapacity(zfi);
+    const file_changed = !file_gop.found_existing or file_gop.value_ptr.dir != module.dir;
+    file_gop.value_ptr.* = .{ .dir = module.dir };
+    return .{ @fromBackingInt(@intCast(file_gop.index)), file_changed };
+}
+fn getFileIfExists(dwarf: *Dwarf, zfi: Zcu.File.Index) ?File.Index {
+    return @fromBackingInt(@intCast(dwarf.files.getIndex(zfi) orelse return null));
 }
 
 fn getConst(dwarf: *Dwarf, pt: Zcu.PerThread, val: Value) link.Error!link.ConstPool.Index {
@@ -3163,7 +3187,7 @@ fn updateConstInner(
             const is_empty = loaded_struct.captures.len == 0 and loaded_struct.field_types.len == 0;
             if (resolved_src_inst.inst == .main_struct_inst) {
                 assert(loaded_struct.captures.len == 0);
-                const fi = try dwarf.getFile(zcu, resolved_src_inst.file);
+                const fi = dwarf.getFileIfExists(resolved_src_inst.file).?;
                 try dwarf.abbrevCode(di_nw, switch (loaded_struct.layout) {
                     .auto => if (is_empty) .empty_file else .file,
                     .@"extern", .@"bitpack" => unreachable,
@@ -4151,7 +4175,7 @@ fn updateConstIncompleteInner(
                 const zf = zcu.fileByIndex(resolved_src_inst.file);
                 switch (resolved_src_inst.inst) {
                     .main_struct_inst => {
-                        const fi = try dwarf.getFile(zcu, resolved_src_inst.file);
+                        const fi = dwarf.getFileIfExists(resolved_src_inst.file).?;
                         try dwarf.abbrevCode(di_nw, .empty_file);
                         try di_w.writeUleb128(@backingInt(fi));
                         try dwarf.strx(di_nw, loaded_struct.name.toSlice(ip));
