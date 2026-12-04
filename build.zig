@@ -37,22 +37,42 @@ pub fn build(b: *std.Build) !void {
     const test_step = b.step("test", "Run all the tests");
     const skip_install_lib_files = b.option(bool, "no-lib", "skip copying of lib/ files and langref to installation prefix. Useful for development") orelse only_c;
     const skip_install_langref = b.option(bool, "no-langref", "skip copying of langref to the installation prefix") orelse skip_install_lib_files;
+    const skip_install_build_docs = b.option(bool, "no-build-docs", "skip copying of build documentation to the installation prefix") orelse skip_install_lib_files;
     const std_docs = b.option(bool, "std-docs", "include standard library autodocs") orelse false;
     const no_bin = b.option(bool, "no-bin", "skip emitting compiler binary") orelse false;
     const enable_superhtml = b.option(bool, "enable-superhtml", "Check langref output HTML validity") orelse false;
 
-    const langref_file = try generateLangRef(b);
+    const doctest_exe = b.addExecutable(.{
+        .name = "doctest",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/doctest.zig"),
+            .target = b.graph.host,
+            .optimize = .debug,
+        }),
+    });
+
+    const langref_file = try generateLangRef(b, doctest_exe, "doc/langref");
+    const build_docs_file = try generateLangRef(b, doctest_exe, "doc/build");
     const install_langref = b.addInstallFileWithDir(langref_file, .prefix, "doc/langref.html");
+    const install_build_docs = b.addInstallFileWithDir(build_docs_file, .prefix, "doc/build.html");
     const check_langref = superHtmlCheck(b, langref_file);
-    if (enable_superhtml) install_langref.step.dependOn(check_langref);
+    const check_build_docs = superHtmlCheck(b, build_docs_file);
+    if (enable_superhtml) {
+        install_langref.step.dependOn(check_langref);
+        install_build_docs.step.dependOn(check_build_docs);
+    }
 
     const check_autodocs = superHtmlCheck(b, b.path("lib/docs/index.html"));
     if (enable_superhtml) {
         test_step.dependOn(check_langref);
+        test_step.dependOn(check_build_docs);
         test_step.dependOn(check_autodocs);
     }
     if (!skip_install_langref) {
         b.getInstallStep().dependOn(&install_langref.step);
+    }
+    if (!skip_install_build_docs) {
+        b.getInstallStep().dependOn(&install_build_docs.step);
     }
 
     const autodoc_test = b.addObject(.{
@@ -99,11 +119,15 @@ pub fn build(b: *std.Build) !void {
     const langref_step = b.step("langref", "Build and install the language reference");
     langref_step.dependOn(&install_langref.step);
 
-    const std_docs_step = b.step("std-docs", "Build and install the standard library documentation");
+    const build_docs_step = b.step("build-docs", "Build and install the build system documentation");
+    build_docs_step.dependOn(&install_build_docs.step);
+
+    const std_docs_step = b.step("std-docs", "Build and install the standard module documentation");
     std_docs_step.dependOn(&install_std_docs.step);
 
     const docs_step = b.step("docs", "Build and install documentation");
     docs_step.dependOn(langref_step);
+    docs_step.dependOn(build_docs_step);
     docs_step.dependOn(std_docs_step);
 
     const update_cpu_features_step = b.step("update-cpu-features", "Update CPU Features");
@@ -285,7 +309,7 @@ pub fn build(b: *std.Build) !void {
         // Ensure git version changes get picked up.
         git: {
             const io = b.graph.io;
-            const git_file = b.root.openFile(io, ".git", .{ .allow_directory = false }) catch |err| switch (err) {
+            const git_file = b.root().openFile(io, ".git", .{ .allow_directory = false }) catch |err| switch (err) {
                 error.IsDir => {
                     b.dependOnFileMetadata(b.path(".git/logs/HEAD"));
                     break :git;
@@ -297,7 +321,7 @@ pub fn build(b: *std.Build) !void {
             b.dependOnFileContents(b.path(".git"));
             var line_buffer: ["gitdir: ".len + std.Io.Dir.max_path_bytes + 1]u8 = undefined;
             var git_file_reader = git_file.reader(io, &line_buffer);
-            if (std.mem.cutPrefix(u8, std.mem.trimEnd(u8, try git_file_reader.interface.allocRemaining(
+            if (mem.cutPrefix(u8, mem.trimEnd(u8, try git_file_reader.interface.allocRemaining(
                 arena,
                 .limited("gitdir: ".len + std.Io.Dir.max_path_bytes + "\r\n".len),
             ), "\r\n"), "gitdir: ")) |git_dir| {
@@ -314,7 +338,7 @@ pub fn build(b: *std.Build) !void {
         var code: u8 = undefined;
         const git_describe_untrimmed = b.runAllowFail(&[_][]const u8{
             "git",
-            "-C", b.fmt("{f}", .{b.root}), // affects the --git-dir argument
+            "-C", b.fmt("{f}", .{b.root()}), // affects the --git-dir argument
             "--git-dir", ".git", // affected by the -C argument
             "describe", "--match",    "*.*.*", //
             "--tags",   "--abbrev=9",
@@ -1130,7 +1154,7 @@ fn addCxxKnownPath(
     const path_padded = run: {
         var args: std.ArrayList([]const u8) = .empty;
         try args.append(arena, ctx.cxx_compiler);
-        var it = std.mem.tokenizeAny(u8, ctx.cxx_compiler_arg1, &std.ascii.whitespace);
+        var it = mem.tokenizeAny(u8, ctx.cxx_compiler_arg1, &std.ascii.whitespace);
         while (it.next()) |arg| try args.append(arena, arg);
         try args.append(arena, b.fmt("-print-file-name={s}", .{objname}));
         break :run b.run(args.items);
@@ -1196,7 +1220,7 @@ const CMakeConfig = struct {
 
 const max_config_h_bytes = 1 * 1024 * 1024;
 
-fn findConfigH(b: *std.Build, config_h_path_option: ?[]const u8) std.mem.Allocator.Error!?[]const u8 {
+fn findConfigH(b: *std.Build, config_h_path_option: ?[]const u8) mem.Allocator.Error!?[]const u8 {
     const arena = b.graph.arena;
     const io = b.graph.io;
     const cwd: Io.Dir = .cwd();
@@ -1645,35 +1669,43 @@ const llvm_libs_xtensa = [_][]const u8{
     "LLVMXtensaInfo",
 };
 
-fn generateLangRef(b: *std.Build) !std.Build.LazyPath {
+fn generateLangRef(b: *std.Build, doctest_exe: *std.Build.Step.Compile, doc_dir_path: []const u8) !std.Build.LazyPath {
     const io = b.graph.io;
     const arena = b.graph.arena;
 
-    const doctest_exe = b.addExecutable(.{
-        .name = "doctest",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("tools/doctest.zig"),
-            .target = b.graph.host,
-            .optimize = .debug,
-        }),
-    });
+    const langref_path = try b.root().join(arena, doc_dir_path);
 
-    const langref_path = try b.root.join(arena, "doc/langref");
-
+    b.dependOnDirectoryContents(b.path(doc_dir_path));
     var dir = langref_path.root_dir.handle.openDir(io, langref_path.sub_path, .{ .iterate = true }) catch |err|
         std.debug.panic("unable to open directory {f}: {t}", .{ langref_path, err });
     defer dir.close(io);
 
     var wf = b.addWriteFiles();
-    b.step("test-docs", "Test code snippets from the docs").dependOn(&wf.step);
 
-    var it = dir.iterateAssumeFirstIteration();
+    var it = try dir.walkSelectively(arena);
     while (it.next(io) catch @panic("failed to read dir")) |entry| {
-        if (entry.kind != .file) continue;
-        if (std.mem.startsWith(u8, entry.name, ".")) continue;
-        if (!std.mem.endsWith(u8, entry.name, ".zig")) continue;
+        if (mem.startsWith(u8, entry.basename, ".")) continue;
+        if (mem.eql(u8, entry.basename, "zig-pkg")) continue;
 
-        const out_basename = b.fmt("{s}.out", .{std.fs.path.stem(entry.name)});
+        switch (entry.kind) {
+            .file => {},
+            .directory => {
+                b.dependOnDirectoryContents(b.path(try fs.path.join(arena, &.{ doc_dir_path, entry.path })));
+                try it.enter(io, entry);
+            },
+            else => continue,
+        }
+
+        if (!mem.endsWith(u8, entry.basename, ".zig") and
+            !mem.endsWith(u8, entry.basename, ".zon") and
+            !mem.endsWith(u8, entry.basename, ".diff"))
+        {
+            continue;
+        }
+
+        const out_sub_path = b.fmt("{s}.out", .{
+            entry.path[0 .. entry.path.len - fs.path.extension(entry.path).len],
+        });
         const cmd = b.addRunArtifact(doctest_exe);
 
         cmd.addArg("--zig");
@@ -1686,10 +1718,10 @@ fn generateLangRef(b: *std.Build) !std.Build.LazyPath {
         cmd.addDirectoryArg(.zig_lib);
 
         cmd.addArg("-i");
-        cmd.addFileArg(b.path(b.fmt("doc/langref/{s}", .{entry.name})));
+        cmd.addFileArg(b.path(b.fmt("{s}/{s}", .{ doc_dir_path, entry.path })));
 
         cmd.addArg("-o");
-        _ = wf.addCopyFile(cmd.addOutputFileArg(out_basename), out_basename);
+        _ = wf.addCopyFile(cmd.addOutputFileArg(out_sub_path), out_sub_path);
     }
 
     const docgen_exe = b.addExecutable(.{
@@ -1707,8 +1739,8 @@ fn generateLangRef(b: *std.Build) !std.Build.LazyPath {
     docgen_cmd.addArgs(&.{"--grammar"});
     docgen_cmd.addFileArg(b.path("doc/langref/grammar.peg"));
 
-    docgen_cmd.addFileArg(b.path("doc/langref.html.in"));
-    return docgen_cmd.addOutputFileArg("langref.html");
+    docgen_cmd.addFileArg(b.path(b.fmt("{s}.html.in", .{doc_dir_path})));
+    return docgen_cmd.addOutputFileArg(b.fmt("{s}.html", .{fs.path.basename(doc_dir_path)}));
 }
 
 fn superHtmlCheck(b: *std.Build, html_file: std.Build.LazyPath) *std.Build.Step {

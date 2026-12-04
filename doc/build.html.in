@@ -1,0 +1,1584 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Zig Build System Documentation</title>
+<link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAgklEQVR4AWMYWuD7EllJIM4G4g4g5oIJ/odhOJ8wToOxSTXgNxDHoeiBMfA4+wGShjyYOCkG/IGqWQziEzYAoUAeiF9D5U+DxEg14DRU7jWIT5IBIOdCxf+A+CQZAAoopEB7QJwBCBwHiip8UYmRdrAlDpIMgApwQZNnNii5Dq0MBgCxxycBnwEd+wAAAABJRU5ErkJggg==">
+<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNTMgMTQwIj48ZyBmaWxsPSIjRjdBNDFEIj48Zz48cG9seWdvbiBwb2ludHM9IjQ2LDIyIDI4LDQ0IDE5LDMwIi8+PHBvbHlnb24gcG9pbnRzPSI0NiwyMiAzMywzMyAyOCw0NCAyMiw0NCAyMiw5NSAzMSw5NSAyMCwxMDAgMTIsMTE3IDAsMTE3IDAsMjIiIHNoYXBlLXJlbmRlcmluZz0iY3Jpc3BFZGdlcyIvPjxwb2x5Z29uIHBvaW50cz0iMzEsOTUgMTIsMTE3IDQsMTA2Ii8+PC9nPjxnPjxwb2x5Z29uIHBvaW50cz0iNTYsMjIgNjIsMzYgMzcsNDQiLz48cG9seWdvbiBwb2ludHM9IjU2LDIyIDExMSwyMiAxMTEsNDQgMzcsNDQgNTYsMzIiIHNoYXBlLXJlbmRlcmluZz0iY3Jpc3BFZGdlcyIvPjxwb2x5Z29uIHBvaW50cz0iMTE2LDk1IDk3LDExNyA5MCwxMDQiLz48cG9seWdvbiBwb2ludHM9IjExNiw5NSAxMDAsMTA0IDk3LDExNyA0MiwxMTcgNDIsOTUiIHNoYXBlLXJlbmRlcmluZz0iY3Jpc3BFZGdlcyIvPjxwb2x5Z29uIHBvaW50cz0iMTUwLDAgNTIsMTE3IDMsMTQwIDEwMSwyMiIvPjwvZz48Zz48cG9seWdvbiBwb2ludHM9IjE0MSwyMiAxNDAsNDAgMTIyLDQ1Ii8+PHBvbHlnb24gcG9pbnRzPSIxNTMsMjIgMTUzLDExNyAxMDYsMTE3IDEyMCwxMDUgMTI1LDk1IDEzMSw5NSAxMzEsNDUgMTIyLDQ1IDEzMiwzNiAxNDEsMjIiIHNoYXBlLXJlbmRlcmluZz0iY3Jpc3BFZGdlcyIvPjxwb2x5Z29uIHBvaW50cz0iMTI1LDk1IDEzMCwxMTAgMTA2LDExNyIvPjwvZz48L2c+PC9zdmc+">
+<style>
+body{
+  font-family: system-ui, -apple-system, Roboto, "Segoe UI", sans-serif;
+  margin: 0;
+  line-height: 1.5;
+}
+header {
+  padding: 0 1em;
+  text-align: center;
+}
+#contents {
+  max-width: 80em;
+  margin: auto;
+  padding: 0 1em;
+}
+#navigation {
+  padding: 0 1em;
+  max-width: 80em;
+  margin: auto;
+}
+#navigation nav ul {
+  padding-left: 1em;
+}
+table ul {
+  list-style-type: none;
+  padding: 0em;
+}
+table li {
+  padding-bottom: 1em;
+  line-height:1.2em;
+}
+table, th, td {
+  border-collapse: collapse;
+  border: 1px solid grey;
+}
+th, td {
+  padding: 0.5em;
+}
+th[scope=row] {
+  text-align: left;
+  font-weight: normal;
+}
+a:hover,a:focus {
+  background: #fff2a8;
+}
+dt {
+  font-weight: bold;
+}
+.sgr-0_1 {
+  font-weight: bold;
+}
+.sgr-0_2 {
+  color: #575757;
+}
+.sgr-31_0 {
+  color: #b40000;
+}
+.sgr-31_1 {
+  color: #b40000;
+  font-weight: bold;
+}
+.sgr-31_2 {
+  color: #b40000;
+}
+.sgr-32_0 {
+  color: green;
+}
+.sgr-32_1 {
+  color: green;
+  font-weight: bold;
+}
+.sgr-32_2 {
+  color: #338633;
+  font-weight: bold;
+}
+.sgr-33_0 {
+  color: #6c6c00;
+}
+.sgr-35_1 {
+  color: magenta;
+  font-weight: bold;
+}
+.sgr-36_0 {
+  color: #005C7A;
+}
+.sgr-36_1 {
+  color: #005C7A;
+  font-weight: bold;
+}
+.file {
+  font-weight: bold;
+  border: unset;
+}
+code {
+  background: #f8f8f8;
+  border: 1px dotted silver;
+  padding-left: 0.3em;
+  padding-right: 0.3em;
+}
+pre > code {
+  display: block;
+  overflow: auto;
+  padding: 0.5em;
+  border: 1px solid #eee;
+  line-height: normal;
+}
+samp {
+  background: #fafafa;
+}
+pre > samp {
+  display: block;
+  overflow: auto;
+  padding: 0.5em;
+  border: 1px solid #eee;
+  line-height: normal;
+}
+kbd {
+  font-weight: normal;
+}
+.table-wrapper {
+  width: 100%;
+  margin: 1em auto;
+  overflow-x: auto;
+}
+
+.tok-kw {
+  color: #333;
+  font-weight: bold;
+}
+.tok-str {
+  color: #d14;
+}
+.tok-builtin {
+  color: #005C7A;
+}
+.tok-comment {
+  color: #545454;
+  font-style: italic;
+}
+.tok-fn {
+  color: #900;
+  font-weight: bold;
+}
+.tok-null {
+  color: #005C5C;
+}
+.tok-number {
+  color: #005C5C;
+}
+.tok-type {
+  color: #458;
+  font-weight: bold;
+}
+.diff-sub {
+  background-color: #ffaeae;
+}
+.diff-add {
+  background-color: #bfb;
+}
+.diff-at {
+  color: #6a4a00;
+}
+
+figure {
+  margin: auto 0;
+}
+figure pre {
+  margin-top: 0;
+}
+
+figcaption {
+  padding-left: 0.5em;
+  font-size: small;
+  border-top-left-radius: 5px;
+  border-top-right-radius: 5px;
+}
+figcaption.zig-cap {
+  background: #fcdba5;
+}
+figcaption.c-cap {
+  background: #a8b9cc;
+  color: #000;
+}
+figcaption.peg-cap {
+  background: #fcdba5;
+}
+figcaption.javascript-cap {
+  background: #365d95;
+  color: #fff;
+}
+figcaption.shell-cap {
+  background: #ccc;
+  color: #000;
+}
+
+aside {
+  border-left: 0.25em solid #f7a41d;
+  padding: 0 1em 0 1em;
+}
+
+h1 a, h2 a, h3 a, h4 a, h5 a {
+  text-decoration: none;
+  color: #333;
+}
+
+a.hdr {
+  visibility: hidden;
+}
+h1:hover > a.hdr, h2:hover > a.hdr, h3:hover > a.hdr, h4:hover > a.hdr, h5:hover > a.hdr {
+  visibility: visible;
+}
+
+th pre code {
+    background: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  body{
+      background:#121212;
+      color: #ccc;
+  }
+  a {
+      color: #88f;
+  }
+  a:hover,a:focus {
+      color: #000;
+  }
+  table, th, td {
+      border-color: grey;
+  }
+  .sgr-0_2 {
+    color: grey;
+  }
+  .sgr-31_1 {
+    color: red;
+  }
+  .sgr-32_1 {
+    color: #00B800;
+  }
+  .sgr-32_2 {
+    color: darkgreen;
+  }
+  .sgr-33_0 {
+    color: #b1b100;
+  }
+  .sgr-36_1 {
+    color: #0086b3;
+  }
+  code {
+    background: #222;
+    border-color: #444;
+  }
+  pre > code {
+      color: #ccc;
+      background: #222;
+      border: unset;
+  }
+  samp {
+    background: #000;
+    color: #ccc;
+  }
+  pre > samp {
+    border: unset;
+  }
+  .tok-kw {
+      color: #eee;
+  }
+  .tok-str {
+      color: #2e5;
+  }
+  .tok-builtin {
+      color: #ff894c;
+  }
+  .tok-comment {
+      color: #aa7;
+  }
+  .tok-fn {
+      color: #B1A0F8;
+  }
+  .tok-null {
+      color: #ff8080;
+  }
+  .tok-number {
+      color: #ff8080;
+  }
+  .tok-type {
+      color: #68f;
+  }
+  .diff-sub {
+    background-color: #410000;
+  }
+  .diff-add {
+    background-color: #002d00;
+  }
+  .diff-at {
+    color: yellow;
+  }
+  h1 a, h2 a, h3 a, h4 a, h5 a {
+      color: #aaa;
+  }
+  figcaption.zig-cap {
+      background-color: #b27306;
+      color: #000;
+  }
+  figcaption.peg-cap {
+      background-color: #b27306;
+      color: #000;
+  }
+  figcaption.shell-cap {
+    background: #2a2a2a;
+    color: #fff;
+  }
+}
+</style>
+</head>
+<body>
+<header><h1>Zig Build System Documentation</h1></header>
+<div id="navigation">
+  <nav>
+    <h2 id="related-documents">Related Documents</h2>
+    <table>
+    <tr>
+      <th>Resource</th>
+      <th>Command Line</th>
+    </tr>
+    <tr>
+      <td><a href="./">Language Reference</a></td>
+      <td><code>zig doc langref</code></td>
+    </tr>
+    <tr>
+      <td>Build System (this document)</td>
+      <td><code>zig doc build</code></td>
+    </tr>
+    <tr>
+      <td><a href="./std/">Standard Module API</a></td>
+      <td><code>zig doc std</code></td>
+    </tr>
+    </table>
+  </nav>
+  <nav>
+    <h2 id="zig-version">Zig Version</h2>
+    master
+  </nav>
+  <nav>
+    <h2 id="table-of-contents">Table of Contents</h2>
+    {#nav#}
+  </nav>
+</div>
+<main id="contents">
+  {#header_open|Introduction#}
+  <p>The fundamental commands <code>zig build-exe</code>, <code>zig build-lib</code>, <code>zig
+  build-obj</code>, and <code>zig test</code> are often sufficient. However, sometimes a project
+  needs another layer of abstraction to manage the complexity of building from source.</p>
+  <p>For example, perhaps one of these situations applies:</p>
+  <ul>
+    <li>The command line becomes too long and unwieldy, and you want some place to write it down.</li>
+    <li>You want to build many things, or the build process contains many steps.</li>
+    <li>You want to take advantage of concurrency and caching to reduce build time.</li>
+    <li>You want to expose configuration options for the project.</li>
+    <li>The build process is different depending on the target system and other options.</li>
+    <li>You have dependencies on other projects.</li>
+    <li>You want to avoid an unnecessary dependency on cmake, make, shell, msvc, python, etc., making the project accessible to more contributors.</li>
+    <li>You want to provide a package to be consumed by third parties.</li>
+    <li>You want to provide a standardized way for tools such as IDEs to semantically understand how to build the project.</li>
+  </ul>
+  <p>If any of these apply, the project will benefit from using the Zig Build System.</p>
+  {#header_close#}
+
+  {#header_open|Getting Started#}
+
+  {#header_open|Simple Executable#}
+  <p>This build script creates an executable from a Zig file that contains a public
+  {#syntax#}main{#endsyntax#} function definition.</p>
+
+  {#code|simple-executable/hello.zig#}
+  {#code|simple-executable/build.zig#}
+  {#header_close#}
+
+  {#header_open|Installing Build Artifacts#}
+  <p>The Zig Build System is based on modeling the project as a directed acyclic graph (DAG) of
+  steps, which are independently and concurrently run.</p>
+
+  <p>By default, the main step in the graph is the <strong>Install</strong> step, whose purpose is to copy
+  build artifacts into their final resting place. The Install step starts with no dependencies,
+  and therefore nothing will happen when <code>zig build</code> is run. A project's build script must add to
+  the set of things to install, which is what the <code>installArtifact</code> function call does above.</p>
+
+  <p>Output:</p>
+  <pre><code>├── build.zig
+├── hello.zig
+├── .zig-cache
+└── zig-out
+  └── bin
+      └── hello</code></pre>
+
+  <p>There are two generated directories in this output: <code>.zig-cache</code> and
+  <code>zig-out</code>. The first one
+  contains files that will make subsequent builds faster, but these files are not intended to be
+  checked into source control and this directory can be completely deleted at any time with no
+  meaningful consequences.</p>
+
+  <p>The second one, <code>zig-out</code>, is an "installation prefix". This maps to the standard
+  file system hierarchy concept. This directory is not chosen by the project, but by the user of
+  <code>zig build</code> with the <code>--prefix</code> flag (<code>-p</code> for short).</p>
+
+  <p>You, as the project maintainer, pick what gets put in this directory, but the user chooses where
+  to install it in their system. The build script cannot hardcode output paths because this would
+  break caching, concurrency, and composability, as well as annoy the final user.</p>
+  {#header_close#}
+
+  {#header_open|Adding a Convenience Step for Running the Application#}
+  <p>It is common to add a <strong>Run</strong> step to provide a way to run one's main application directly
+  from the build command.</p>
+
+  {#code|convenience-run-step/hello.zig#}
+  {#code|convenience-run-step/build.zig#}
+  {#header_close#}
+  {#header_close#}
+
+  {#header_open|Basics#}
+
+  {#header_open|User-Provided Options#}
+  <p>Use <code>b.option</code> to make the build script configurable to end users as well as other
+  projects that depend on the project as a package.</p>
+  {#code|user-provided-options/build.zig#}
+  {#code|user-provided-options/example.zig#}
+  <p>Please direct your attention to these lines:</p>
+  <pre><code>Project-Specific Options:
+    -Dwindows=[bool]             Target Microsoft Windows</code></pre>
+  <p>This part of the help menu is auto-generated based on running the <code>build.zig</code> logic. Users
+  can discover configuration options of the build script this way.</p>
+
+  {#header_close#}
+
+  {#header_open|Standard Configuration Options#}
+  <p>Previously, we used a boolean flag to indicate building for Windows. However, we can do
+  better.</p>
+  <p>Most projects want to provide the ability to change the target and optimization settings.
+  In order to encourage standard naming conventions for these options, Zig provides the
+  helper functions, <code>standardTargetOptions</code> and <code>standardOptimizeOption</code>.</p>
+  <p>Standard target options allows the person running <code>zig build</code> to choose what
+  target to build for. By default, any target is allowed, and no choice means to
+  target the host system. Other options for restricting supported target set are
+  available.</p>
+  <p>Standard optimization options allow the person running <code>zig build</code> to select
+  between <code>debug</code>, <code>safe</code>, <code>fast</code>, and <code>small</code>. By
+  default none of the release options are considered the preferable choice by the build script,
+  and the user must make a decision in order to create a release build.</p>
+  {#code|standard-config-options/hello.zig#}
+  {#code|standard-config-options/build.zig#}
+<p>Now, our <code>--help</code> menu contains more items:</p>
+<pre><code>Project-Specific Options:
+-Dtarget=[string]            The CPU architecture, OS, and ABI to build for
+-Dcpu=[string]               Target CPU features to add or subtract
+-Doptimize=[enum]            Prioritize performance, safety, or binary size
+                                Supported Values:
+                                  debug
+                                  safe
+                                  fast
+                                  small</code></pre>
+  <p>It is entirely possible to create these options via <code>b.option</code> directly, but this
+  API provides a commonly used naming convention for these frequently used settings.</p>
+  <p>In our terminal output, observe that we passed <code>-Dtarget=x86_64-windows -Doptimize=ReleaseSmall</code>.
+  Compared to the first example, now we see different files in the installation prefix:</p>
+  <pre><code>zig-out/
+└── bin
+  └── hello.exe</code></pre>
+  {#header_close#}
+
+  {#header_open|Conditional Compilation#}
+  <p>To pass options from the build script and into the project's Zig code, use the
+  {#link|Options#} step.</p>
+  {#code|conditional-compilation/app.zig#}
+  {#code|conditional-compilation/build.zig#}
+  <p>In this example, the data provided by <code>@import(&quot;config&quot;)</code> is comptime-known,
+  preventing the <code>@compileError</code> from triggering. If we had passed <code>-Dversion=0.2.3</code>
+  or omitted the option, then we would have seen the compilation of <code>app.zig</code> fail with
+  the &quot;too old&quot; error.</p>
+  {#header_close#}
+
+  {#header_open|Modules#}
+  <p><strong>Modules</strong> are attached to {#link|Compile#} steps and are typically
+  used via {#syntax#}@import{#endsyntax#} from Zig code, however in the build system they have
+  utility beyond this use case. Modules can be configured in many ways:</p>
+  <ul>
+    <li>Attaching Zig source code, which makes the module provide code that can be used with {#syntax#}@import{#endsyntax#}.</li>
+    <li>Attaching C/C++ source files and related configuration such as macros, flags, include
+    directories, and library directories, which will be compiled and included in any
+    {#link|Compile#} steps that the module is attached to.</li>
+    <li>Per-module compilation options such as optimization mode, strip, pic, stack protector,
+    single-threaded, etc. See {#syntax#}std.Build.Module.CreateOptions{#endsyntax#} for the full list.</li>
+    <li>Linking them against {#link|static libraries|Static Library#} or
+    {#link|dynamic libraries|Dynamic Library#}, transitively linking any {#link|Compile#} step
+    when the module is attached.</li>
+  </ul>
+  <p>There are two ways to create a module:</p>
+  <ul>
+    <li>{#syntax#}b.createModule{#endsyntax#} - creates a private module, to be used
+    by the current package, but not exposed to other packages depending on this one.</li>
+    <li>{#syntax#}b.addModule{#endsyntax#} - creates a module exposed to
+    {#link|Package Management#}.</li>
+  </ul>
+  {#header_close#}
+
+  {#header_open|Testing#}
+  <p>Individual files can be tested directly with <code>zig test foo.zig</code>, however, more
+  complex use cases can be solved by orchestrating testing via the build script.</p>
+  <p>When using the build script, unit tests are broken into two different steps in
+  the build graph, the {#link|Compile#} step and the {#link|Run#} step. Without a call to
+  {#syntax#}addRunArtifact{#endsyntax#}, which establishes a dependency edge between these two steps,
+  the unit tests will not be executed.</p>
+  <p>The <em>Compile</em> step can be configured the same as any executable, library, or object
+  file, for example by {#link|Depending on a Library#}, setting target options, or adding
+  additional compilation units.</p>
+  <p>The <em>Run</em> step can be configured the same as any Run step, for example by skipping
+  execution when the host is not capable of executing the binary.</p>
+  <p>When using the build system to run unit tests, the build runner and the test runner
+  communicate via <em>stdin</em> and <em>stdout</em> in order to run multiple unit test suites
+  concurrently, and report test failures in a meaningful way without having their output jumbled
+  together. This is one reason why writing to <em>standard out</em> in unit tests is problematic -
+  it interferes with this communication channel. On the flip side, this mechanism enables useful
+  features such as crash handling and unit test timeouts.</p>
+  {#code|unit-testing/main.zig#}
+  {#code|unit-testing/build.zig#}
+  <p>In this case it might be a nice adjustment to enable <code>skip_foreign_checks</code> for
+  the unit tests:</p>
+  {#code|unit-testing-skip-foreign/patch.diff#}
+  {#code|unit-testing-skip-foreign/build.zig#}
+  {#header_close#}
+
+
+  {#header_close#}
+
+  {#header_open|Intermediate Concepts#}
+  <p>Learning a little bit about how the build system is structured will make it easier to
+  understand why APIs are the way they are, as well as to give you a sense of the capabilities and
+  limitations of the build system.</p>
+
+  {#header_open|Configuration Phase vs Make Phase#}
+  <p>The first time you run <code>zig build</code>, Zig compiles the build system from source
+  on-the-fly and then executes it. Normally, this must be done only once per Zig version, but if
+  you are editing the build system source code, then it may save time to set the
+  <code>ZIG_DEBUG_CMD=1</code> environment variable, trading runtime speed for compilation speed
+  of the build system itself.</p>
+
+  <p>The first thing the build system does is compile another program from source, based on
+  your <code>build.zig</code> file and all the <code>build.zig</code> files of your dependency
+  tree. This program is called the <strong>configurer</strong> and therefore execution of your
+  <code>build.zig</code> logic occurs during the <strong>configuration phase</strong>.</p>
+
+  <p>Although you can technically do anything in <code>build.zig</code> since it runs on the host
+  computer without any sandboxing, the purpose of this program is only to produce a serialized
+  <strong>configuration</strong> file that will be consumed by the build system.</p>
+
+  <p>The program that consumes the configuration file is called the <strong>maker</strong>, and thus this
+  part of the build system is called the <strong>make phase</strong>. This program implements
+  {#link|Package Management#}, {#link|File System Watching#}, and {#link|Fuzzing#}, as well as
+  parallel execution of the build pipeline and {#link|caching|The Cache System#}.</p>
+
+  <p>The process tree looks like this:</p>
+  <pre>zig build           (the zig compiler)
+└─ maker            (build system + package manager)
+  └─ configurer    (the user's build.zig logic)</pre>
+  {#header_close#}
+
+  {#header_open|The Cache System#}
+  <p>The cache system is a key component of the Zig toolchain, both for the compiler and for the
+  build system. The compiler uses the same cache system to cache lazily-compiled compiler_rt,
+  libc, tsan, other support libraries, and the build system itself, and the build system in turn
+  uses it to cache your build artifacts.</p>
+  <p>The cache system is built around the concept of listing <strong>input files</strong> and
+  <strong>discovered files</strong> in a <strong>cache manifest</strong> file. The cache manifest
+  file is namespaced based on the non-file inputs, such as configuration options. The manifest
+  contents include inode, size, mtime, and contents hash for each file. If any file mentioned in
+  the manifest has different inode, size, or mtime, the contents are re-hashed to check if
+  anything has changed. Finally, the output directory within the <strong>zig-cache</strong>
+  directory is determined by the hash of all content hashes.</p>
+
+  {#header_open|Cache Poisoning#}
+  <p>Depending on what options you pass to <code>zig build</code> there may be a configuration
+  cache hit, in which case the configuration phase will be skipped.</p>
+  <p>The cache system is <em>sound and complete</em>, in the sense that there are no known false
+  positives. Other than to save space, it is never necessary to delete zig-cache directories.
+  However, false positives can be introduced by incorrect use of the build system API, for example
+  by {#link|Walking a directory during configuration#} while neglecting to call the appropriate
+  APIs to inform the build system about the additional file system dependencies.
+  Likewise, accessing the network or collecting user input from <code>build.zig</code> introduces
+  the possibility of false positives. We call configurations which expose the danger of false
+  positives <strong>poisoned</strong>. If the cache is poisoned, it means that the
+  {#link|configuration phase|Configuration Phase vs Make Phase#} had side
+  effects, or otherwise did something that could not be tracked by the cache system.</p>
+  <p>There is an escape hatch for such cases, both for the user of <code>zig build</code>, as well
+  as for the maintainer of <code>build.zig</code>.</p>
+  <p>As a maintainer of <code>build.zig</code>, when it is known that the current configuration is not
+  cacheable, it is appropriate to call {#syntax#}b.graph.poisonCache(){#endsyntax#}. This
+  explicitly marks the cache as poisoned, causing the maker process to delete the build
+  configuration file upon ingesting it since it cannot be reused.</p>
+  <p>As a user of <code>zig build</code>, one can work around unfortunate
+  <code>build.zig</code> logic which both introduces cache poisoning and neglects to declare it with
+  these command line options:</p>
+  <pre>  --cache-poison[=mode]        Override configuration caching behavior
+    pure                     (default) Avoid false positive cache hits
+    poisoned                 Don't cache the configuration
+    disallowed               Panics when cache would be poisoned
+    ignored                  A little poison never hurt anybody</pre>
+  <p>In particular, by passing <code>--cache-poison=poisoned</code>, one can opt out entirely of
+  caching the build configuration, giving up the possibility of skipping configuration phase and
+  thereby avoiding any cache related bugs within the <code>build.zig</code> logic.</p>
+  <p>The preferred alternative to doing uncacheable things inside <code>build.zig</code> logic is to
+  {#link|Compile a tool from source and then run it#}.</p>
+  {#header_close#}
+  {#header_close#}
+  {#header_close#}
+
+  {#header_open|Generating Files#}
+
+  {#header_open|Running System Tools#}
+  <p>This version of hello world expects to find a <code>word.txt</code> file in the same path,
+  and we want to use a system tool to generate it starting from a JSON file.</p>
+  <p>Be aware that system dependencies will make your project harder to build for your
+  users. This build script depends on <code>jq</code>, for example, which is not present by
+  default in most Linux distributions and which might be an unfamiliar tool for
+  Windows users.</p>
+  <p>The next section will replace <code>jq</code> with a Zig tool included in the source tree,
+  which is the preferred approach.</p>
+  <p><strong><code>words.json</code></strong></p>
+<pre><code>{
+"en": "world",
+"it": "mondo",
+"ja": "世界"
+}</code></pre>
+  {#code|system-tool/src/main.zig#}
+  {#code|system-tool/build.zig#}
+  <p>Output:</p>
+<pre><code>zig-out
+├── hello
+└── word.txt
+</code></pre>
+  {#shell_samp#}
+$ tree zig-out
+├── hello
+└── word.txt
+
+$ cat zig-out/word.txt
+世界
+  {#end_shell_samp#}
+  <p>Note how <code>captureStdOut</code> creates a temporary file with the output of the
+  <code>jq</code> invocation.</p>
+  {#header_close#}
+
+  {#header_open|Running the Project's Tools#}
+  <p>This version of hello world expects to find a <code>word.txt</code> file in the same path,
+  and we want to produce it at build-time by invoking a Zig program on a JSON file.</p>
+  <p><strong><code>words.json</code></strong></p>
+<pre><code>{
+"en": "world",
+"it": "mondo",
+"ja": "世界"
+}</code></pre>
+  {#code|zig-tool/src/main.zig#}
+  {#code|zig-tool/tools/word_select.zig#}
+  {#code|zig-tool/build.zig#}
+  <p>Output:</p>
+  {#shell_samp#}
+$ tree zig-out
+├── hello
+└── word.txt
+
+$ cat zig-out/word.txt
+世界
+  {#end_shell_samp#}
+  {#header_close#}
+
+  {#header_open|Producing Assets for @embedFile#}
+  <p>This version of hello world wants to <code>@embedFile</code> an asset generated at build time,
+  which we're going to produce using a tool written in Zig.</p>
+  <p><strong><code>words.json</code></strong></p>
+<pre><code>{
+"en": "world",
+"it": "mondo",
+"ja": "世界"
+}</code></pre>
+  {#code|embedfile/src/main.zig#}
+  {#code|embedfile/tools/word_select.zig#}
+  {#code|embedfile/build.zig#}
+  <p>Output:</p>
+  {#shell_samp#}
+$ tree zig-out/
+└── bin
+   └── hello
+
+$ zig-out/bin/hello
+info: Hello, world
+  {#end_shell_samp#}
+  {#header_close#}
+
+  {#header_open|Generating Zig Source Code#}
+  <p>This build file uses a Zig program to generate a Zig file and then exposes it to the main
+  program as a module dependency.</p>
+  {#code|import/src/main.zig#}
+  {#code|import/tools/generate_struct.zig#}
+  {#code|import/build.zig#}
+  <p>Output:</p>
+  {#shell_samp#}
+$ tree zig-out/
+└── bin
+   └── hello
+
+$ zig-out/bin/hello
+info: Hello .{ .age = 18, .name = { 102, 111, 111 } }
+  {#end_shell_samp#}
+  {#header_close#}
+
+  {#header_open|Dealing With One or More Generated Files#}
+  <p>The {#link|WriteFile#} step provides a way to generate one or more files which share
+  a parent directory. The generated directory lives inside the local <code>.zig-cache</code>, and
+  each generated file is independently available as a {#syntax#}std.Build.LazyPath{#endsyntax#}. The parent
+  directory itself is also available as a {#syntax#}LazyPath{#endsyntax#}.</p>
+  <p>This API supports writing arbitrary strings to the generated directory as well as copying files into it.</p>
+  {#code|write-files/src/main.zig#}
+  {#code|write-files/build.zig#}
+  <p>Output:</p>
+  {#shell_samp#}
+$ tree zig-out/
+└── project.tar.gz
+  {#end_shell_samp#}
+  {#header_close#}
+
+  {#header_open|Mutating Source Files in Place#}
+  <p>It is uncommon, but sometimes the case that a project commits generated files into version
+  control. This can be useful when the generated files are seldomly updated and have burdensome
+  system dependencies for the update process, but <em>only</em> during the update process.
+  {#link|UpdateSourceFiles#} provides a way to accomplish this task.</p>
+  <p>Be careful with this functionality; it should not be used during the normal build process,
+  but as a utility run by a developer with intention to update source files, which will then be
+  committed to version control. Using this step during routine build process causes caching and
+  concurrency bugs.</p>
+  {#code|mutate-source-files/tools/proto_gen.zig#}
+  {#code|mutate-source-files/src/main.zig#}
+  {#code|mutate-source-files/src/protocol.zig#}
+  {#code|mutate-source-files/build.zig#}
+<pre><code class="shell">$ zig build update-protocol --summary all
+<span class="sgr-36m">Build Summary:</span> 4/4 steps succeeded
+update-protocol<span class="sgr-32m"> success</span>
+└─ WriteFile<span class="sgr-32m"> success</span>
+  └─ run proto_gen (protocol.zig)<span class="sgr-32m"> success</span><span class="sgr-2m"> 401us</span><span class="sgr-2m"> MaxRSS:1M</span>
+    └─ zig build-exe proto_gen Debug native<span class="sgr-32m"> success</span><span class="sgr-2m"> 1s</span><span class="sgr-2m"> MaxRSS:183M</span>
+</code></pre>
+<p>After running this command, <code>src/protocol.zig</code> is updated in place.</p>
+  {#header_close#}
+  {#header_close#}
+
+  {#header_open|Interacting with Other Languages#}
+  <p>Although pure Zig projects have no need for creating or linking to C libraries, they are
+  useful for projects that interact with other programming languages.</p>
+
+  {#header_open|Static Library#}
+  <p>This build script creates a static library from Zig code, and then also an executable from
+  other Zig code that consumes it.</p>
+  {#code|simple-static-library/fizzbuzz.zig#}
+  {#code|simple-static-library/demo.zig#}
+  {#code|simple-static-library/build.zig#}
+
+  <p>In this case, only the static library ends up being installed:</p>
+  <pre><code>zig-out/
+└── lib
+  └── libfizzbuzz.a</code></pre>
+  <p>However, if you look closely, the build script contains an option to also install the demo.
+  If we additionally pass <code>-Denable-demo</code>, then we see this in the installation prefix:</p>
+<pre><code>zig-out/
+├── bin
+│   └── demo
+└── lib
+  └── libfizzbuzz.a</code></pre>
+  <p>Note that despite the unconditional call to <code>addExecutable</code>, the build system in
+  fact does not waste any time building the <code>demo</code> executable unless it is requested
+  with <code>-Denable-demo</code>, because the build system is based on a Directed Acyclic Graph
+  with dependency edges.</p>
+  {#header_close#}
+
+  {#header_open|Dynamic Library#}
+  <p>Here we keep all the files the same from the {#link|Static Library#} example, except
+  the <code>build.zig</code> file is changed.</p>
+  {#code|dynamic-library/build.zig#}
+  <p>Output:</p>
+<pre><code>zig-out
+└── lib
+  ├── libfizzbuzz.so -&gt; libfizzbuzz.so.1
+  ├── libfizzbuzz.so.1 -&gt; libfizzbuzz.so.1.2.3
+  └── libfizzbuzz.so.1.2.3</code></pre>
+  <p>As in the static library example, to make an executable link against it, use code like this:
+  {#syntax#}exe.linkLibrary(libfizzbuzz);{#endsyntax#}</p>
+  {#header_close#}
+
+  {#header_open|Depending on a Library#}
+  <p>There are two ways to satisfy library dependencies:</p>
+  <ol>
+  <li>{#link|Static Library#} via {#link|Package Management#}.</li>
+  <li>Use the files provided by the host system.</li>
+  </ol>
+  <p>The correct answer is: both.</p>
+  <p>For the use case of upstream project developers, obtaining these libraries via the Zig Build
+  System provides the least friction and puts the configuration power in the hands of those
+  upstream developers. Everyone who builds this way will have reproducible, consistent results as each
+  other, and it will work on every operating system and even support cross-compilation.
+  Furthermore, it allows the project to decide with perfect precision the exact versions of its
+  entire dependency tree it wishes to build against. This is the generally preferred way to depend
+  on external libraries for upstream developers.</p>
+  <p>However, for the use case of packaging software into repositories such as Debian, Homebrew,
+  or *BSD ports, it is necessary to link against system libraries. To cooperate with system
+  package maintainers, build scripts specify <strong>System Integration Options</strong>.</p>
+  {#code|system-libraries/build.zig.zon#}
+  {#code|system-libraries/build.zig#}
+  <p>Note in particular this part from the help menu:</p>
+<pre><code>  Available System Integrations:                Enabled:
+  zlib                                        yes</code></pre>
+  <p>This option comes from the call to {#syntax#}b.systemIntegrationOption{#endsyntax#} in the
+  build script, and it is enabled because we passed <code>-fsys=yes</code> on the command
+  line. System package maintainers are expected to pass <code>--system [pkgdir]</code>, which flips the
+  default value for all system integration options to <em>enabled</em> and disables package fetching
+  in favor of using the provided <code>pkgdir</code> for all Zig packages.</p>
+  <p>Users of <code>zig build</code> may use <code>--search-prefix</code> to provide additional
+  directories that are considered "system directories" for the purposes of finding static and
+  dynamic libraries.</p>
+  {#header_close#}
+
+  {#header_open|Translating C to Zig#}
+  <p>Converting from C code to Zig code is not included in the language or toolchain, however, there is a
+  package available for C translation, including header files and source files, which
+  is officially supported by the <a href="https://ziglang.org/zsf/">Zig Software Foundation</a>.</p>
+  <p>Other than receiving frequent maintenance by the core team, the package is not special; any
+  third party could create their own competing C-to-Zig translation package.</p>
+  <p>For documentation of this package, please refer to <code>README.md</code> in the
+  <a href="https://codeberg.org/ziglang/translate-c">ziglang/translate-c source repository</a>.</p>
+  <p>If your dependency tree uses this package multiple times, you may be interested in
+  {#link|Conflict Resolution via Selection#}.</p>
+  {#header_close#}
+  {#header_close#}
+
+  {#header_open|Package Management#}
+  <p>The purpose of organizing code into a <strong>package</strong> is <em>distribution of
+  labor</em>. By investing in additional release management chores, one provides the opportunity
+  for others within the ecosystem to share the maintenance burden of code within a package.
+  Together, we can build far greater software for our users than we can build alone. However,
+  such collaboration comes with challenges, some technical and some social. The Zig Build System
+  aims to help overcome both kinds.</p>
+  <p>When coordination of efforts is done other than via release management, such as by using a
+  monorepo, {#link|Modules#} are a lightweight alternative to packages.</p>
+
+  {#header_open|Adding a Dependency#}
+  <p>All potential dependencies must be declared in the {#link|Manifest File#} in the
+  {#link|Top Level Field: dependencies#}.</p>
+  <p><code>zig fetch --save &lt;url&gt;</code> is a shortcut for downloading a package from the
+  network and updating the manifest file accordingly.</p>
+<figure><figcaption class="shell-cap">Shell</figcaption><pre><samp>$ <kbd>zig fetch --save git+https://github.com/andrewrk/mime</kbd>
+<span class="sgr-32_1">info</span>: <span class="sgr-0_0">resolved to commit 4535b74bd5fcaa03e22f2f25af164a4c6253af00</span>
+</samp></pre></figure>
+  {#code|add-dependency/fetched.diff#}
+  <p>Once the dependency is declared in the manifest file, it can be
+  <strong>instantiated</strong> from <code>build.zig</code> by providing the <em>package options</em>.</p>
+  {#code|add-dependency/build.zig.diff#}
+  <p>In this code snippet, we depend on the "mime" module exposed by the package. Full list of things
+  that can be exposed:</p>
+  <ul>
+    <li>Modules</li>
+    <li>{#link|Compile#} steps</li>
+    <li>Named lazy paths</li>
+    <li>{#link|WriteFile#} steps</li>
+    <li>All the files of the package are always available to access as lazy paths.</li>
+  </ul>
+  <p>See the {#syntax#}std.Build.Dependency{#endsyntax#} API documentation for precise details.</p>
+  {#header_close#}
+
+  {#header_open|Importing Configuration Logic#}
+  <p>After {#link|Adding a Dependency#}, any {#syntax#}pub{#endsyntax#} declarations of
+  <code>build.zig</code> are exposed to depending packages via direct
+  {#syntax#}@import{#endsyntax#}. As opposed to {#link|Modules#}, these are imported in
+  <code>build.zig</code> itself and meant to help set up the build graph.</p>
+  <p>When providing such API, be sure to accept the caller's {#syntax#}*Build{#endsyntax#} and
+  perform configuration there rather than one's own {#syntax#}*Build{#endsyntax#} object. For
+  example, if the helper function will call {#syntax#}std.Build.addRunArtifact{#endsyntax#}, then
+  the {#link|Run#} step should be attached to the caller's package configuration. This is because
+  the dependency's configuration will have already completed and is therefore closed and
+  read-only. It is the caller's configuration which is in the process of being completed.</p>
+  <p>{#link|Importing a Lazy Dependency#} is possible.</p>
+  {#header_close#}
+
+  {#header_open|Importing a Lazy Dependency#}
+  <p>{#link|Importing Configuration Logic#} is also possible for {#link|Lazy Dependencies#} via
+  the {#syntax#}std.Build.lazyImport{#endsyntax#} function.</p>
+  {#code|lazy-import/build.zig.zon#}
+  {#code|lazy-import/build.zig#}
+  {#header_close#}
+
+  {#header_open|Package Storage#}
+  <p>Fetched packages are stored locally in the <code>zig-pkg</code> directory of the project root
+  (next to the {#link|Manifest File#}).</p>
+  <p>Here are a few local packages after running <code>zig build</code> on an example project:</p>
+<pre><code>$ du -sh zig-pkg/*
+13M    freetype-2.14.1-alzUkTyBqgBwke4Jsot997WYSpl207Ij9oO-2QOvGrOi
+20K    opus-0.0.2-vuF-cMAkAADVsm707MYCtPmqmRs0gzg84Sz0qGbb5E3w
+4.3M   pulseaudio-16.1.1-9-mk_62MZkNwBaFwiZ7ZVrYRIf_3dTqqJR5PbMRCJzSuLw
+5.2M   uucode-0.1.0-ZZjBPvtWUACf5dqD_f9I37VGFsN24436CuceC5pTJ25n
+728K   vaxis-0.5.1-BWNV_AxECQCj3p4Hcv4U3Yo1WMUJ7Z2FUj0UkpuJGxQQ</code></pre>
+  <p>It is highly recommended to add this directory to the project-local source control ignore
+  file (e.g. <code>.gitignore</code>). However, by being outside of <code>.zig-cache</code>, it
+  provides the possibility of distributing self-contained source tarballs, which contain all
+  dependencies and therefore can be used to build offline, or for archival purposes.</p>
+  <p>Meanwhile, an <em>additional</em> copy of each package is cached globally. After filtering out all the
+  unused files based on the paths filter, the contents are recompressed:</p>
+<pre><code>$ du -sh ~/.cache/zig/p/*
+2.4M    freetype-2.14.1-alzUkTyBqgBwke4Jsot997WYSpl207Ij9oO-2QOvGrOi.tar.gz
+4.0K    opus-0.0.2-vuF-cMAkAADVsm707MYCtPmqmRs0gzg84Sz0qGbb5E3w.tar.gz
+636K    pulseaudio-16.1.1-9-mk_62MZkNwBaFwiZ7ZVrYRIf_3dTqqJR5PbMRCJzSuLw.tar.gz
+880K    uucode-0.1.0-ZZjBPvtWUACf5dqD_f9I37VGFsN24436CuceC5pTJ25n.tar.gz
+120K    vaxis-0.5.1-BWNV_BFECQBbXeTeFd48uTJRjD5a-KD6kPuKanzzVB01.tar.gz</code></pre>
+  <p>Both the local
+  package directory and the global package cache directory are safe to
+  delete. The only consequence is that they may need to be regenerated, by extracting from the
+  global cache, or by fetching from the network, respectively.</p>
+  {#header_close#}
+
+  {#header_open|Package Identity: Fingerprint#}
+  <p>Over the lifetime of a <strong>project</strong>, there are many releases. In the Zig
+  Build System, each release of a project is a <strong>package</strong>; a snapshot of a project at one particular
+  time. In order to detect when multiple different packages are releases of the same project, Zig uses the
+  {#link|fingerprint field|Top Level Field: fingerprint#} of the {#link|Manifest File#}. This field is randomly
+  generated when a project is created and includes a checksum of the
+  {#link|package name|Top Level Field: name#}.</p>
+  <p>Because the Zig Build System is decentralized, project maintainers must pay
+  attention to certain conditions regarding package fingerprints. If the ownership of a project
+  falls under dispute, for example due to maintainer death, abandonment, or irreconcilable
+  disagreement among maintainers, a new prospective owner can choose to fork the project
+  <em>without changing the fingerprint</em>. This is called a <strong>hostile fork</strong>.</p>
+  <p>When adding a new dependency or upgrading an existing one, project maintainers are alerted
+  when different packages from the same project are added to the dependency tree.</p>
+  <p>Most importantly, when two packages with the same fingerprint and same version have different
+  contents, one of three things has happened:</p>
+  <ul>
+    <li>There is a package ownership dispute, as explained above.</li>
+    <li>Someone neglected to bump the package version after making changes.</li>
+    <li>Someone added a dependency on unreleased changes.</li>
+  </ul>
+  <p>The error looks like this:</p>
+<figure><figcaption class="shell-cap">Shell</figcaption><pre><samp>$ <kbd>zig build</kbd>
+<span class="sgr-31_1">error</span><span class="sgr-0_1">: </span>contradictory hash for package with fingerprint 0x8c7365210c2ee9ca and version 0.0.0: foo-0.0.0-yukuDJ49AABxLuFyY8mXUH92jpsvmAH5UG-Dcm2PxknU
+<span class="sgr-31_1">error</span><span class="sgr-0_1">: </span>contradictory hash for package with fingerprint 0x8c7365210c2ee9ca and version 0.0.0: foo-0.0.0-yukuDLQ9AADCJvtBa4JSQmW6vBlB1KIRkH4tmmdj__22
+<span class="sgr-32_1">info</span><span class="sgr-0_1">: </span>potential cause: package ownership dispute
+<span class="sgr-32_1">info</span><span class="sgr-0_1">: </span>potential cause: maintainer neglected to bump version after making changes
+<span class="sgr-32_1">info</span><span class="sgr-0_1">: </span>potential cause: dependency on unreleased changes
+<span class="sgr-32_1">info</span><span class="sgr-0_1">: </span>hint: use --print-tree to visualize all package versions and hashes
+(process exited with code 1)
+</samp></pre></figure>
+  <p>In this case, Zig cannot offer an automatic resolution. The project maintainer must
+  {#link|examine their dependency tree|Dependency Tree Visualization#} and use critical thinking
+  to understand why things have gotten into this state, and then eliminate the problematic
+  package from the dependency tree.</p>
+  <p>In the more common case, there may be {#link|Version Conflicts#} or
+  {#link|Package Configuration Options Conflicts#} for which there are available conflict
+  resolution strategies.</p>
+  <p>See also {#link|Top Level Field: fingerprint#}.</p>
+  {#header_close#}
+
+  {#header_open|Dependency Tree Visualization#}
+  <p>Here is a hypothetical {#link|Manifest File#} for FFmpeg:</p>
+  {#code|dep-tree-vis/build.zig.zon#}
+  <p>To print the tree, we use <code>zig build --print-tree</code>:</p>
+<figure><figcaption class="shell-cap">Shell</figcaption><pre><samp>$ <kbd>zig build --print-tree</kbd>
+libz<span class="sgr-0_2"> zlib-2.0.0+1.3.2-ZZQ7lTERAAAVMpRUpMKNUAri9uNfXQfv1jq9x1XvxQ-N</span>
+└─ zlib<span class="sgr-0_2"> zlib-1.3.2-__8AANXpEADvBXGMSfhczMTZVAA-TkkE4ecoohAR7s3p</span>
+mbedtls<span class="sgr-0_2"> mbedtls-3.6.4-E4NUR2wWAAAUSvVbho9aaU31-e4D8glu9l1VfxKezBkV</span><span class="sgr-33_0"> (not fetched)
+</span>openssl<span class="sgr-0_2"> openssl-3.3.2-TC9C3Ze3ZABaKR5hc8KRnRPhTClKrKQKqTnXTUYkvmSR</span><span class="sgr-33_0"> (not fetched)
+</span>libmp3lame<span class="sgr-0_2"> libmp3lame-3.100.1-7-67wlF2CxEwDWlVOMMLBNPbnDi5kE2OmH0azUHU2Y4DZY</span>
+libvorbis<span class="sgr-0_2"> libvorbis-0.0.0+1.3.7-1wt9j_QPAADVure94TG4ecBMLD8eIAzWd6ZxVOmBBPCu</span>
+├─ libvorbis<span class="sgr-0_2"> N-V-__8AAA7lSAA6p7eRmPGVeA9uHmeiJ2DX-ISiPliRJ8Y7</span>
+└─ libogg<span class="sgr-0_2"> libogg-0.0.0+1.3.7-0KP-foYNAAAaj0YJOwRQs7kTN-ivzRMYTjtKzr6Apelj</span>
+  └─ libogg<span class="sgr-0_2"> N-V-__8AAFM3CwD6iAA1kggMPR8NHZ8VTb2zvRZ1Mt4BUfq9</span>
+libogg<span class="sgr-0_2"> libogg-0.0.0+1.3.7-0KP-foYNAAAaj0YJOwRQs7kTN-ivzRMYTjtKzr6Apelj</span>
+nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFgetb0</span>
+├─ nasm<span class="sgr-0_2"> N-V-__8AAEAMKAFrNesgN6ZM9sxj37fq_i7UJe5nKkLmyRJI</span>
+└─ zlib<span class="sgr-0_2"> zlib-1.3.1-ZZQ7ldENAAA7qJjUXP6E6xnRuV-jDL9dyoJFc_eb3zQ6</span> (selected: zlib-2.0.0+1.3.2-ZZQ7lTERAAAVMpRUpMKNUAri9uNfXQfv1jq9x1XvxQ-N)
+  └─ zlib<span class="sgr-0_2"> zlib-1.3.2-__8AANXpEADvBXGMSfhczMTZVAA-TkkE4ecoohAR7s3p</span>
+</samp></pre></figure>
+  <p>Here we observe that the {#link|Lazy Dependencies#} <code>mbedtls</code> and
+  <code>openssl</code> were not yet needed and therefore have not been fetched.</p>
+  <p>We also see that there was a {#link|Version Conflict|Version Conflicts#}, which was
+  {#link|resolved via selection|Conflict Resolution via Selection#}. <code>nasm</code> requested
+  <code>zlib</code> <code>1.3.1</code>, but received <code>2.0.0+1.3.2</code> instead, because
+  the root package declared a direct dependency on <code>zlib</code>, as you can see in
+  <code>build.zig.zon</code> above.</p>
+  {#header_close#}
+
+  {#header_open|Lazy Dependencies#}
+  <p>All dependencies must be declared in the {#link|Manifest File#} but that does not mean they
+  are always needed.</p>
+  <p>Other build systems have the concept of "development dependencies" which are only needed when
+  building the package from source. The Zig Build System, however, is based on distributing
+  packages in source form, so it does not have this concept. Instead, there is a more general way to
+  fetch dependencies only when they are needed.</p>
+  <p>For smaller dependencies, it is better to leave them as non-lazy, since that will avoid a
+  potential situation where a maintainer finds themselves without a network connection and needs
+  the dependency. On the other hand, dependencies only needed on specific targets are good
+  candidates for being lazy. Maintainers can always use <code>zig build --fetch</code> to fetch
+  the full dependency tree, including lazy dependencies.</p>
+  <p>To mark a dependency as lazy, set its {#link|lazy#} field to {#syntax#}true{#endsyntax#} like
+  this:</p>
+  {#code|lazy-deps/lazy.diff#}
+  <p>That's it. If the dependency ends up being used, such as by being called with
+  {#syntax#}b.dependency(){#endsyntax#} then
+  {#link|configuration|Configuration Phase vs Make Phase#} will restart after fetching the newly
+  discovered needed dependency.</p>
+  <p>In <code>build.zig</code>, there are two alternatives to
+  {#syntax#}std.Build.dependency{#endsyntax#} related to the discovery of lazy dependencies:</p>
+  <ul>
+    <li>{#syntax#}std.Build.dependencyLazy{#endsyntax#} and
+    {#syntax#}std.Build.declareDependency{#endsyntax#} provide a way to mark multiple
+    dependencies as discovered needed before restarting configuration.</li>
+    <li>{#syntax#}std.Build.dependencyStep{#endsyntax#} and
+    {#syntax#}std.Build.declareDependencyStep{#endsyntax#} provide a way to mark a dependency
+    as needed if and only if a particular step is requested for execution.</li>
+  </ul>
+  <p>Example of using {#syntax#}dependencyStep{#endsyntax#}:</p>
+  {#code|lazy-deps/build.zig.zon#}
+  {#code|lazy-deps/test.zig#}
+  {#code|lazy-deps/build.zig#}
+  <p>In this example, the <code>mime</code> dependency will only be fetched if the unit tests
+  compilation artifact is requested. Note that due to
+  {#link|Configuration Phase vs Make Phase#} separation, {#syntax#}dependencyStep{#endsyntax#}
+  does <em>not</em> return whether the step is requested, because the <code>build.zig</code> logic
+  does not have access to that information. Instead, the function returns whether the dependency
+  <em>happens to be already fetched</em>, in which case more of the configuration can be populated. After
+  the configuration phase, the build system determines whether or not any additional packages
+  need to be fetched, and if so, restarts the configuration phase after fetching them.</p>
+  <p>See the API documentation for the related functions for more details about the respective
+  {#syntax#}std.Build{#endsyntax#} functions.</p>
+  {#see_also|Importing a Lazy Dependency#}
+  {#header_close#}
+
+  {#header_open|Forking#}
+  <p>Sometimes you need to make changes to one or more packages from your
+  {#link|dependency tree|Dependency Tree Visualization#}. This is called <strong>forking</strong>.
+  The original project that you are forking from is called <strong>upstream</strong>.</p>
+<pre><code>  --fork=[path], --fork [path] Override one or more projects from dependency tree</code></pre>
+  <p>Given a path to a source checkout of a project, all packages with matching
+  {#link|Package Identity: Fingerprint#} across the entire dependency tree will
+  be replaced by that path:</p>
+<figure><figcaption class="shell-cap">Shell</figcaption><pre><samp>$ <kbd>zig build --fork /home/andy/dev/zlib --print-tree</kbd>
+libz<span class="sgr-0_2"> zlib-2.0.0+1.3.2-ZZQ7lTERAAAVMpRUpMKNUAri9uNfXQfv1jq9x1XvxQ-N</span><span class="sgr-33_0"> (fork: /home/andy/dev/zlib)</span>
+└─ zlib<span class="sgr-0_2"> zlib-1.3.2-__8AANXpEADvBXGMSfhczMTZVAA-TkkE4ecoohAR7s3p</span>
+mbedtls<span class="sgr-0_2"> mbedtls-3.6.4-E4NUR2wWAAAUSvVbho9aaU31-e4D8glu9l1VfxKezBkV</span><span class="sgr-33_0"> (not fetched)
+</span>openssl<span class="sgr-0_2"> openssl-3.3.2-TC9C3Ze3ZABaKR5hc8KRnRPhTClKrKQKqTnXTUYkvmSR</span><span class="sgr-33_0"> (not fetched)
+</span>libmp3lame<span class="sgr-0_2"> libmp3lame-3.100.1-7-67wlF2CxEwDWlVOMMLBNPbnDi5kE2OmH0azUHU2Y4DZY</span>
+libvorbis<span class="sgr-0_2"> libvorbis-0.0.0+1.3.7-1wt9j_QPAADVure94TG4ecBMLD8eIAzWd6ZxVOmBBPCu</span>
+├─ libvorbis<span class="sgr-0_2"> N-V-__8AAA7lSAA6p7eRmPGVeA9uHmeiJ2DX-ISiPliRJ8Y7</span>
+└─ libogg<span class="sgr-0_2"> libogg-0.0.0+1.3.7-0KP-foYNAAAaj0YJOwRQs7kTN-ivzRMYTjtKzr6Apelj</span>
+  └─ libogg<span class="sgr-0_2"> N-V-__8AAFM3CwD6iAA1kggMPR8NHZ8VTb2zvRZ1Mt4BUfq9</span>
+libogg<span class="sgr-0_2"> libogg-0.0.0+1.3.7-0KP-foYNAAAaj0YJOwRQs7kTN-ivzRMYTjtKzr6Apelj</span>
+nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFgetb0</span>
+├─ nasm<span class="sgr-0_2"> N-V-__8AAEAMKAFrNesgN6ZM9sxj37fq_i7UJe5nKkLmyRJI</span>
+└─ zlib<span class="sgr-0_2"> zlib-1.3.1-ZZQ7ldENAAA7qJjUXP6E6xnRuV-jDL9dyoJFc_eb3zQ6</span><span class="sgr-33_0"> (fork: /home/andy/dev/zlib)</span>
+  └─ zlib<span class="sgr-0_2"> zlib-1.3.2-__8AANXpEADvBXGMSfhczMTZVAA-TkkE4ecoohAR7s3p</span>
+<span class="sgr-32_1">info</span><span class="sgr-0_1">: </span>fork /home/andy/dev/zlib matched 1 zlib packages
+</samp></pre></figure>
+  <p>Thanks to the fact that package content hashes include {#link|name|Top Level Field: name#}
+  and {#link|fingerprint|Top Level Field: fingerprint#}, <strong>this resolves
+  before the package is potentially fetched</strong>.</p>
+  <p>This is meant to be a convenient way to temporarily use one or more forks which are in separate
+  directories than your project. You can iterate on your entire dependency tree while
+  using the development environment and source control of the dependency projects.</p>
+  <p>The fact that <code>--fork</code> is a command line flag, as opposed to something on the file
+  system, makes it appropriately ephemeral. The moment you drop the flags, you're back to using
+  your pristine, fetched dependency tree.</p>
+  <p>If the project does not match, an error occurs:</p>
+<figure><figcaption class="shell-cap">Shell</figcaption><pre><samp>$ <kbd>zig build --fork /home/andy/dev/mime</kbd>
+<span class="sgr-31_1">error</span><span class="sgr-0_1">: </span>fork /home/andy/dev/mime matched no mime packages
+(process exited with code 1)
+</samp></pre></figure>
+  <p>If the project does match, you get a reminder that you are using a fork:</p>
+<figure><figcaption class="shell-cap">Shell</figcaption><pre><samp>$ <kbd>zig build --fork /home/andy/dev/zlib</kbd>
+<span class="sgr-32_1">info</span><span class="sgr-0_1">: </span>fork /home/andy/dev/zlib matched 1 zlib packages
+</samp></pre></figure>
+  <p>This functionality is intended to streamline the workflow when encountering a bug, a missing
+  enhancement, or API breakage within one's dependency tree. The suggested workflow looks like this:</p>
+  <ol>
+  <li>Use <code>--fork</code> to test local modifications to the project. During this time, in the
+  separate, forked directory, take advantage of the source control, test suite, {#link|Incremental Compilation#},
+  and other components of the upstream development environment to make changes.</li>
+  <li>Work with upstream to get your patches merged.</li>
+  <li>Wait for upstream to publish your patches. Optionally, update your
+  {#link|Manifest File#} to switch to your fork, and then remove the <code>--fork</code> CLI
+  option from your build command.</li>
+  <li>Update your dependency to the new upstream release and celebrate the fact that you no longer
+  have to maintain a fork.</li>
+  </ol>
+  {#header_close#}
+
+  {#header_open|Version Conflicts#}
+  <p>When adding a new dependency, if it causes the dependency tree to contain multiple different
+  versions of a project (based on the {#link|fingerprint|Package Identity: Fingerprint#}), an
+  error occurs.</p>
+  <p>In this example, an indirect dependency on <code>zlib</code> causes a version conflict:</p>
+  {#code|namespacing/build.zig.zon#}
+  {#code|namespacing/print-tree.zig#}
+  <p>Here we see an example project that indirectly depends on <code>zlib</code> twice - once through
+  <code>nasm</code> and once through <code>binutils</code>. This causes an error to occur, because
+  the versions of <code>zlib</code> do not match exactly:</p>
+  {#code|namespacing/build-conflict.zig#}
+  <p>As hinted, there are two possible resolutions for this problem:</p>
+  <ul>
+    <li>{#link|Conflict Resolution via Selection#}</li>
+    <li>{#link|Conflict Resolution via Namespacing#}</li>
+  </ul>
+  {#header_close#}
+
+  {#header_open|Conflict Resolution via Selection#}
+  <p>A direct dependency on a package is considered to be a <strong>selection</strong>
+  of that package's version across the dependency subtree.</p>
+  <p>Taking the same example from the {#link|Version Conflicts#} section, if we add
+  <code>zlib</code> also to the root project, the error disappears:</p>
+  {#code|conflict-resolution-selection/build.zig.zon#}
+  {#code|conflict-resolution-selection/print-tree.zig#}
+  <p>Here we can see that, while <code>nasm</code> asked for <code>zlib</code> version
+  <code>1.3.1</code>, it received <code>1.3.2</code> instead.
+  The unused <code>1.3.1</code> package is not fetched.</p>
+  <p>However, if the selected version is less than the version needed by a package in the subtree,
+  an error occurs:</p>
+  {#code|selection-bad/build.zig.zon#}
+  {#code|selection-bad/build.zig#}
+  <p>This problem stands out prominently with <code>--print-tree</code>:</p>
+  {#code|selection-bad/print-tree.zig#}
+  <p>If this problem cannot be corrected by updating the selected package to a newer version that
+  supports all respective packages in the dependency tree, the other option is
+  {#link|Allowing Multiple Versions to Coexist#}.</p>
+  {#header_close#}
+
+  {#header_open|Conflict Resolution via Namespacing#}
+  <p>{#syntax#}std.Build.createNamespace{#endsyntax#} creates an independent build
+  subtree with respect to {#link|Version Conflicts#}.</p>
+  <p>Taking the same example from the {#link|Version Conflicts#} section, 
+  we use {#syntax#}std.Build.createNamespace{#endsyntax#} so that each instantiation of
+  <code>zlib</code> is evaluated in an independent subtree, and thus there are no conflicts:</p>
+  {#code|namespacing/build.zig#}
+  <p>Examples of when this conflict resolution strategy is appropriate:</p>
+  <ul>
+    <li>{#link|Building for multiple targets to make a release#}</li>
+    <li>Testing against multiple different versions of a dependency.</li>
+  </ul>
+  {#header_close#}
+
+  {#header_open|Package Configuration Options Conflicts#}
+  <p>When the same package is <em>instantiated</em> multiple times with different options, it
+  causes a configuration failure to occur:</p>
+  {#code|options-conflict/build.zig.zon#}
+  {#code|options-conflict/print-tree.zig#}
+  {#code|options-conflict/build.zig#}
+  <p>What happened in this example is the <code>nasm</code> dependency configured
+  <code>zlib</code> with <code>optimize</code> set to <code>fast</code>, but the <code>binutils</code> dependency
+  configured it set to <code>debug</code>.</p>
+  <p>It's possible to create multiple instances of a package, but it may not be desirable, so the
+  build system requires you to explicitly choose a resolution:</p>
+  <ul>
+  <li>To allow multiple instances, use {#link|Conflict Resolution via Namespacing#}.</li>
+  <li>To choose a winning configuration, use {#link|Canonical Package Configuration Options#}.</li>
+  </ul>
+  {#header_close#}
+
+  {#header_open|Canonical Package Configuration Options#}
+  <p>To choose a set of canonical package configuration options, first
+  {#link|select|Conflict Resolution via Selection#} the package by adding it as a direct
+  dependency of the root project:</p>
+  {#code|canonical-options/build.zig.zon#}
+  <p>Next, switch the dependency function call to be one of the "canonical" variants:</p>
+  {#code|canonical-options/build.zig#}
+  <p>Now, the build succeeds because even though <code>binutils</code> tries to configure its
+  <code>zlib</code> dependency with <code>optimize</code> set to <code>debug</code>, those
+  configuration options are overridden by the canonical option of <code>fast</code>. Thus,
+  there is now only one instance of <code>zlib</code> with one canonical set of options across the
+  whole dependency tree.</p>
+  <p>{#link|namespaces|Conflict Resolution via Namespacing#} and canonical configuration options
+  can be arbitrarily combined to achieve the exact set of desired instances with respective configuration.</p>
+  <p>The set of functions that choose canonical configuration options are:</p>
+  <ul>
+    <li>{#syntax#}std.Build.dependencyCanonical{#endsyntax#}</li>
+    <li>{#syntax#}std.Build.dependencyStepCanonical{#endsyntax#}</li>
+    <li>{#syntax#}std.Build.dependencyLazyCanonical{#endsyntax#}</li>
+  </ul>
+  {#header_close#}
+
+  {#header_open|Allowing Multiple Versions to Coexist#}
+  <p>In the {#link|Manifest File#}, specifying a set of package paths in the {#link|unversioned#}
+  field makes those dependencies exempt from {#link|Version Conflicts#}.
+  Specified packages will always receive exactly the version they asked for, even if it causes
+  there to be multiple different versions of packages with the same
+  {#link|fingerprint|Package Identity: Fingerprint#}.</p>
+  {#header_close#}
+
+  {#header_open|Recommended Release Workflow#}
+  <p>Since the build system can fetch directly from source repositories, project maintainers are
+  encouraged to take steps to prevent accidental dependencies against an unreleased version, which could lead
+  to {#link|package identity confusion|Package Identity: Fingerprint#}. This workflow offers
+  convenience to maintainers while avoiding the potential problem:</p>
+  <ol>
+    <li>In the development branch of the project source repository, set the
+    <a href="https://semver.org/">SemVer</a> prerelease string to "dev". So for example if
+    the most recently released version is <code>2.0.8</code> then set the
+    {#link|Top Level Field: version#} to <code>2.1.0-dev</code> in the development branch.
+    This will stand out in the {#link|Dependency Tree Visualization#}.</li>
+    <li>When it's time to make a release, create a release branch. For example,
+    <code>release-2.1.x</code>.</li>
+    <li>To make a release, change the {#link|Top Level Field: version#} in the commit that
+    is meant to be the release commit. In this example, set it to <code>2.1.0</code>.</li>
+    <li>Optionally make a tag in source control. It makes no difference to the Zig build
+    system.</li>
+    <li>Before adding any more commits to the release branch, add the "dev" string back to the
+    {#link|Top Level Field: version#} in a new commit. In this example it would be <code>2.1.1-dev</code>.</li>
+  </ol>
+  {#header_close#}
+
+  {#header_open|Packaging Third Party Projects#}
+  <p>When all of a project's dependencies can be provided by the Zig build system, it makes it
+  easier to contribute by reducing the steps to build from source to a single <code>zig build</code>
+  command. Furthermore, it enables cross-compilation and other toolchain features such as
+  fuzzing, undefined behavior sanitization, thread sanitization, cross-language Link Time
+  Optimization, and makes it easier to debug and patch dependencies.</p>
+  <p>Thus, when depending on a project that does not use the Zig build system, it is nevertheless
+  useful to package the project to integrate with the Zig build system.</p>
+  <p>There are two ways to do it: {#link|Forking#} and the <strong>pristine tarball strategy</strong>.
+  In both cases, <strong>upstream</strong> refers to the third-party project being packaged.
+  Forking is the more straightforward of the two. It's just like it sounds: fork the upstream
+  project into a new source repository, delete the unnecessary files (such as the old build
+  system), and add <code>build.zig</code> and <code>build.zig.zon</code> files.</p>
+  <p>Benefits of forking:</p>
+  <ul>
+    <li>Simpler. One package instead of two.</li>
+    <li>It minimizes the size of packages sitting around on disk.</li>
+    <li>It makes patching trivial.</li>
+  </ul>
+  <p>On the other hand, the pristine tarball strategy:</p>
+  <ul>
+    <li>Easier to audit and trust the package since it only includes the build system files.</li>
+    <li>Friendlier to distribution package maintainers such as Debian.</li>
+  </ul>
+  <p>Generally, more seasoned Zig developers tend to prefer the pristine tarball strategy.</p>
+  <p>In both cases, it is recommended to use <a href="https://semver.org/">SemVer</a>
+  <strong>build metadata</strong> to mark the upstream version, while using the main version as an
+  independent version that tracks the build package. Build metadata is
+  <em>ignored</em> as far as numerical version ordering is concerned. For example, when first creating
+  the build package for zlib <code>1.3.2</code>, the suggested initial release version
+  would be <code>1.0.0+1.3.2</code>. The main version number would track changes to the build
+  script itself, and would get bumped accordingly when switching to a newer upstream version.</p>
+  {#header_close#}
+  {#header_close#}
+
+  {#header_open|Tooling#}
+  {#header_open|File System Watching#}
+  <p>Pass <code>--watch</code> to <code>zig build</code> to enable file system watching. This
+  causes the build system to stay running indefinitely until killed with Ctrl+C. During that time,
+  outdated steps of the build pipeline will automatically re-run based on file system notifications.</p>
+  <p>When changes are detected, the build system waits for a short amount of time before
+  triggering the rebuild, in case other changes arrive during that time. If they do, the timer is
+  reset. This is called <em>debouncing</em>, and the default interval is 50 milliseconds. This is
+  adjustable via the <code>--debounce</code> CLI parameter.</p>
+  <p>Sometimes, the <code>build.zig</code> logic itself should be rerun depending on when certain
+  files change. These functions address that use case:</p>
+  <ul>
+  <li>{#syntax#}std.Build.dependOnFileContents{#endsyntax#}</li>
+  <li>{#syntax#}std.Build.dependOnFileMetadata{#endsyntax#}</li>
+  <li>{#syntax#}std.Build.dependOnDirectoryContents{#endsyntax#}</li>
+  <li>{#syntax#}std.Build.dependOnDirectoryMetadata{#endsyntax#}</li>
+  </ul>
+  <p>Currently, in order to enable {#link|Incremental Compilation#} it is required to also enable
+  file system watching.</p>
+  {#header_close#}
+
+  {#header_open|Incremental Compilation#}
+  <p>Incremental compilation is a feature of the Zig compiler that enables rapid edit-compile-test
+  cycles.</p>
+  <p>It is not yet enabled by default, so you can opt in to using it by adding
+  <code>-fincremental</code> and <code>--watch</code> to the <code>zig build</code> command line.
+  Currently, in order to enable incremental compilation, it is required to also enable
+  {#link|File System Watching#}. This causes all {#link|Compile#} steps to default to
+  <code>incremental</code> being set to {#syntax#}true{#endsyntax#} rather than default, which is
+  currently {#syntax#}false{#endsyntax#}. Individual Compile steps can be configured independently
+  via setting the {#syntax#}incremental{#endsyntax#} field, which will override the setting from
+  the command line.</p>
+  <p>Normally, every combination of source files and corresponding output files are cached separately.
+  In incremental mode, when source files change, the same output files are updated in-place. This
+  has the benefit of preventing the zig-cache directory from growing with each update.</p>
+  <p>Incremental compilation is available in the following backends:</p>
+  <ul>
+  <li>x86_64 backend on ELF targets</li>
+  <li>WebAssembly backend</li>
+  <li>C backend (but then you presumably will still have to wait for a C compiler to produce an object file, and
+  then a separate linking step)</li>
+  <li>LLVM backend (but then you presumably still have to wait for LLVM to convert the bitcode file to an object
+  file, and then a separate linking step)</li>
+  </ul>
+  <p>Incremental compilation is not yet available for:</p>
+  <ul>
+  <li><a href="https://codeberg.org/ziglang/zig/issues/37871">Windows</a></li>
+  <li><a href="https://codeberg.org/ziglang/zig/issues/37868">macOS</a></li>
+  <li><a href="https://codeberg.org/ziglang/zig/issues/36609">Aarch64 (64-bit ARM)</a></li>
+  </ul>
+  {#header_close#}
+
+  {#header_open|Web Interface#}
+  <p>Pass <code>--webui</code> to <code>zig build</code> to enable the web interface, optionaolly
+  providing a specific IP address.</p>
+  <p>Provides a live, interactive view of the state of the build pipeline.</p>
+  <p>This {#link|Fuzzing#} and {#link|Time Report#} user interface.</p>
+  {#header_close#}
+
+  {#header_open|Time Report#}
+  <p>Pass <code>--time-report</code> to <code>zig build</code> for a detailed breakdown of where
+  all the time was spent during {#link|Compile#} steps.</p>
+  <p>This automatically enables the {#link|Web Interface#}.</p>
+  {#header_close#}
+
+  {#header_open|Fuzzing#}
+  <p>Fuzzing is automatic property-based testing using a genetic algorithm to seek code
+  coverage and thereby find useful test inputs.</p>
+  <p>Pass <code>--fuzz</code> for <strong>continuous mode</strong> and <code>--fuzz=&lt;limit&gt;</code>
+  for <strong>limited mode</strong>. The limit argument supports an optional 'K', 'M', or 'G' suffix
+  (e.g. "10K"). Continuous mode automatically enables the {#link|Web Interface#}.</p>
+  <p>It is highly recommended to use <code>safe</code> optimization mode when fuzz testing,
+  because you want bugs to trip assertions, but you also want the code to run fast to give more
+  chances for the genetic algorithm to stumble upon interesting inputs.</p>
+  <p>TODO example of using the fuzz test API when making a unit test</p>
+  <p>TODO explain the concept of oracles</p>
+  <p>TODO explain the concept of smiths and show the smith API</p>
+  <p>Fuzzing is currently <strong>experimental</strong>.</p>
+  {#header_close#}
+  {#header_close#}
+
+  {#header_open|Build Server Protocol#}
+  <p>Advanced users, such as text editors, can run <code>zig build</code> in a child process and
+  pass <code>--listen=-</code> to enable the build server protocol in order to monitor and manage
+  build system state via stdin and stdout.</p>
+  <p>The protocol is documented in {#syntax#}std.zig.Server{#endsyntax#}.</p>
+  <p><strong>The build server protocol is not yet complete</strong>. When it reaches completion, the various
+  {#link|Tooling#} will be <a href="https://codeberg.org/ziglang/zig/issues/36497">extracted into
+  a separate monitor process</a>, demonstrating the versatility of the build server
+  protocol by using the same API that is available to third party projects.</p>
+  <p>Additionally, {#link|Compile#} steps will
+  <a href="https://github.com/ziglang/zig/issues/615">serve information about the compilation</a>
+  which will be multiplexed through the build server protocol.</p>
+  {#header_close#}
+
+
+  {#header_open|Recipes#}
+  {#header_open|Building for multiple targets to make a release#}
+  <p>In this example we change some defaults when creating an {#link|InstallArtifact#} step in
+  order to put the build for each target into a separate subdirectory inside the install path.</p>
+  {#code|release/build.zig#}
+  {#code|release/hello.zig#}
+  <p>Output:</p>
+  {#shell_samp#}
+$ tree zig-out
+├── aarch64-linux
+│   └── hello
+├── aarch64-macos
+│   └── hello
+├── x86_64-linux-gnu
+│   └── hello
+├── x86_64-linux-musl
+│   └── hello
+└── x86_64-windows
+  ├── hello.exe
+  └── hello.pdb
+  {#end_shell_samp#}
+  <p>In this example, we use {#syntax#}b.createNamespace(){#endsyntax#} in case
+  {#syntax#}buildForTarget{#endsyntax#} wants to instantiate the same dependency multiple times with
+  different target options, thereby doing {#link|Conflict Resolution via Namespacing#}.</p>
+  {#header_close#}
+
+  {#header_open|Walking a directory during configuration#}
+  <p>TODO documentation</p>
+  {#header_close#}
+
+  {#header_open|Compile a tool from source and then run it#}
+  <p>TODO documentation</p>
+  {#header_close#}
+
+  {#header_close#}
+
+  {#header_open|Step Reference#}
+  {#header_open|Archive#}
+  <p><a href="../std/#std.Build.Step.Archive">API Documentation</a></p>
+  <p>Creates a tar or zip archive.</p>
+  <p>Currently supported formats:</p>
+  <ul>
+    <li>.tar</li>
+    <li>.tar.gz</li>
+  </ul>
+  <p>Tracking issues for other archive formats:</p>
+  <ul>
+    <li><a href="TODO">zip</a></li>
+    <li><a href="TODO">xz</a></li>
+    <li><a href="TODO">zstd</a></li>
+  </ul>
+  <p>Usage examples:</p>
+  <ul>
+    <li>{#link|Dealing With One or More Generated Files#}</li>
+  </ul>
+  {#header_close#}
+
+  {#header_open|Compile#}
+  <p>TODO documentation</p>
+  {#header_close#}
+
+  {#header_open|ConfigHeader#}
+  <p>TODO documentation</p>
+  {#header_close#}
+
+  {#header_open|Fail#}
+  <p>TODO documentation</p>
+  {#header_close#}
+
+  {#header_open|FindProgram#}
+  <p>TODO documentation</p>
+  {#header_close#}
+
+  {#header_open|Fmt#}
+  <p>TODO documentation</p>
+  {#header_close#}
+
+  {#header_open|InstallArtifact#}
+  <p>TODO documentation</p>
+  {#header_close#}
+
+  {#header_open|InstallDir#}
+  <p>TODO documentation</p>
+  {#header_close#}
+
+  {#header_open|InstallFile#}
+  <p>TODO documentation</p>
+  {#header_close#}
+
+  {#header_open|ObjCopy#}
+  <p>TODO documentation</p>
+  {#header_close#}
+
+  {#header_open|Options#}
+  <p>TODO documentation</p>
+  {#header_close#}
+
+  {#header_open|Run#}
+  <p>TODO documentation</p>
+  {#header_close#}
+
+  {#header_open|UpdateSourceFiles#}
+  <p>TODO documentation</p>
+  {#header_close#}
+
+  {#header_open|WriteFile#}
+  <p><a href="../std/#std.Build.Step.WriteFile">API Documentation</a></p>
+  <p>Creates a directory inside the local cache which has a set of files that have either been
+  generated during the build, copied from the source package, or provided by configuration.</p>
+  <p>Usage examples:</p>
+  <ul>
+    <li>{#link|Dealing With One or More Generated Files#}</li>
+  </ul>
+  {#header_close#}
+  {#header_close#}
+
+  {#header_open|Manifest File#}
+  <p><code>build.zig.zon</code> is the <strong>manifest file</strong> for <code>build.zig</code> scripts.
+  It is named <code>build.zig.zon</code> in order to make it clear that it is metadata specifically pertaining
+  to <code>build.zig</code>.</p>
+  <p><strong>build root</strong> - the directory that contains <code>build.zig</code>.</p>
+  {#header_open|Top-Level Field: name#}
+  <p>Enum literal. Required.</p>
+  <p>This is the default name used by packages depending on this one. For example,
+  when a user runs <code>zig fetch --save &lt;url&gt;</code>, this field is used as the key in the
+  {#link|dependencies|Top Level Field: dependencies#} table. Although the user can choose a different name, most users
+  will stick with this provided value.</p>
+  <p>It is redundant to include &quot;zig&quot; in this name because it is already within the
+  Zig package namespace.</p>
+  <p>Must be a valid bare Zig identifier (don&#39;t <code>@</code> me), limited to 32 bytes.</p>
+  <p>Together with <code>fingerprint</code>, this represents a globally unique package identifier.</p>
+  {#header_close#}
+
+  {#header_open|Top Level Field: fingerprint#}
+  <p>Together with {#link|name|Top Level Field: name#}, this represents a globally unique package identifier. This
+  field is auto-initialized by the toolchain when the package is first created,
+  and then <em>never changes</em>. This allows Zig to unambiguously detect when one
+  package is an updated version of another.</p>
+  <p>When forking a Zig project, this fingerprint should be regenerated if the upstream
+  project is still maintained. Otherwise, the fork is <em>hostile</em>, attempting to
+  take control over the original project&#39;s identity. The fingerprint can be regenerated
+  by deleting the field and running <code>zig build</code>.</p>
+  <p>This 64-bit integer is the combination of a 32-bit id component and a 32-bit
+  checksum.</p>
+  <p>The id component within the fingerprint has these restrictions:</p>
+  <p><code>0x00000000</code> is reserved for legacy packages.</p>
+  <p><code>0xffffffff</code> is reserved to represent &quot;naked&quot; packages.</p>
+  <p>The checksum is computed from {#link|name|Top Level Field: name#} and serves to protect Zig
+  project maintainers from accidental id collisions.</p>
+  <p>See also {#link|Package Identity: Fingerprint#}.</p>
+  {#header_close#}
+
+  {#header_open|Top Level Field: version#}
+  <p>String. Required.</p>
+  <p><a href="https://semver.org/">SemVer</a></p>
+  <p>Limited to 32 bytes.</p>
+  {#see_also|Recommended Release Workflow|Packaging Third Party Projects#}
+  {#header_close#}
+
+  {#header_open|Top Level Field: minimum_zig_version#}
+  <p>String. Optional.</p>
+  <p><a href="https://semver.org/">semver</a></p>
+  <p>This is currently advisory only; the compiler does not yet do anything
+  with this version.</p>
+  {#header_close#}
+
+  {#header_open|Top Level Field: dependencies#}
+  <p>Struct.</p>
+  <p>Each dependency must either provide a <code>url</code> and <code>hash</code>, or a <code>path</code>.</p>
+  <p>May also include {#link|paths|Top Level Field: paths#} and {#link|version|Top Level Field: version#}
+  which provides those values in the case that the package lacks a <code>build.zig.zon</code> file.</p>
+
+  {#header_open|url#}
+  <p>String. </p>
+  <p>When updating this field to a new URL, be sure to delete the corresponding
+  <code>hash</code>, otherwise you are communicating that you expect to find the old hash at
+  the new URL. If the contents of a URL change this will result in a hash mismatch
+  which will prevent zig from using it.</p>
+  {#header_close#}
+
+  {#header_open|hash#}
+  <p>String.</p>
+  <p>This is computed from the file contents of the directory of files that is
+  obtained after fetching <code>url</code> and applying the inclusion rules given by
+  <code>paths</code>.</p>
+  <p>This field is the source of truth; packages do not come from a <code>url</code>; they
+  come from a <code>hash</code>. <code>url</code> is just one of many possible mirrors for how to
+  obtain a package matching this <code>hash</code>.</p>
+  {#header_close#}
+
+  {#header_open|path#}
+  <p>String.</p>
+  <p>When this is provided, the package is found in a directory relative to the
+  build root. In this case the package&#39;s hash is irrelevant and therefore not
+  computed. This field and <code>url</code> are mutually exclusive.</p>
+  {#header_close#}
+
+  {#header_open|lazy#}
+  <p>Boolean. Default is <code>false</code>.</p>
+  <p>When this is set to <code>true</code>, a package is declared to be lazily fetched. This
+  makes the dependency only get fetched if it is actually used.</p>
+  {#header_close#}
+
+  {#header_open|unversioned#}
+  <p>List. Required.</p>
+  <p>Specifies a set of packages in the dependency subtree that are exempt from the default rule that
+  prevents a package from being instantiated multiple times with different options.</p>
+  <p>Example:</p>
+  <pre><code>.unversioned = .{
+  "foo.bar",
+  "baz",
+},</code></pre>
+  {#header_close#}
+  {#header_close#}
+
+  {#header_open|Top Level Field: paths#}
+  <p>List. Required.</p>
+  <p>Specifies the set of files and directories that are included in this package.
+  Paths are relative to the build root. Use the empty string (<code>&quot;&quot;</code>) to refer to
+  the build root itself.</p>
+  <p>Only files included in the package are used to compute a package&#39;s <code>hash</code>.</p>
+  {#header_close#}
+  {#header_close#}
+
+</main>
+</body>
+</html>

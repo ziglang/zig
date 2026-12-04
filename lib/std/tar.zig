@@ -15,20 +15,22 @@
 //! GNU tar reference: https://www.gnu.org/software/tar/manual/html_node/Standard.html
 //! pax reference: https://pubs.opengroup.org/onlinepubs/9699919799/utilities/pax.html#tag_20_92_13
 
-const std = @import("std");
 const builtin = @import("builtin");
+
+const std = @import("std");
 const Io = std.Io;
 const assert = std.debug.assert;
 const testing = std.testing;
+const Allocator = std.mem.Allocator;
+const mem = std.mem;
 
 pub const Writer = @import("tar/Writer.zig");
 
-/// Provide this to receive detailed error messages.
-/// When this is provided, some errors which would otherwise be returned
-/// immediately will instead be added to this structure. The API user must check
-/// the errors in diagnostics to know whether the operation succeeded or failed.
+/// When this is provided, some errors which would otherwise be returned immediately will instead be
+/// added to this structure. The API user must check the errors in diagnostics to know whether the
+/// operation succeeded or failed.
 pub const Diagnostics = struct {
-    allocator: std.mem.Allocator,
+    arena: Allocator,
     errors: std.ArrayList(Error) = .empty,
 
     entries: usize = 0,
@@ -36,13 +38,29 @@ pub const Diagnostics = struct {
 
     pub const Error = union(enum) {
         unable_to_create_sym_link: struct {
+            /// TODO https://codeberg.org/ziglang/zig/issues/36795 and then make this be an explicit
+            /// error set minus Io.Cancelable
             code: anyerror,
             file_name: []const u8,
             link_name: []const u8,
         },
-        unable_to_create_file: struct {
+        create_file_failed: struct {
+            /// TODO https://codeberg.org/ziglang/zig/issues/36795 and then make this be an explicit
+            /// error set minus Io.Cancelable
             code: anyerror,
-            file_name: []const u8,
+            path: []const u8,
+        },
+        create_dir_path_failed: struct {
+            /// TODO https://codeberg.org/ziglang/zig/issues/36795 and then make this be an explicit
+            /// error set minus Io.Cancelable
+            code: anyerror,
+            path: []const u8,
+        },
+        writing_file_failed: struct {
+            /// TODO https://codeberg.org/ziglang/zig/issues/36795 and then make this be an explicit
+            /// error set minus Io.Cancelable
+            code: anyerror,
+            path: []const u8,
         },
         unsupported_file_type: struct {
             file_name: []const u8,
@@ -51,20 +69,24 @@ pub const Diagnostics = struct {
         components_outside_stripped_prefix: struct {
             file_name: []const u8,
         },
+        link_target_escape: struct {
+            file_name: []const u8,
+            link_name: []const u8,
+        },
     };
 
-    fn findRoot(d: *Diagnostics, kind: FileKind, path: []const u8) !void {
+    fn findRoot(d: *Diagnostics, kind: FileKind, path: []const u8) Allocator.Error!void {
         if (path.len == 0) return;
 
         d.entries += 1;
         const root_dir = rootDir(path, kind);
         if (d.entries == 1) {
-            d.root_dir = try d.allocator.dupe(u8, root_dir);
+            d.root_dir = try d.arena.dupe(u8, root_dir);
             return;
         }
-        if (d.root_dir.len == 0 or std.mem.eql(u8, root_dir, d.root_dir))
+        if (d.root_dir.len == 0 or mem.eql(u8, root_dir, d.root_dir))
             return;
-        d.allocator.free(d.root_dir);
+        d.arena.free(d.root_dir);
         d.root_dir = "";
     }
 
@@ -73,7 +95,7 @@ pub const Diagnostics = struct {
         const start_index: usize = if (path[0] == '/') 1 else 0;
         const end_index: usize = if (path[path.len - 1] == '/') path.len - 1 else path.len;
         const buf = path[start_index..end_index];
-        if (std.mem.findScalarPos(u8, buf, 0, '/')) |idx| {
+        if (mem.findScalarPos(u8, buf, 0, '/')) |idx| {
             return buf[0..idx];
         }
 
@@ -95,63 +117,16 @@ pub const Diagnostics = struct {
         try expectEqualStrings("a", rootDir("a/b", .file));
         try expectEqualStrings("a", rootDir("a/b/c", .directory));
     }
-
-    pub fn deinit(d: *Diagnostics) void {
-        for (d.errors.items) |item| {
-            switch (item) {
-                .unable_to_create_sym_link => |info| {
-                    d.allocator.free(info.file_name);
-                    d.allocator.free(info.link_name);
-                },
-                .unable_to_create_file => |info| {
-                    d.allocator.free(info.file_name);
-                },
-                .unsupported_file_type => |info| {
-                    d.allocator.free(info.file_name);
-                },
-                .components_outside_stripped_prefix => |info| {
-                    d.allocator.free(info.file_name);
-                },
-            }
-        }
-        d.errors.deinit(d.allocator);
-        d.allocator.free(d.root_dir);
-        d.* = undefined;
-    }
 };
 
-/// Deprecated, renamed to `ExtractOptions`.
-pub const PipeOptions = ExtractOptions;
-
-pub const ExtractOptions = struct {
-    /// Number of directory levels to skip when extracting files.
-    strip_components: u32 = 0,
-    /// How to handle the "mode" property of files from within the tar file.
-    mode_mode: ModeMode = .executable_bit_only,
-    /// Prevents creation of empty directories.
-    exclude_empty_directories: bool = false,
-    /// Collects error messages during unpacking
-    diagnostics: ?*Diagnostics = null,
-
-    pub const ModeMode = enum {
-        /// The mode from the tar file is completely ignored. Files are created
-        /// with the default mode when creating files.
-        ignore,
-        /// The mode from the tar file is inspected for the owner executable bit
-        /// only. This bit is copied to the group and other executable bits.
-        /// Other bits of the mode are left as the default when creating files.
-        executable_bit_only,
-    };
-};
-
-const Header = struct {
-    const SIZE = 512;
-    const MAX_NAME_SIZE = 100 + 1 + 155; // name(100) + separator(1) + prefix(155)
-    const LINK_NAME_SIZE = 100;
+pub const Header = struct {
+    pub const SIZE = 512;
+    pub const MAX_NAME_SIZE = 100 + 1 + 155; // name(100) + separator(1) + prefix(155)
+    pub const LINK_NAME_SIZE = 100;
 
     bytes: *const [SIZE]u8,
 
-    const Kind = enum(u8) {
+    pub const Kind = enum(u8) {
         normal_alias = 0,
         normal = '0',
         hard_link = '1',
@@ -188,9 +163,11 @@ const Header = struct {
         return buffer[0 .. p.len + 1 + n.len];
     }
 
+    pub const LinkNameError = error{TarInsufficientBuffer};
+
     /// When kind is symbolic_link linked-to name (target_path) is specified in
     /// the linkname field.
-    pub fn linkName(header: Header, buffer: []u8) ![]const u8 {
+    pub fn linkName(header: Header, buffer: []u8) LinkNameError![]const u8 {
         const link_name = header.str(157, 100);
         if (link_name.len == 0) {
             return buffer[0..0];
@@ -209,7 +186,12 @@ const Header = struct {
         return @intCast(try header.octal(100, 8));
     }
 
-    pub fn size(header: Header) !u64 {
+    pub const SizeError = error{
+        TarNumericValueTooBig,
+        TarNumericValueNegative,
+    } || OctalError;
+
+    pub fn size(header: Header) SizeError!u64 {
         const start = 124;
         const len = 12;
         const raw = header.bytes[start..][0..len];
@@ -222,18 +204,18 @@ const Header = struct {
         // field are concatenated in big-endian order.
         if (raw[0] == 0x80) {
             if (raw[1] != 0 or raw[2] != 0 or raw[3] != 0) return error.TarNumericValueTooBig;
-            return std.mem.readInt(u64, raw[4..12], .big);
+            return mem.readInt(u64, raw[4..12], .big);
         }
         return try header.octal(start, len);
     }
 
-    pub fn chksum(header: Header) !u64 {
+    pub fn chksum(header: Header) OctalError!u64 {
         return header.octal(148, 8);
     }
 
     pub fn is_ustar(header: Header) bool {
         const magic = header.bytes[257..][0..6];
-        return std.mem.eql(u8, magic[0..5], "ustar") and (magic[5] == 0 or magic[5] == ' ');
+        return mem.eql(u8, magic[0..5], "ustar") and (magic[5] == 0 or magic[5] == ' ');
     }
 
     pub fn prefix(header: Header) []const u8 {
@@ -250,12 +232,14 @@ const Header = struct {
         return nullStr(header.bytes[start .. start + len]);
     }
 
-    fn octal(header: Header, start: usize, len: usize) !u64 {
+    const OctalError = error{TarHeader};
+
+    fn octal(header: Header, start: usize, len: usize) OctalError!u64 {
         const raw = header.bytes[start..][0..len];
         // Zero-filled octal number in ASCII. Each numeric field of width w
         // contains w minus 1 digits, and a null
-        const ltrimmed = std.mem.trimStart(u8, raw, "0 ");
-        const rtrimmed = std.mem.trimEnd(u8, ltrimmed, " \x00");
+        const ltrimmed = mem.trimStart(u8, raw, "0 ");
+        const rtrimmed = mem.trimEnd(u8, ltrimmed, " \x00");
         if (rtrimmed.len == 0) return 0;
         return std.fmt.parseInt(u64, rtrimmed, 8) catch return error.TarHeader;
     }
@@ -265,9 +249,9 @@ const Header = struct {
         signed: i64,
     };
 
-    // Sum of all bytes in the header block. The chksum field is treated as if
-    // it were filled with spaces (ASCII 32).
-    fn computeChksum(header: Header) Chksums {
+    /// Sum of all bytes in the header block. The chksum field is treated as if it were filled with
+    /// spaces (ASCII 32).
+    pub fn computeChksum(header: Header) Chksums {
         var cs: Chksums = .{ .signed = 0, .unsigned = 0 };
         for (header.bytes, 0..) |v, i| {
             const b = if (148 <= i and i < 156) 32 else v; // Treating chksum bytes as spaces.
@@ -277,14 +261,15 @@ const Header = struct {
         return cs;
     }
 
-    // Checks calculated chksum with value of chksum field.
-    // Returns error or valid chksum value.
-    // Zero value indicates empty block.
-    pub fn checkChksum(header: Header) !u64 {
+    pub const ChecksumError = Header.OctalError || error{TarHeaderChecksum};
+
+    /// Checks calculated chksum with value of chksum field. Returns error or valid chksum value.
+    /// Zero value indicates empty block.
+    pub fn checksum(header: Header) ChecksumError!u64 {
         const field = try header.chksum();
         const cs = header.computeChksum();
         if (field == 0 and cs.unsigned == 256) return 0;
-        if (field != cs.unsigned and field != cs.signed) return error.TarHeaderChksum;
+        if (field != cs.unsigned and field != cs.signed) return error.TarHeaderChecksum;
         return field;
     }
 };
@@ -304,101 +289,125 @@ pub const FileKind = enum {
     file,
 };
 
-/// Iterator over entries in the tar file represented by reader.
+/// When using this API, be aware of these common pitfalls:
+/// * Neglecting to detect when the file path of an entry refers to a file system path outside the
+///   extraction root.
+/// * Neglecting to detect when a link target refers to a directory outside the extraction root.
 pub const Iterator = struct {
     reader: *Io.Reader,
-    diagnostics: ?*Diagnostics = null,
 
-    // buffers for heeader and file attributes
-    header_buffer: [Header.SIZE]u8 = undefined,
+    header_buffer: [Header.SIZE]u8,
     file_name_buffer: []u8,
     link_name_buffer: []u8,
 
-    // bytes of padding to the end of the block
-    padding: usize = 0,
-    // not consumed bytes of file from last next iteration
-    unread_file_bytes: u64 = 0,
+    // Bytes of padding to the end of the block.
+    padding: usize,
+    // Number of not yet consumed bytes of file from last next iteration.
+    unread_file_bytes: u64,
 
-    /// Options for iterator.
-    /// Buffers should be provided by the caller.
     pub const Options = struct {
         /// Use a buffer with length `std.fs.max_path_bytes` to match file system capabilities.
         file_name_buffer: []u8,
         /// Use a buffer with length `std.fs.max_path_bytes` to match file system capabilities.
         link_name_buffer: []u8,
-        /// Collects error messages during unpacking
-        diagnostics: ?*Diagnostics = null,
     };
 
-    /// Iterates over files in tar archive.
-    /// `next` returns each file in tar archive.
     pub fn init(reader: *Io.Reader, options: Options) Iterator {
         return .{
             .reader = reader,
-            .diagnostics = options.diagnostics,
             .file_name_buffer = options.file_name_buffer,
             .link_name_buffer = options.link_name_buffer,
+            .header_buffer = undefined,
+            .padding = 0,
+            .unread_file_bytes = 0,
         };
     }
 
     pub const File = struct {
-        name: []const u8, // name of file, symlink or directory
-        link_name: []const u8, // target name of symlink
-        size: u64 = 0, // size of the file in bytes
+        /// Name of file, symlink, or directory.
+        name: []const u8,
+        /// Target name of symlink.
+        link_name: []const u8,
+        /// Number of bytes in the file.
+        size: u64 = 0,
         mode: u32 = 0,
-        kind: FileKind = .file,
+        kind: FileKind,
     };
 
-    fn readHeader(self: *Iterator) !?Header {
-        if (self.padding > 0) {
-            try self.reader.discardAll(self.padding);
+    const ReadHeaderError = Header.ChecksumError || Io.Reader.Error;
+
+    fn readHeader(it: *Iterator) ReadHeaderError!?Header {
+        if (it.padding > 0) {
+            try it.reader.discardAll(it.padding);
         }
-        const n = try self.reader.readSliceShort(&self.header_buffer);
+        const n = try it.reader.readSliceShort(&it.header_buffer);
         if (n == 0) return null;
-        if (n < Header.SIZE) return error.UnexpectedEndOfStream;
-        const header = Header{ .bytes = self.header_buffer[0..Header.SIZE] };
-        if (try header.checkChksum() == 0) return null;
+        if (n < Header.SIZE) return error.EndOfStream;
+        const header = Header{ .bytes = it.header_buffer[0..Header.SIZE] };
+        if (try header.checksum() == 0) return null;
         return header;
     }
 
-    fn readString(self: *Iterator, size: usize, buffer: []u8) ![]const u8 {
+    fn readString(it: *Iterator, size: usize, buffer: []u8) ![]const u8 {
         if (size > buffer.len) return error.TarInsufficientBuffer;
         const buf = buffer[0..size];
-        try self.reader.readSliceAll(buf);
+        try it.reader.readSliceAll(buf);
         return nullStr(buf);
     }
 
-    fn newFile(self: *Iterator) File {
+    fn newFile(it: *Iterator) File {
         return .{
-            .name = self.file_name_buffer[0..0],
-            .link_name = self.link_name_buffer[0..0],
+            .name = it.file_name_buffer[0..0],
+            .link_name = it.link_name_buffer[0..0],
+            .kind = .file,
         };
     }
 
     // Number of padding bytes in the last file block.
     fn blockPadding(size: u64) usize {
-        const block_rounded = std.mem.alignForward(u64, size, Header.SIZE); // size rounded to te block boundary
+        const block_rounded = mem.alignForward(u64, size, Header.SIZE); // size rounded to te block boundary
         return @intCast(block_rounded - size);
     }
 
-    /// Iterates through the tar archive as if it is a series of files.
-    /// Internally, the tar format often uses entries (header with optional
-    /// content) to add meta data that describes the next file. These
-    /// entries should not normally be visible to the outside. As such, this
-    /// loop iterates through one or more entries until it collects a all
-    /// file attributes.
-    pub fn next(self: *Iterator) !?File {
-        if (self.unread_file_bytes > 0) {
-            // If file content was not consumed by caller
-            try self.reader.discardAll64(self.unread_file_bytes);
-            self.unread_file_bytes = 0;
-        }
-        var file: File = self.newFile();
+    const NextBaseError = ReadHeaderError || error{
+        TarHeadersTooBig,
+    } || Header.LinkNameError || Header.SizeError || PaxIterator.NextError || PaxIterator.Attribute.ValueError;
 
-        while (try self.readHeader()) |header| {
+    pub const NextError = NextBaseError || error{TarUnsupportedHeader};
+
+    pub fn next(it: *Iterator) NextError!?File {
+        return nextInner(it, null) catch |err| switch (err) {
+            error.OutOfMemory => unreachable,
+            else => |e| return e,
+        };
+    }
+
+    pub const NextDiagosticsError = NextBaseError || Allocator.Error;
+
+    pub fn nextDiagnostics(it: *Iterator, diagnostics: *Diagnostics) NextDiagosticsError!?File {
+        return nextInner(it, diagnostics) catch |err| switch (err) {
+            error.TarUnsupportedHeader => unreachable,
+            else => |e| return e,
+        };
+    }
+
+    /// Iterates through the tar archive one file system entry at a time.
+    ///
+    /// Internally, the tar format uses extra entries to add meta data that describes the next file.
+    /// As such, this function iterates through one or more archive entries until it collects all
+    /// attributes for one file system entry.
+    fn nextInner(it: *Iterator, diagnostics: ?*Diagnostics) (NextError || Allocator.Error)!?File {
+        if (it.unread_file_bytes > 0) {
+            // If file content was not consumed by caller
+            try it.reader.discardAll64(it.unread_file_bytes);
+            it.unread_file_bytes = 0;
+        }
+        var file: File = it.newFile();
+
+        while (try it.readHeader()) |header| {
             const kind = header.kind();
             const size: u64 = try header.size();
-            self.padding = blockPadding(size);
+            it.padding = blockPadding(size);
 
             switch (kind) {
                 // File types to return upstream
@@ -416,38 +425,38 @@ pub const Iterator = struct {
                         file.size = size;
                     }
                     if (file.link_name.len == 0) {
-                        file.link_name = try header.linkName(self.link_name_buffer);
+                        file.link_name = try header.linkName(it.link_name_buffer);
                     }
                     if (file.name.len == 0) {
-                        file.name = try header.fullName(self.file_name_buffer);
+                        file.name = try header.fullName(it.file_name_buffer);
                     }
 
-                    self.padding = blockPadding(file.size);
-                    self.unread_file_bytes = file.size;
+                    it.padding = blockPadding(file.size);
+                    it.unread_file_bytes = file.size;
                     return file;
                 },
                 // Prefix header types
                 .gnu_long_name => {
-                    file.name = try self.readString(@intCast(size), self.file_name_buffer);
+                    file.name = try it.readString(@intCast(size), it.file_name_buffer);
                 },
                 .gnu_long_link => {
-                    file.link_name = try self.readString(@intCast(size), self.link_name_buffer);
+                    file.link_name = try it.readString(@intCast(size), it.link_name_buffer);
                 },
                 .extended_header => {
                     // Use just attributes from last extended header.
-                    file = self.newFile();
+                    file = it.newFile();
 
                     var rdr: PaxIterator = .{
-                        .reader = self.reader,
+                        .reader = it.reader,
                         .size = @intCast(size),
                     };
                     while (try rdr.next()) |attr| {
                         switch (attr.kind) {
                             .path => {
-                                file.name = try attr.value(self.file_name_buffer);
+                                file.name = try attr.value(it.file_name_buffer);
                             },
                             .linkpath => {
-                                file.link_name = try attr.value(self.link_name_buffer);
+                                file.link_name = try attr.value(it.link_name_buffer);
                             },
                             .size => {
                                 var buf: [pax_max_size_attr_len]u8 = undefined;
@@ -458,19 +467,19 @@ pub const Iterator = struct {
                 },
                 // Ignored header type
                 .global_extended_header => {
-                    self.reader.discardAll64(size) catch return error.TarHeadersTooBig;
+                    it.reader.discardAll64(size) catch return error.TarHeadersTooBig;
                 },
                 // All other are unsupported header types
                 else => {
-                    const d = self.diagnostics orelse return error.TarUnsupportedHeader;
-                    try d.errors.append(d.allocator, .{ .unsupported_file_type = .{
-                        .file_name = try d.allocator.dupe(u8, header.name()),
+                    const d = diagnostics orelse return error.TarUnsupportedHeader;
+                    try d.errors.append(d.arena, .{ .unsupported_file_type = .{
+                        .file_name = try d.arena.dupe(u8, header.name()),
                         .file_type = kind,
                     } });
                     if (kind == .gnu_sparse) {
-                        try self.skipGnuSparseExtendedHeaders(header);
+                        try it.skipGnuSparseExtendedHeaders(header);
                     }
-                    self.reader.discardAll64(size) catch return error.TarHeadersTooBig;
+                    it.reader.discardAll64(size) catch return error.TarHeadersTooBig;
                 },
             }
         }
@@ -482,11 +491,11 @@ pub const Iterator = struct {
         it.unread_file_bytes = 0;
     }
 
-    fn skipGnuSparseExtendedHeaders(self: *Iterator, header: Header) !void {
+    fn skipGnuSparseExtendedHeaders(it: *Iterator, header: Header) !void {
         var is_extended = header.bytes[482] > 0;
         while (is_extended) {
             var buf: [Header.SIZE]u8 = undefined;
-            try self.reader.readSliceAll(&buf);
+            try it.reader.readSliceAll(&buf);
             is_extended = buf[504] > 0;
         }
     }
@@ -505,30 +514,40 @@ pub const PaxIterator = struct {
     size: usize, // cumulative size of all pax attributes
     reader: *Io.Reader,
 
-    const Self = @This();
-
-    const Attribute = struct {
+    pub const Attribute = struct {
         kind: PaxAttributeKind,
         len: usize, // length of the attribute value
         reader: *Io.Reader, // reader positioned at value start
 
-        // Copies pax attribute value into destination buffer.
-        // Must be called with destination buffer of size at least Attribute.len.
-        pub fn value(self: Attribute, dst: []u8) ![]const u8 {
-            if (self.len > dst.len) return error.TarInsufficientBuffer;
-            // assert(self.len <= dst.len);
-            const buf = dst[0..self.len];
-            const n = try self.reader.readSliceShort(buf);
-            if (n < self.len) return error.UnexpectedEndOfStream;
-            try validateAttributeEnding(self.reader);
+        pub const ValueError = error{
+            /// Returned if the provided buffer is too small for the value.
+            TarInsufficientBuffer,
+            PaxNullInValue,
+            PaxInvalidAttributeEnd,
+        } || Io.Reader.Error;
+
+        /// Copies pax attribute into destination buffer.
+        pub fn value(attr: Attribute, buffer: []u8) ValueError![]const u8 {
+            if (attr.len > buffer.len) return error.TarInsufficientBuffer;
+            // assert(attr.len <= buffer.len);
+            const buf = buffer[0..attr.len];
+            const n = try attr.reader.readSliceShort(buf);
+            if (n < attr.len) return error.EndOfStream;
+            try validateAttributeEnding(attr.reader);
             if (hasNull(buf)) return error.PaxNullInValue;
             return buf;
         }
     };
 
-    // Iterates over pax attributes. Returns known only known attributes.
-    // Caller has to call value in Attribute, to advance reader across value.
-    pub fn next(self: *Self) !?Attribute {
+    pub const NextError = error{
+        PaxNullInKeyword,
+        PaxSizeAttrOverflow,
+        PaxInvalidAttributeEnd,
+    } || Io.Reader.DelimiterError || std.fmt.ParseIntError;
+
+    /// Iterates over pax attributes. Returns known only known attributes.
+    /// Caller has to call value in Attribute, to advance reader across value.
+    pub fn next(self: *PaxIterator) NextError!?Attribute {
         // Pax extended header consists of one or more attributes, each constructed as follows:
         // "%d %s=%s\n", <length>, <keyword>, <value>
         while (self.size > 0) {
@@ -540,7 +559,7 @@ pub const PaxIterator = struct {
 
             // calculate value_len
             const value_start = length_buf.len + keyword.len + 2; // 2 separators
-            if (length < value_start + 1 or self.size < length) return error.UnexpectedEndOfStream;
+            if (length < value_start + 1 or self.size < length) return error.EndOfStream;
             const value_len = length - value_start - 1; // \n separator at end
             self.size -= length;
 
@@ -569,11 +588,11 @@ pub const PaxIterator = struct {
     }
 
     fn eql(a: []const u8, b: []const u8) bool {
-        return std.mem.eql(u8, a, b);
+        return mem.eql(u8, a, b);
     }
 
     fn hasNull(str: []const u8) bool {
-        return (std.mem.findScalar(u8, str, 0)) != null;
+        return (mem.findScalar(u8, str, 0)) != null;
     }
 
     // Checks that each record ends with new line.
@@ -582,12 +601,96 @@ pub const PaxIterator = struct {
     }
 };
 
-/// Deprecated, renamed to `extract`.
-pub const pipeToFileSystem = extract;
+pub const ExtractError = error{
+    /// Occurs when a file system entry in the archive would be extracted to somewhere above the
+    /// root directory chosen for extraction. This error can occur when strip_components is zero,
+    /// for example if the archive contains an entry with the path "../foo" or "/foo".
+    TarComponentsOutsideStrippedPrefix,
+    /// Occurs when a symlink entry in the archive would point to a path somewhere above the root
+    /// directory chosen for extraction. This error can occur when strip_components is zero, for
+    /// example if the symlink contains the path "../foo" or "/foo".
+    TarLinkTargetOutsideStrippedPrefix,
+    UnableToCreateSymLink,
+    CreateDirPathFailed,
+    CreateFilePathFailed,
+    StreamFileFailed,
+} || Iterator.NextError || Io.Cancelable;
 
-/// Ingests tar file from `reader`, populating file contents within `dir`. If
-/// any file would be extracted outside of `dir`, an error is return instead.
-pub fn extract(io: Io, dir: Io.Dir, reader: *Io.Reader, options: ExtractOptions) !void {
+pub const ExtractOptions = struct {
+    /// Number of directory levels to skip when extracting files.
+    strip_components: u32 = 0,
+    /// How to handle the "mode" property of files from within the tar file.
+    mode_mode: ModeMode = .executable_bit_only,
+    /// Prevents creation of empty directories.
+    exclude_empty_directories: bool = false,
+
+    pub const ModeMode = enum {
+        /// The mode from the tar file is completely ignored. Files are created with the default
+        /// mode when creating files.
+        ignore,
+        /// The mode from the tar file is inspected for the owner executable bit only. This bit is
+        /// copied to the group and other executable bits. Other bits of the mode are left as the
+        /// default when creating files.
+        executable_bit_only,
+    };
+};
+
+/// Ingests tar file from `reader`, populating file contents within `dir`.
+///
+/// If any file would be extracted outside of `dir`, an error is returned instead.
+///
+/// The error set is coarse-grained, does not require memory allocation, and early returns on first
+/// error encountered.
+///
+/// Related:
+/// * `extractDiagnostics`
+pub fn extract(io: Io, dir: Io.Dir, reader: *Io.Reader, options: ExtractOptions) ExtractError!void {
+    return extractInner(io, dir, reader, null, options) catch |err| switch (err) {
+        else => |e| return e,
+        error.OutOfMemory => unreachable,
+    };
+}
+
+pub const ExtractDiagnosticsError = Iterator.NextDiagosticsError || Io.Cancelable;
+
+/// Ingests tar file from `reader`, populating file contents within `dir`.
+///
+/// Some kinds of errors are allocated into `diagnostics`. Those errors do not cause early-return of
+/// the function.
+///
+/// If any file would be extracted outside of `dir`, an error is inserted into `diagnostics`
+/// instead.
+///
+/// Related:
+/// * `extract`
+pub fn extractDiagnostics(
+    io: Io,
+    dir: Io.Dir,
+    reader: *Io.Reader,
+    diagnostics: *Diagnostics,
+    options: ExtractOptions,
+) ExtractDiagnosticsError!void {
+    return extractInner(io, dir, reader, diagnostics, options) catch |err| switch (err) {
+        else => |e| return e,
+        error.TarUnsupportedHeader => unreachable,
+        error.TarComponentsOutsideStrippedPrefix => unreachable,
+        error.TarLinkTargetOutsideStrippedPrefix => unreachable,
+        error.UnableToCreateSymLink => unreachable,
+        error.CreateDirPathFailed => unreachable,
+        error.CreateFilePathFailed => unreachable,
+        error.StreamFileFailed => unreachable,
+    };
+}
+
+/// Ingests tar file from `reader`, populating file contents within `dir`. If any file would be
+/// extracted outside of `dir`, an error is return instead.
+fn extractInner(
+    io: Io,
+    dir: Io.Dir,
+    reader: *Io.Reader,
+    diagnostics: ?*Diagnostics,
+    options: ExtractOptions,
+) (ExtractError || Allocator.Error)!void {
     var file_name_buffer: [Io.Dir.max_path_bytes]u8 = undefined;
     var link_name_buffer: [Io.Dir.max_path_bytes]u8 = undefined;
     var sanitize_buffer: [Io.Dir.max_path_bytes]u8 = undefined;
@@ -595,52 +698,95 @@ pub fn extract(io: Io, dir: Io.Dir, reader: *Io.Reader, options: ExtractOptions)
     var it: Iterator = .init(reader, .{
         .file_name_buffer = &file_name_buffer,
         .link_name_buffer = &link_name_buffer,
-        .diagnostics = options.diagnostics,
     });
 
-    while (try it.next()) |file| {
+    while (try it.nextInner(diagnostics)) |file| {
         const n = sanitizePath(&sanitize_buffer, file.name, options.strip_components) catch 0;
         if (n == 0 and file.kind != .directory) {
-            const d = options.diagnostics orelse return error.TarComponentsOutsideStrippedPrefix;
-            try d.errors.append(d.allocator, .{ .components_outside_stripped_prefix = .{
-                .file_name = try d.allocator.dupe(u8, file.name),
+            const d = diagnostics orelse return error.TarComponentsOutsideStrippedPrefix;
+            try d.errors.append(d.arena, .{ .components_outside_stripped_prefix = .{
+                .file_name = try d.arena.dupe(u8, file.name),
             } });
             continue;
         }
         const file_name = sanitize_buffer[0..n];
-        if (options.diagnostics) |d| {
-            try d.findRoot(file.kind, file_name);
-        }
+        if (diagnostics) |d| try d.findRoot(file.kind, file_name);
 
         switch (file.kind) {
             .directory => {
                 if (file_name.len > 0 and !options.exclude_empty_directories) {
-                    try dir.createDirPath(io, file_name);
+                    dir.createDirPath(io, file_name) catch |err| switch (err) {
+                        error.Canceled => |e| return e,
+                        else => |e| {
+                            const d = diagnostics orelse return error.CreateDirPathFailed;
+                            try d.errors.append(d.arena, .{ .create_dir_path_failed = .{
+                                .code = e,
+                                .path = try d.arena.dupe(u8, file_name),
+                            } });
+                        },
+                    };
                 }
             },
             .file => {
                 if (createDirAndFile(io, dir, file_name, filePermissions(file.mode, options))) |fs_file| {
                     defer fs_file.close(io);
                     var file_writer = fs_file.writer(io, &file_contents_buffer);
-                    try it.streamRemaining(file, &file_writer.interface);
-                    try file_writer.interface.flush();
-                } else |err| {
-                    const d = options.diagnostics orelse return err;
-                    try d.errors.append(d.allocator, .{ .unable_to_create_file = .{
-                        .code = err,
-                        .file_name = try d.allocator.dupe(u8, file_name),
-                    } });
+                    it.streamRemaining(file, &file_writer.interface) catch |err| switch (err) {
+                        error.ReadFailed, error.EndOfStream => |e| return e,
+                        error.WriteFailed => switch (file_writer.err.?) {
+                            error.Canceled => |e| return e,
+                            else => |e| {
+                                const d = diagnostics orelse return error.StreamFileFailed;
+                                try d.errors.append(d.arena, .{ .writing_file_failed = .{
+                                    .code = e,
+                                    .path = try d.arena.dupe(u8, file_name),
+                                } });
+                            },
+                        },
+                    };
+                    file_writer.flush() catch |err| switch (err) {
+                        error.Canceled => |e| return e,
+                        else => |e| {
+                            const d = diagnostics orelse return error.StreamFileFailed;
+                            try d.errors.append(d.arena, .{ .writing_file_failed = .{
+                                .code = e,
+                                .path = try d.arena.dupe(u8, file_name),
+                            } });
+                        },
+                    };
+                } else |err| switch (err) {
+                    error.Canceled => |e| return e,
+                    else => |e| {
+                        const d = diagnostics orelse return error.CreateFilePathFailed;
+                        try d.errors.append(d.arena, .{ .create_file_failed = .{
+                            .code = e,
+                            .path = try d.arena.dupe(u8, file_name),
+                        } });
+                    },
                 }
             },
             .sym_link => {
                 const link_name = file.link_name;
-                createDirAndSymlink(io, dir, link_name, file_name) catch |err| {
-                    const d = options.diagnostics orelse return error.UnableToCreateSymLink;
-                    try d.errors.append(d.allocator, .{ .unable_to_create_sym_link = .{
-                        .code = err,
-                        .file_name = try d.allocator.dupe(u8, file_name),
-                        .link_name = try d.allocator.dupe(u8, link_name),
-                    } });
+                validateLinkName(file_name, link_name) catch |err| switch (err) {
+                    error.TarLinkTargetOutsideStrippedPrefix => |e| {
+                        const d = diagnostics orelse return e;
+                        try d.errors.append(d.arena, .{ .link_target_escape = .{
+                            .file_name = try d.arena.dupe(u8, file_name),
+                            .link_name = try d.arena.dupe(u8, link_name),
+                        } });
+                        continue;
+                    },
+                };
+                createDirAndSymlink(io, dir, link_name, file_name) catch |err| switch (err) {
+                    error.Canceled => |e| return e,
+                    else => |e| {
+                        const d = diagnostics orelse return error.UnableToCreateSymLink;
+                        try d.errors.append(d.arena, .{ .unable_to_create_sym_link = .{
+                            .code = e,
+                            .file_name = try d.arena.dupe(u8, file_name),
+                            .link_name = try d.arena.dupe(u8, link_name),
+                        } });
+                    },
                 };
             },
         }
@@ -677,10 +823,10 @@ fn sanitizePath(buffer: []u8, path: []const u8, strip_components: u32) error{Inv
     if (path.len == 0 or path[0] == '/') return error.Invalid;
     var i: usize = 0;
     var c = strip_components;
-    var it = std.mem.tokenizeScalar(u8, path, '/');
+    var it = mem.tokenizeScalar(u8, path, '/');
     while (it.next()) |component| {
-        if (std.mem.eql(u8, component, ".")) continue;
-        if (std.mem.eql(u8, component, "..")) {
+        if (mem.eql(u8, component, ".")) continue;
+        if (mem.eql(u8, component, "..")) {
             if (i == 0) return error.Invalid;
             while (true) {
                 const ends_with_slash = buffer[i - 1] == '/';
@@ -704,6 +850,30 @@ fn sanitizePath(buffer: []u8, path: []const u8, strip_components: u32) error{Inv
     return i;
 }
 
+fn validateLinkName(file_name: []const u8, link_name: []const u8) error{TarLinkTargetOutsideStrippedPrefix}!void {
+    if (mem.startsWith(u8, link_name, "/")) return error.TarLinkTargetOutsideStrippedPrefix;
+
+    // Count the number of components of file_name which is where the link starts from.
+    var n: usize = 0;
+    {
+        var it = mem.tokenizeScalar(u8, file_name, '/');
+        while (it.next() != null) n += 1;
+        assert(n != 0); // Caught by file path sanitization.
+    }
+
+    var it = mem.tokenizeScalar(u8, link_name, '/');
+    while (it.next()) |component| {
+        if (mem.eql(u8, component, ".")) {
+            continue;
+        } else if (mem.eql(u8, component, "..")) {
+            if (n == 1) return error.TarLinkTargetOutsideStrippedPrefix;
+            n -= 1;
+        } else {
+            n += 1;
+        }
+    }
+}
+
 fn testSanitizePath(expected: []const u8, input: []const u8, strip: u32) !void {
     var buffer: [Io.Dir.max_path_bytes]u8 = undefined;
     const result = buffer[0..try sanitizePath(&buffer, input, strip)];
@@ -722,10 +892,22 @@ test sanitizePath {
     try testSanitizePath("c", "a/b/c", 2);
     try testSanitizePath("", "a/b/c", 3);
     try testSanitizePath("", "a/b/c/../../..", 0);
+    try testSanitizePathError(error.Invalid, "/", 0);
+    try testSanitizePathError(error.Invalid, "//a", 0);
     try testSanitizePathError(error.Invalid, "a/b/c", 4);
     try testSanitizePathError(error.Invalid, "..", 0);
     try testSanitizePathError(error.Invalid, "a/b/../../..", 0);
     try testSanitizePathError(error.Invalid, "a/b/../..", 1);
+}
+
+test validateLinkName {
+    try validateLinkName("a", "b");
+    try validateLinkName("a/b", "../c");
+
+    try testing.expectError(error.TarLinkTargetOutsideStrippedPrefix, validateLinkName("a", ".."));
+    try testing.expectError(error.TarLinkTargetOutsideStrippedPrefix, validateLinkName("a", "/"));
+    try testing.expectError(error.TarLinkTargetOutsideStrippedPrefix, validateLinkName("a", "//a"));
+    try testing.expectError(error.TarLinkTargetOutsideStrippedPrefix, validateLinkName("a/b/", "../../a/b"));
 }
 
 test PaxIterator {
@@ -779,7 +961,7 @@ test PaxIterator {
             .attrs = &[_]Attr{
                 .{ .kind = .path, .value = "name" },
             },
-            .err = error.UnexpectedEndOfStream,
+            .err = error.EndOfStream,
         },
         .{ // too long size of the second key-value pair
             .data =
@@ -791,7 +973,7 @@ test PaxIterator {
             .attrs = &[_]Attr{
                 .{ .kind = .path, .value = "name" },
             },
-            .err = error.UnexpectedEndOfStream,
+            .err = error.EndOfStream,
         },
 
         .{ // too long size of the second key-value pair
@@ -859,90 +1041,6 @@ test PaxIterator {
     }
 }
 
-test "header parse size" {
-    const cases = [_]struct {
-        in: []const u8,
-        want: u64 = 0,
-        err: ?anyerror = null,
-    }{
-        // Test base-256 (binary) encoded values.
-        .{ .in = "", .want = 0 },
-        .{ .in = "\x80", .want = 0 },
-        .{ .in = "\x80\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01", .want = 1 },
-        .{ .in = "\x80\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02", .want = 0x0102 },
-        .{ .in = "\x80\x00\x00\x00\x01\x02\x03\x04\x05\x06\x07\x08", .want = 0x0102030405060708 },
-        .{ .in = "\x80\x00\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09", .err = error.TarNumericValueTooBig },
-        .{ .in = "\x80\x00\x00\x00\x07\x76\xa2\x22\xeb\x8a\x72\x61", .want = 537795476381659745 },
-        .{ .in = "\x80\x80\x80\x00\x01\x02\x03\x04\x05\x06\x07\x08", .err = error.TarNumericValueTooBig },
-
-        // // Test base-8 (octal) encoded values.
-        .{ .in = "00000000227\x00", .want = 0o227 },
-        .{ .in = "  000000227\x00", .want = 0o227 },
-        .{ .in = "00000000228\x00", .err = error.TarHeader },
-        .{ .in = "11111111111\x00", .want = 0o11111111111 },
-    };
-
-    for (cases) |case| {
-        var bytes: [Header.SIZE]u8 = @splat(0);
-        @memcpy(bytes[124 .. 124 + case.in.len], case.in);
-        var header = Header{ .bytes = &bytes };
-        if (case.err) |err| {
-            try testing.expectError(err, header.size());
-        } else {
-            try testing.expectEqual(case.want, try header.size());
-        }
-    }
-}
-
-test "header parse mode" {
-    const cases = [_]struct {
-        in: []const u8,
-        want: u64 = 0,
-        err: ?anyerror = null,
-    }{
-        .{ .in = "0000644\x00", .want = 0o644 },
-        .{ .in = "0000777\x00", .want = 0o777 },
-        .{ .in = "7777777\x00", .want = 0o7777777 },
-        .{ .in = "7777778\x00", .err = error.TarHeader },
-        .{ .in = "77777777", .want = 0o77777777 },
-        .{ .in = "777777777777", .want = 0o77777777 },
-    };
-    for (cases) |case| {
-        var bytes: [Header.SIZE]u8 = @splat(0);
-        @memcpy(bytes[100 .. 100 + case.in.len], case.in);
-        var header = Header{ .bytes = &bytes };
-        if (case.err) |err| {
-            try testing.expectError(err, header.mode());
-        } else {
-            try testing.expectEqual(case.want, try header.mode());
-        }
-    }
-}
-
-test "create file and symlink" {
-    const io = testing.io;
-
-    var root = testing.tmpDir(.{});
-    defer root.cleanup();
-
-    var file = try createDirAndFile(io, root.dir, "file1", .default_file);
-    file.close(io);
-    file = try createDirAndFile(io, root.dir, "a/b/c/file2", .default_file);
-    file.close(io);
-
-    createDirAndSymlink(io, root.dir, "a/b/c/file2", "symlink1") catch |err| switch (err) {
-        // On Windows, symlinks require developer mode/admin privileges and the underlying filesystem must support symlinks
-        error.AccessDenied, error.PermissionDenied, error.FileSystem => if (builtin.os.tag == .windows) return error.SkipZigTest else return err,
-        else => return err,
-    };
-    try createDirAndSymlink(io, root.dir, "../../../file1", "d/e/f/symlink2");
-
-    // Danglink symlnik, file created later
-    try createDirAndSymlink(io, root.dir, "../../../g/h/i/file4", "j/k/l/symlink3");
-    file = try createDirAndFile(io, root.dir, "g/h/i/file4", .default_file);
-    file.close(io);
-}
-
 test Iterator {
     // Example tar file is created from this tree structure:
     // $ tree example
@@ -963,6 +1061,7 @@ test Iterator {
     //    example/a/file
     //    example/empty/
 
+    // TODO don't embed test artifacts, construct this with writer API
     const data = @embedFile("tar/testdata/example.tar");
     var reader: Io.Reader = .fixed(data);
 
@@ -1023,6 +1122,7 @@ test extract {
     //    example/a/file
     //    example/empty/
 
+    // TODO don't embed test artifacts, construct this with writer API
     const data = @embedFile("tar/testdata/example.tar");
     var reader: Io.Reader = .fixed(data);
 
@@ -1035,10 +1135,10 @@ test extract {
         .mode_mode = .ignore,
         .strip_components = 1,
         .exclude_empty_directories = true,
-    }) catch |err| {
+    }) catch |err| switch (err) {
         // Skip on platform which don't support symlinks
-        if (err == error.UnableToCreateSymLink) return error.SkipZigTest;
-        return err;
+        error.UnableToCreateSymLink => return error.SkipZigTest,
+        else => |e| return e,
     };
 
     try testing.expectError(error.FileNotFound, dir.statFile(io, "empty", .{}));
@@ -1053,113 +1153,10 @@ test extract {
     );
 }
 
-test "extract root_dir" {
-    const io = testing.io;
-    const data = @embedFile("tar/testdata/example.tar");
-    var reader: Io.Reader = .fixed(data);
-
-    // with strip_components = 1
-    {
-        var tmp = testing.tmpDir(.{ .follow_symlinks = false });
-        defer tmp.cleanup();
-        var diagnostics: Diagnostics = .{ .allocator = testing.allocator };
-        defer diagnostics.deinit();
-
-        extract(io, tmp.dir, &reader, .{
-            .strip_components = 1,
-            .diagnostics = &diagnostics,
-        }) catch |err| {
-            // Skip on platform which don't support symlinks
-            if (err == error.UnableToCreateSymLink) return error.SkipZigTest;
-            return err;
-        };
-
-        // there is no root_dir
-        try testing.expectEqual(0, diagnostics.root_dir.len);
-        try testing.expectEqual(5, diagnostics.entries);
-    }
-
-    // with strip_components = 0
-    {
-        reader = .fixed(data);
-        var tmp = testing.tmpDir(.{ .follow_symlinks = false });
-        defer tmp.cleanup();
-        var diagnostics: Diagnostics = .{ .allocator = testing.allocator };
-        defer diagnostics.deinit();
-
-        extract(io, tmp.dir, &reader, .{
-            .strip_components = 0,
-            .diagnostics = &diagnostics,
-        }) catch |err| {
-            // Skip on platform which don't support symlinks
-            if (err == error.UnableToCreateSymLink) return error.SkipZigTest;
-            return err;
-        };
-
-        // root_dir found
-        try testing.expectEqualStrings("example", diagnostics.root_dir);
-        try testing.expectEqual(6, diagnostics.entries);
-    }
-}
-
-test "findRoot with single file archive" {
-    const io = testing.io;
-    const data = @embedFile("tar/testdata/22752.tar");
-    var reader: Io.Reader = .fixed(data);
-
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-
-    var diagnostics: Diagnostics = .{ .allocator = testing.allocator };
-    defer diagnostics.deinit();
-    try extract(io, tmp.dir, &reader, .{ .diagnostics = &diagnostics });
-
-    try testing.expectEqualStrings("", diagnostics.root_dir);
-}
-
-test "findRoot without explicit root dir" {
-    const io = testing.io;
-    const data = @embedFile("tar/testdata/19820.tar");
-    var reader: Io.Reader = .fixed(data);
-
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-
-    var diagnostics: Diagnostics = .{ .allocator = testing.allocator };
-    defer diagnostics.deinit();
-    try extract(io, tmp.dir, &reader, .{ .diagnostics = &diagnostics });
-
-    try testing.expectEqualStrings("root", diagnostics.root_dir);
-}
-
-test "extract strip_components" {
-    const io = testing.io;
-    const data = @embedFile("tar/testdata/example.tar");
-    var reader: Io.Reader = .fixed(data);
-
-    var tmp = testing.tmpDir(.{ .follow_symlinks = false });
-    defer tmp.cleanup();
-    var diagnostics: Diagnostics = .{ .allocator = testing.allocator };
-    defer diagnostics.deinit();
-
-    extract(io, tmp.dir, &reader, .{
-        .strip_components = 3,
-        .diagnostics = &diagnostics,
-    }) catch |err| {
-        // Skip on platform which don't support symlinks
-        if (err == error.UnableToCreateSymLink) return error.SkipZigTest;
-        return err;
-    };
-
-    try testing.expectEqual(2, diagnostics.errors.items.len);
-    try testing.expectEqualStrings("example/b/symlink", diagnostics.errors.items[0].components_outside_stripped_prefix.file_name);
-    try testing.expectEqualStrings("example/a/file", diagnostics.errors.items[1].components_outside_stripped_prefix.file_name);
-}
-
 fn normalizePath(bytes: []u8) []u8 {
     const canonical_sep = std.fs.path.sep_posix;
     if (std.fs.path.sep == canonical_sep) return bytes;
-    std.mem.replaceScalar(u8, bytes, std.fs.path.sep, canonical_sep);
+    mem.replaceScalar(u8, bytes, std.fs.path.sep, canonical_sep);
     return bytes;
 }
 
@@ -1179,50 +1176,34 @@ test filePermissions {
     try testing.expectEqual(Io.File.Permissions.default_file, filePermissions(0o655, .{}));
 }
 
-test "executable bit" {
-    if (!Io.File.Permissions.has_executable_bit) return error.SkipZigTest;
-
+test "create file and symlink" {
     const io = testing.io;
-    const S = std.posix.S;
-    const data = @embedFile("tar/testdata/example.tar");
 
-    for ([_]ExtractOptions.ModeMode{ .ignore, .executable_bit_only }) |opt| {
-        var reader: Io.Reader = .fixed(data);
+    var root = testing.tmpDir(.{});
+    defer root.cleanup();
 
-        var tmp = testing.tmpDir(.{ .follow_symlinks = false });
-        //defer tmp.cleanup();
+    var file = try createDirAndFile(io, root.dir, "file1", .default_file);
+    file.close(io);
+    file = try createDirAndFile(io, root.dir, "a/b/c/file2", .default_file);
+    file.close(io);
 
-        extract(io, tmp.dir, &reader, .{
-            .strip_components = 1,
-            .exclude_empty_directories = true,
-            .mode_mode = opt,
-        }) catch |err| {
-            // Skip on platform which don't support symlinks
-            if (err == error.UnableToCreateSymLink) return error.SkipZigTest;
-            return err;
-        };
+    createDirAndSymlink(io, root.dir, "a/b/c/file2", "symlink1") catch |err| switch (err) {
+        // On Windows, symlinks require developer mode/admin privileges and the underlying filesystem must support symlinks
+        error.AccessDenied, error.PermissionDenied, error.FileSystem => if (builtin.os.tag == .windows) return error.SkipZigTest else return err,
+        else => return err,
+    };
+    try createDirAndSymlink(io, root.dir, "../../../file1", "d/e/f/symlink2");
 
-        const fs = try tmp.dir.statFile(io, "a/file", .{});
-        try testing.expect(fs.kind == .file);
-
-        const mode = fs.permissions.toMode();
-
-        if (opt == .executable_bit_only) {
-            // Executable bit is set for user, group and others
-            try testing.expect(mode & S.IXUSR > 0);
-            try testing.expect(mode & S.IXGRP > 0);
-            try testing.expect(mode & S.IXOTH > 0);
-        }
-        if (opt == .ignore) {
-            try testing.expect(mode & S.IXUSR == 0);
-            try testing.expect(mode & S.IXGRP == 0);
-            try testing.expect(mode & S.IXOTH == 0);
-        }
-    }
+    // Danglink symlnik, file created later
+    try createDirAndSymlink(io, root.dir, "../../../g/h/i/file4", "j/k/l/symlink3");
+    file = try createDirAndFile(io, root.dir, "g/h/i/file4", .default_file);
+    file.close(io);
 }
 
 test {
     _ = @import("tar/test.zig");
     _ = Writer;
     _ = Diagnostics;
+    _ = Header;
+    _ = Iterator;
 }

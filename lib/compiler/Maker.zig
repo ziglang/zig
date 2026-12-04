@@ -26,6 +26,7 @@ const EnvVar = std.zig.EnvVar;
 const ErrorBundle = std.zig.ErrorBundle;
 const default_local_zig_cache_basename = std.zig.default_local_zig_cache_basename;
 const stringToEnum = std.meta.stringToEnum;
+const Package = std.Build.Package;
 
 const Fuzz = @import("Maker/Fuzz.zig");
 const Graph = @import("Maker/Graph.zig");
@@ -35,8 +36,7 @@ const WebServer = @import("Maker/WebServer.zig");
 const ScannedConfig = @import("Maker/ScannedConfig.zig");
 const PkgConfig = @import("Maker/PkgConfig.zig");
 const Fetch = @import("Maker/Fetch.zig");
-const Package = @import("Maker/Package.zig");
-const Manifest = Package.Manifest;
+const Manifest = @import("Maker/Manifest.zig");
 
 pub const std_options: std.Options = .{
     .side_channels_mitigations = .none,
@@ -238,12 +238,12 @@ pub fn main(init: process.Init.Minimal) !void {
 
     const cwd: Dir = .cwd();
 
-    const zig_lib_directory: Cache.Directory = if (std.mem.eql(u8, zig_lib_arg, ".")) .cwd() else .{
+    const zig_lib_directory: Cache.Directory = if (mem.eql(u8, zig_lib_arg, ".")) .cwd() else .{
         .path = zig_lib_arg,
         .handle = try cwd.openDir(io, zig_lib_arg, .{}),
     };
 
-    const global_cache_directory: Cache.Directory = if (std.mem.eql(u8, global_cache_arg, ".")) .cwd() else .{
+    const global_cache_directory: Cache.Directory = if (mem.eql(u8, global_cache_arg, ".")) .cwd() else .{
         .path = global_cache_arg,
         .handle = try cwd.createDirPathOpen(io, global_cache_arg, .{}),
     };
@@ -440,14 +440,14 @@ pub fn main(init: process.Init.Minimal) !void {
                     .{ "hour", std.time.ns_per_hour },
                 };
                 const timeout_str = nextArgOrFatal(args, &arg_i);
-                const num_end_idx = std.mem.findLastNone(u8, timeout_str, "abcdefghijklmnopqrstuvwxyz") orelse fatal(
+                const num_end_idx = mem.findLastNone(u8, timeout_str, "abcdefghijklmnopqrstuvwxyz") orelse fatal(
                     "invalid timeout {q}: expected unit (ns, us, ms, s, m, h)",
                     .{timeout_str},
                 );
                 const num_str = timeout_str[0 .. num_end_idx + 1];
                 const unit_str = timeout_str[num_end_idx + 1 ..];
                 const unit_factor: f64 = for (units) |unit_and_factor| {
-                    if (std.mem.eql(u8, unit_str, unit_and_factor[0])) {
+                    if (mem.eql(u8, unit_str, unit_and_factor[0])) {
                         break @floatFromInt(unit_and_factor[1]);
                     }
                 } else fatal(
@@ -488,7 +488,7 @@ pub fn main(init: process.Init.Minimal) !void {
                 if (webui_listen == null) webui_listen = .{ .ip6 = .loopback(0) };
             } else if (mem.startsWith(u8, arg, "--webui=")) {
                 const addr_str = arg["--webui=".len..];
-                if (std.mem.eql(u8, addr_str, "-")) fatal("web interface cannot listen on stdio", .{});
+                if (mem.eql(u8, addr_str, "-")) fatal("web interface cannot listen on stdio", .{});
                 webui_listen = Io.net.IpAddress.parseLiteral(addr_str) catch |err| {
                     fatal("invalid web UI address {q}: {t}", .{ addr_str, err });
                 };
@@ -627,7 +627,7 @@ pub fn main(init: process.Init.Minimal) !void {
         .build_file = build_file,
     }) catch |err| switch (err) {
         error.BuildZigNotFound => {
-            if (help_menu) printUsageWithoutConfiguration(&graph, "build.zig not found");
+            if (help_menu) printUsageWithoutConfiguration(&graph, std.zig.build_zig_basename ++ " not found");
             process.exit(1);
         },
         else => |e| return e,
@@ -1062,7 +1062,7 @@ pub fn main(init: process.Init.Minimal) !void {
                 // trigger a rebuild on all steps with modified inputs, as well as their
                 // recursive dependants.
                 var caption_buf: [std.Progress.Node.max_name_len]u8 = undefined;
-                const caption = std.mem.print(&caption_buf, "watching {d} directories, {d} processes", .{
+                const caption = mem.print(&caption_buf, "watching {d} directories, {d} processes", .{
                     w.dir_count, countSubProcesses(&maker),
                 }) catch &caption_buf;
                 var debouncing_node = main_progress_node.start(caption, 0);
@@ -1099,7 +1099,7 @@ pub fn main(init: process.Init.Minimal) !void {
             const can_fs_watch = switch (err) {
                 error.AlreadyReported => false,
                 error.FailedButCacheIntact => c: {
-                    if (help_menu) printUsageWithoutConfiguration(&graph, "build.zig compilation failure");
+                    if (help_menu) printUsageWithoutConfiguration(&graph, std.zig.build_zig_basename ++ " compilation failure");
                     break :c true;
                 },
                 error.StdoutWriteFailed => {
@@ -1304,6 +1304,9 @@ fn configure(graph: *Graph, options: ConfigureOptions) ConfigureError!ScannedCon
                 // a `zig build --cache-poison=ignored`.
                 config_man_allocation.hash.add(options.cache_poison == .ignored);
 
+                // Prevents a false positive cache hit when "--build-file" argument is changed.
+                _ = try config_man_allocation.addInputPath(root_build_src_path, .{});
+
                 break :m &config_man_allocation;
             },
             .poisoned => null,
@@ -1361,23 +1364,16 @@ fn configure(graph: *Graph, options: ConfigureOptions) ConfigureError!ScannedCon
 
                 var fetch: Fetch = .{
                     .arena = std.heap.ArenaAllocator.init(gpa),
-                    .location = .{ .relative_path = phantom_package_root },
-                    .location_tok = 0,
-                    .hash_tok = .none,
-                    .name_tok = 0,
+                    .parent = null,
                     .name = "",
-                    .parent_specified_paths = .empty,
-                    .parent_specified_paths_tok = .none,
-                    .parent_specified_version = undefined,
-                    .parent_specified_version_tok = .none,
+                    .location = .{ .relative_path = phantom_package_root },
                     .lazy_status = .eager,
                     .remote_package_root = phantom_package_root,
                     .parent_package_root = phantom_package_root,
-                    .parent_manifest_ast = null,
                     .prog_node = fetch_prog_node,
                     .job_queue = &job_queue,
                     .omit_missing_hash_error = true,
-                    .allow_missing_paths_field = false,
+                    .allow_missing_package_fields = true,
                     .use_latest_commit = false,
 
                     .package_root = undefined,
@@ -1389,6 +1385,7 @@ fn configure(graph: *Graph, options: ConfigureOptions) ConfigureError!ScannedCon
                     .has_build_zig = true,
                     .oom_flag = false,
                     .latest_commit = null,
+                    .selected_projects = .empty,
 
                     .cli_module = build_mod,
                 };
@@ -1451,6 +1448,8 @@ fn configure(graph: *Graph, options: ConfigureOptions) ConfigureError!ScannedCon
                 }
 
                 try validateFingerprints(gpa, &job_queue, &fork_set);
+                try validateVersionSelections(gpa, &job_queue, &fork_set, &fetch, graph.global_cache_root);
+                try validateInstances(&job_queue, &fetch);
 
                 // Create the dependencies.zig file for configurer to
                 // obtain via `@import("@dependencies")`.
@@ -1551,12 +1550,8 @@ fn configure(graph: *Graph, options: ConfigureOptions) ConfigureError!ScannedCon
                         const dep_names = man.dependencies.keys();
                         try mod.deps.ensureUnusedCapacity(arena, @intCast(dep_names.len));
                         for (dep_names, man.dependencies.values()) |name, *dep| {
-                            const dep_digest = Fetch.depDigest(
-                                f.package_root,
-                                graph.global_cache_root,
-                                dep,
-                            ) orelse continue;
-                            const dep_mod = job_queue.table.get(dep_digest).?.cli_module orelse continue;
+                            const selected_hash = f.selectDep(dep) orelse continue;
+                            const dep_mod = job_queue.table.get(selected_hash).?.cli_module orelse continue;
                             const name_cloned = try arena.dupe(u8, name);
                             mod.deps.putAssumeCapacityNoClobber(name_cloned, dep_mod);
                         }
@@ -1650,12 +1645,16 @@ fn configure(graph: *Graph, options: ConfigureOptions) ConfigureError!ScannedCon
         const term = term: {
             const child_node = options.parent_progress_node.start("Run Configure Script", 0);
             defer child_node.end();
+
+            try graph.handleVerbose(null, &graph.environ_map, configure_argv);
+
             var child = process.spawn(io, .{
                 .argv = configure_argv,
                 .stdout = .{ .file = config_tmp_file },
                 .progress_node = child_node,
             }) catch |err| fatal("failed to spawn configure script {q}: {t}", .{ configure_argv[0], err });
             defer child.kill(io);
+
             break :term child.wait(io) catch |err|
                 fatal("failed to wait configure script {q}: {t}", .{ configure_argv[0], err });
         };
@@ -1859,6 +1858,7 @@ fn validateFingerprints(
 
     for (job_queue.table.keys(), job_queue.table.values()) |pkg_hash, fetch| {
         if (!fetch.have_manifest) continue;
+        if (fetch.allow_missing_package_fields) continue; // root package exempt
 
         // Forked packages are exempt since they overide multiple package hashes to have the forked contents.
         const project_id: Package.ProjectId = .init(fetch.manifest.name, fetch.manifest.id);
@@ -1899,6 +1899,129 @@ fn validateFingerprints(
     }
 }
 
+fn validateVersionSelections(
+    gpa: Allocator,
+    job_queue: *const Fetch.JobQueue,
+    fork_set: *const Fetch.JobQueue.ForkSet,
+    root_fetch: *const Fetch,
+    global_cache_root: Cache.Directory,
+) !void {
+    if (!root_fetch.have_manifest) return;
+
+    var validate_pkg_tree: ValidatePkgTree = .{
+        .gpa = gpa,
+        .global_cache_root = global_cache_root,
+        .job_queue = job_queue,
+        .already_traversed = .empty,
+        .fork_set = fork_set,
+        .any_errors = false,
+    };
+    defer validate_pkg_tree.already_traversed.deinit(gpa);
+
+    const names = root_fetch.manifest.dependencies.keys();
+    for (names, root_fetch.manifest.dependencies.values()) |name, *dep| {
+        switch (dep.location) {
+            .url => {
+                const child_hash = if (dep.hash) |h| Package.Hash.fromSlice(h) else null;
+                const selected_hash = root_fetch.selectDep(dep);
+                try validate_pkg_tree.child(name, child_hash, selected_hash);
+            },
+            .path => {
+                const child_hash = Fetch.depDigest(root_fetch.package_root, global_cache_root, dep);
+                try validate_pkg_tree.child(name, child_hash, null);
+            },
+        }
+    }
+
+    if (validate_pkg_tree.any_errors) {
+        log.info("hint: use --print-tree to visualize all package versions and hashes", .{});
+        return error.FailedButCacheIntact;
+    }
+}
+
+const ValidatePkgTree = struct {
+    gpa: Allocator,
+    global_cache_root: Cache.Directory,
+    job_queue: *const Fetch.JobQueue,
+    /// To avoid validating sub-trees multiple times.
+    already_traversed: std.array_hash_map.Auto(Package.Hash, void),
+    fork_set: *const Fetch.JobQueue.ForkSet,
+    any_errors: bool,
+
+    fn child(
+        vpt: *ValidatePkgTree,
+        dep_name: []const u8,
+        opt_pkg_hash: ?Package.Hash,
+        opt_selected_hash: ?Package.Hash,
+    ) !void {
+        const pkg_hash = opt_pkg_hash orelse return;
+        const child_fetch = vpt.job_queue.table.get(opt_selected_hash orelse pkg_hash) orelse return;
+        switch (child_fetch.lazy_status) {
+            .eager, .available => {},
+            .unavailable => return,
+        }
+        if (!child_fetch.have_manifest) return;
+
+        const gop = try vpt.already_traversed.getOrPut(vpt.gpa, pkg_hash);
+        if (gop.found_existing) return;
+
+        // Forked packages are exempt.
+        const project_id: Package.ProjectId = .init(child_fetch.manifest.name, child_fetch.manifest.id);
+        if (!vpt.fork_set.containsAdapted(project_id, @as(Fetch.JobQueue.Fork.Adapter, .{}))) {
+            if (opt_selected_hash) |selected_hash| {
+                const requested_version = pkg_hash.version();
+                const selected_version = selected_hash.version();
+                switch (requested_version.order(selected_version)) {
+                    .lt, .eq => {},
+                    .gt => {
+                        log.err("{s}: selected package {s} fails version requirements of {s}", .{
+                            dep_name, selected_hash.toSlice(), pkg_hash.toSlice(),
+                        });
+                        vpt.any_errors = true;
+                    },
+                }
+            }
+        }
+
+        const names = child_fetch.manifest.dependencies.keys();
+        for (names, child_fetch.manifest.dependencies.values()) |name, *dep| {
+            switch (dep.location) {
+                .url => {
+                    const child_hash = if (dep.hash) |h| Package.Hash.fromSlice(h) else null;
+                    const selected_hash = child_fetch.selectDep(dep);
+                    try vpt.child(name, child_hash, selected_hash);
+                },
+                .path => {
+                    const child_hash = Fetch.depDigest(child_fetch.package_root, vpt.global_cache_root, dep);
+                    try vpt.child(name, child_hash, null);
+                },
+            }
+        }
+    }
+};
+
+fn validateInstances(
+    job_queue: *const Fetch.JobQueue,
+    root_fetch: *const Fetch,
+) error{FailedButCacheIntact}!void {
+    instance: for (job_queue.unversioned.keys()) |pkg_path| {
+        var cur: *const Fetch = root_fetch;
+        var it = mem.splitScalar(u8, pkg_path, '.');
+        while (it.next()) |component| {
+            if (!cur.have_manifest) {
+                log.err("invalid package path: {q}: {s} has no manifest", .{ pkg_path, cur.name });
+                return error.FailedButCacheIntact;
+            }
+            const dep = cur.manifest.dependencies.getPtr(component) orelse {
+                log.err("invalid package path: {q}: {s} has no dependency {q}", .{ pkg_path, cur.name, component });
+                return error.FailedButCacheIntact;
+            };
+            const selected_hash = cur.selectDep(dep) orelse continue :instance;
+            cur = job_queue.table.get(selected_hash) orelse continue :instance;
+        }
+    }
+}
+
 fn printPkgTree(
     terminal: Io.Terminal,
     arena: Allocator,
@@ -1908,6 +2031,16 @@ fn printPkgTree(
     fork_set: *const Fetch.JobQueue.ForkSet,
 ) !void {
     if (!root_fetch.have_manifest) return;
+
+    var print_pkg_tree: PrintPkgTree = .{
+        .terminal = terminal,
+        .arena = arena,
+        .global_cache_root = global_cache_root,
+        .job_queue = job_queue,
+        .already_traversed = .empty,
+        .fork_set = fork_set,
+    };
+
     const names = root_fetch.manifest.dependencies.keys();
     for (names, root_fetch.manifest.dependencies.values(), 0..) |name, *dep, i| {
         var print_node: PrintNode = .{
@@ -1917,87 +2050,119 @@ fn printPkgTree(
         switch (dep.location) {
             .url => {
                 const child_hash = if (dep.hash) |h| Package.Hash.fromSlice(h) else null;
-                try printPkgTreeChild(terminal, arena, global_cache_root, job_queue, &print_node, name, child_hash, fork_set);
+                const selected_hash = root_fetch.selectDep(dep);
+                try print_pkg_tree.child(&print_node, name, child_hash, selected_hash);
             },
             .path => {
                 const child_hash = Fetch.depDigest(root_fetch.package_root, global_cache_root, dep);
-                try printPkgTreeChild(terminal, arena, global_cache_root, job_queue, &print_node, name, child_hash, fork_set);
+                try print_pkg_tree.child(&print_node, name, child_hash, null);
             },
         }
     }
 }
 
-fn printPkgTreeChild(
+const PrintPkgTree = struct {
     terminal: Io.Terminal,
     arena: Allocator,
     global_cache_root: Cache.Directory,
     job_queue: *const Fetch.JobQueue,
-    parent_print_node: *const PrintNode,
-    dep_name: []const u8,
-    opt_pkg_hash: ?Package.Hash,
+    /// To avoid printing sub-trees multiple times.
+    already_traversed: std.array_hash_map.Auto(Package.Hash, void),
     fork_set: *const Fetch.JobQueue.ForkSet,
-) !void {
-    const w = terminal.writer;
-    try parent_print_node.printPrefixedChild(w, terminal.mode);
-    try w.writeAll(dep_name);
 
-    const pkg_hash = opt_pkg_hash orelse {
-        try terminal.setColor(.red);
-        try w.writeAll(" (missing hash)\n");
-        try terminal.setColor(.reset);
-        return;
-    };
-    try terminal.setColor(.dim);
-    try w.print(" {s}", .{pkg_hash.toSlice()});
-    try terminal.setColor(.reset);
-    const child_fetch = job_queue.table.get(pkg_hash) orelse {
-        try terminal.setColor(.red);
-        try w.writeAll(" (fetch failed)\n");
-        try terminal.setColor(.reset);
-        return;
-    };
+    fn child(
+        ppt: *PrintPkgTree,
+        parent_print_node: *const PrintNode,
+        dep_name: []const u8,
+        opt_pkg_hash: ?Package.Hash,
+        opt_selected_hash: ?Package.Hash,
+    ) !void {
+        const terminal = ppt.terminal;
+        const w = terminal.writer;
+        try parent_print_node.printPrefixedChild(w, terminal.mode);
+        try w.writeAll(dep_name);
 
-    switch (child_fetch.lazy_status) {
-        .eager, .available => {},
-        .unavailable => {
-            try terminal.setColor(.yellow);
-            try w.writeAll(" (not fetched)\n");
+        const pkg_hash = opt_pkg_hash orelse {
+            try terminal.setColor(.red);
+            try w.writeAll(" (missing hash)\n");
             try terminal.setColor(.reset);
             return;
-        },
-    }
-    if (!child_fetch.have_manifest) {
-        try w.writeByte('\n');
-        return;
-    }
-
-    const project_id: Package.ProjectId = .init(child_fetch.manifest.name, child_fetch.manifest.id);
-    if (fork_set.getKeyPtrAdapted(project_id, @as(Fetch.JobQueue.Fork.Adapter, .{}))) |fork| {
-        try terminal.setColor(.yellow);
-        try w.print(" (fork: {f})", .{fork.path});
-        try terminal.setColor(.reset);
-    }
-
-    try w.writeByte('\n');
-
-    const names = child_fetch.manifest.dependencies.keys();
-    for (names, child_fetch.manifest.dependencies.values(), 0..) |name, *dep, i| {
-        var print_node: PrintNode = .{
-            .parent = parent_print_node,
-            .last = i == names.len - 1,
         };
-        switch (dep.location) {
-            .url => {
-                const child_hash = if (dep.hash) |h| Package.Hash.fromSlice(h) else null;
-                try printPkgTreeChild(terminal, arena, global_cache_root, job_queue, &print_node, name, child_hash, fork_set);
-            },
-            .path => {
-                const child_hash = Fetch.depDigest(child_fetch.package_root, global_cache_root, dep);
-                try printPkgTreeChild(terminal, arena, global_cache_root, job_queue, &print_node, name, child_hash, fork_set);
+        try terminal.setColor(.dim);
+        try w.print(" {s}", .{pkg_hash.toSlice()});
+        try terminal.setColor(.reset);
+
+        const child_fetch = ppt.job_queue.table.get(opt_selected_hash orelse pkg_hash) orelse {
+            try terminal.setColor(.red);
+            try w.writeAll(" (fetch failed)\n");
+            try terminal.setColor(.reset);
+            return;
+        };
+
+        if (opt_selected_hash) |selected_hash| {
+            if (child_fetch.have_manifest) {
+                const requested_version = pkg_hash.version();
+                const selected_version = selected_hash.version();
+                switch (requested_version.order(selected_version)) {
+                    .eq => {},
+                    .lt => {
+                        try w.print(" (selected: {s})", .{selected_hash.toSlice()});
+                    },
+                    .gt => {
+                        try terminal.setColor(.red);
+                        try w.print(" (selected: {s})", .{selected_hash.toSlice()});
+                        try terminal.setColor(.reset);
+                    },
+                }
+            }
+        }
+
+        switch (child_fetch.lazy_status) {
+            .eager, .available => {},
+            .unavailable => {
+                try terminal.setColor(.yellow);
+                try w.writeAll(" (not fetched)\n");
+                try terminal.setColor(.reset);
+                return;
             },
         }
+        if (!child_fetch.have_manifest) {
+            try w.writeByte('\n');
+            return;
+        }
+
+        const project_id: Package.ProjectId = .init(child_fetch.manifest.name, child_fetch.manifest.id);
+        if (ppt.fork_set.getKeyPtrAdapted(project_id, @as(Fetch.JobQueue.Fork.Adapter, .{}))) |fork| {
+            try terminal.setColor(.yellow);
+            try w.print(" (fork: {f})", .{fork.path});
+            try terminal.setColor(.reset);
+        }
+
+        try w.writeByte('\n');
+
+        const gop = try ppt.already_traversed.getOrPut(ppt.arena, pkg_hash);
+        if (gop.found_existing) return;
+
+        const names = child_fetch.manifest.dependencies.keys();
+        for (names, child_fetch.manifest.dependencies.values(), 0..) |name, *dep, i| {
+            var print_node: PrintNode = .{
+                .parent = parent_print_node,
+                .last = i == names.len - 1,
+            };
+            switch (dep.location) {
+                .url => {
+                    const child_hash = if (dep.hash) |h| Package.Hash.fromSlice(h) else null;
+                    const selected_hash = child_fetch.selectDep(dep);
+                    try ppt.child(&print_node, name, child_hash, selected_hash);
+                },
+                .path => {
+                    const child_hash = Fetch.depDigest(child_fetch.package_root, ppt.global_cache_root, dep);
+                    try ppt.child(&print_node, name, child_hash, null);
+                },
+            }
+        }
     }
-}
+};
 
 fn cmdFetch(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
     const environ_map = &graph.environ_map;
@@ -2005,7 +2170,7 @@ fn cmdFetch(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
     const arena = graph.arena;
 
     const color: Color = Color.settingFromEnvironment(environ_map);
-    var opt_path_or_url: ?[]const u8 = null;
+    var opt_positional_arg: ?[]const u8 = null;
     var override_local_cache_dir: ?[]const u8 = EnvVar.ZIG_LOCAL_CACHE_DIR.get(environ_map);
     var override_pkg_dir: ?[]const u8 = EnvVar.ZIG_LOCAL_PKG_DIR.get(environ_map);
     var debug_hash: bool = false;
@@ -2040,14 +2205,14 @@ fn cmdFetch(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
             } else {
                 fatal("unrecognized parameter: {q}", .{arg});
             }
-        } else if (opt_path_or_url != null) {
+        } else if (opt_positional_arg != null) {
             fatal("unexpected extra parameter: {q}", .{arg});
         } else {
-            opt_path_or_url = arg;
+            opt_positional_arg = arg;
         }
     }
 
-    const path_or_url = opt_path_or_url orelse fatal("missing url or path parameter", .{});
+    const positional_arg = opt_positional_arg orelse fatal("missing url, path, or hash parameter", .{});
 
     var http_client: std.http.Client = .{ .allocator = gpa, .io = io };
     defer http_client.deinit();
@@ -2102,23 +2267,16 @@ fn cmdFetch(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
 
     var fetch: Fetch = .{
         .arena = std.heap.ArenaAllocator.init(gpa),
-        .location = .{ .path_or_url = path_or_url },
-        .location_tok = 0,
-        .hash_tok = .none,
-        .name_tok = 0,
+        .parent = null,
         .name = "",
-        .parent_specified_paths = .empty,
-        .parent_specified_paths_tok = .none,
-        .parent_specified_version = undefined,
-        .parent_specified_version_tok = .none,
+        .location = .{ .cli_arg = positional_arg },
         .lazy_status = .eager,
         .remote_package_root = undefined,
         .parent_package_root = if (build_root_initialized) .{ .root_dir = build_root.directory } else .cwd(),
-        .parent_manifest_ast = null,
         .prog_node = root_prog_node,
         .job_queue = &job_queue,
         .omit_missing_hash_error = true,
-        .allow_missing_paths_field = false,
+        .allow_missing_package_fields = false,
         .use_latest_commit = true,
 
         .package_root = undefined,
@@ -2130,6 +2288,7 @@ fn cmdFetch(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
         .has_build_zig = false,
         .oom_flag = false,
         .latest_commit = null,
+        .selected_projects = .empty,
 
         .cli_module = null,
     };
@@ -2185,18 +2344,18 @@ fn cmdFetch(gpa: Allocator, graph: *Graph, args: []const []const u8) !void {
     var fixups: std.zig.Ast.Render.Fixups = .{};
     defer fixups.deinit(gpa);
 
-    var saved_path_or_url = path_or_url;
+    var saved_path_or_url = positional_arg;
 
     if (fetch.latest_commit) |latest_commit| resolved: {
         const latest_commit_hex = try arena.print("{f}", .{latest_commit});
 
-        var uri = try std.Uri.parse(path_or_url);
+        var uri = try std.Uri.parse(positional_arg);
 
         if (uri.fragment) |fragment| {
             const target_ref = try fragment.toRawMaybeAlloc(arena);
 
             // the refspec may already be fully resolved
-            if (std.mem.eql(u8, target_ref, latest_commit_hex)) break :resolved;
+            if (mem.eql(u8, target_ref, latest_commit_hex)) break :resolved;
 
             log.info("resolved ref {q} to commit {s}", .{ target_ref, latest_commit_hex });
 
@@ -2386,18 +2545,24 @@ const usage_cache_cat =
 const usage_fetch =
     \\Usage: zig fetch [options] <url>
     \\Usage: zig fetch [options] <path>
+    \\Usage: zig fetch [options] <hash>
     \\
     \\    Copy a package into the global cache and print its hash.
+    \\
     \\    <url> must point to one of the following:
     \\      - A git+http / git+https server for the package
     \\      - A tarball file (with or without compression) containing
     \\        package source
     \\      - A git bundle file containing package source
     \\
+    \\    When <hash> is provided, the package is fetched from the global
+    \\    cache only.
+    \\
     \\Examples:
     \\
     \\  zig fetch --save git+https://example.com/andrewrk/fun-example-tool.git
     \\  zig fetch --save https://example.com/andrewrk/fun-example-tool/archive/refs/heads/master.tar.gz
+    \\  zig fetch .
     \\
     \\Options:
     \\  -h, --help                    Print this help and exit
@@ -3729,11 +3894,11 @@ pub fn printErrorMessages(
         try stderr.setColor(.red);
         try writer.writeAll("error:");
         try stderr.setColor(.reset);
-        if (std.mem.findScalar(u8, msg, '\n') == null) {
+        if (mem.findScalar(u8, msg, '\n') == null) {
             try writer.print(" {s}\n", .{msg});
         } else switch (multiline_errors) {
             .indent => {
-                var it = std.mem.splitScalar(u8, msg, '\n');
+                var it = mem.splitScalar(u8, msg, '\n');
                 try writer.print(" {s}\n", .{it.first()});
                 while (it.next()) |line| {
                     try writer.print("       {s}\n", .{line});
@@ -3878,6 +4043,9 @@ fn walkGeneratedFiles(
         .update_source_files,
         => {},
 
+        .archive => |archive| {
+            walkGeneratedFilesOne(context, archive.generated_file);
+        },
         .compile => |compile| {
             walkGeneratedFilesOne(context, compile.emit_directory.value);
             walkGeneratedFilesOne(context, compile.generated_docs.value);
@@ -4468,7 +4636,9 @@ fn findBuildRoot(arena: Allocator, io: Io, options: FindBuildRootOptions) FindBu
         if (Io.Dir.cwd().access(io, joined_path, .{})) |_| {
             const dir = if (dirname) |d|
                 Io.Dir.cwd().openDir(io, d, .{}) catch |err| {
-                    fatal("unable to open directory while searching for build.zig file, {q}: {t}", .{ d, err });
+                    fatal("unable to open directory while searching for {s} file, {q}: {t}", .{
+                        std.zig.build_zig_basename, d, err,
+                    });
                 }
             else
                 Io.Dir.cwd();
@@ -4485,12 +4655,16 @@ fn findBuildRoot(arena: Allocator, io: Io, options: FindBuildRootOptions) FindBu
                 dirname = Dir.path.dirname(dirname orelse options.cwd_path) orelse {
                     log.info("initialize {s} template file with \"zig init\"", .{std.zig.build_zig_basename});
                     log.info("see \"zig --help\" for more options", .{});
-                    log.err("no build.zig file found, in the current directory or any parent directories", .{});
+                    log.err("no {s} file found, in the current directory or any parent directories", .{
+                        std.zig.build_zig_basename,
+                    });
                     return error.BuildZigNotFound;
                 };
                 continue;
             },
-            else => |e| fatal("accessing {q} while searching for build.zig file failed: {t}", .{ joined_path, e }),
+            else => |e| fatal("accessing {q} while searching for {s} file failed: {t}", .{
+                joined_path, std.zig.build_zig_basename, e,
+            }),
         }
     }
 }
@@ -4723,15 +4897,15 @@ const Templates = struct {
             if (contents[i] == '_' or contents[i] == '.') {
                 // Both '_' and '.' are allowed because depending on the context
                 // one prefix will be valid, while the other might not.
-                if (std.mem.startsWith(u8, contents[i + 1 ..], "NAME")) {
+                if (mem.startsWith(u8, contents[i + 1 ..], "NAME")) {
                     try templates.buffer.appendSlice(gpa, root_name);
                     i += "_NAME".len;
                     continue;
-                } else if (std.mem.startsWith(u8, contents[i + 1 ..], "FINGERPRINT")) {
+                } else if (mem.startsWith(u8, contents[i + 1 ..], "FINGERPRINT")) {
                     try templates.buffer.print(gpa, "0x{x}", .{fingerprint.int()});
                     i += "_FINGERPRINT".len;
                     continue;
-                } else if (std.mem.startsWith(u8, contents[i + 1 ..], "ZIGVER")) {
+                } else if (mem.startsWith(u8, contents[i + 1 ..], "ZIGVER")) {
                     try templates.buffer.appendSlice(gpa, builtin.zig_version_string);
                     i += "_ZIGVER".len;
                     continue;

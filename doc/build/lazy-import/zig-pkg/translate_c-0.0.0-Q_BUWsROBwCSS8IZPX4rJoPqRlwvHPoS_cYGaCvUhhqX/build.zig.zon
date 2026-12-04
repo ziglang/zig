@@ -1,0 +1,9 @@
+.{
+    .name = .translate_c,
+    .fingerprint = 0x1c84f6458d952d20,
+    .version = "0.0.0",
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+    },
+}
