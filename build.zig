@@ -232,7 +232,6 @@ pub fn build(b: *std.Build) !void {
     // https://codeberg.org/ziglang/zig/issues/32173
     exe.entitlements = if (entitlements) |p| .{ .cwd_relative = p } else null;
     exe.use_new_linker = b.option(bool, "new-linker", "Use the new linker");
-    exe.build_id = b.option(std.zig.BuildId, "build-id", "Embed a build ID in the compiler binary");
 
     const use_llvm = b.option(bool, "use-llvm", "Use the llvm backend");
     exe.use_llvm = use_llvm;
