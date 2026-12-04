@@ -6120,6 +6120,23 @@ fn airShuffleOne(fg: *FuncGen, inst: Air.Inst.Index) Allocator.Error!Builder.Val
 
     const operand = try fg.resolveInst(unwrapped.operand);
     const mask = unwrapped.mask;
+    if (isByRef(unwrapped.result_ty, zcu)) {
+        const elem_ty = unwrapped.result_ty.childType(zcu);
+        const elem_size = elem_ty.abiSize(zcu);
+        const result_ptr = try fg.buildZigAlloca(unwrapped.result_ty, .none);
+        for (mask, 0..) |mask_elem, elem_index| {
+            const llvm_elem = switch (mask_elem.unwrap()) {
+                .elem => |idx| try fg.ptraddConst(operand, idx * elem_size),
+                .value => |val| if (Value.fromInterned(val).isUndef(zcu))
+                    continue
+                else
+                    (try fg.resolveValue(.fromInterned(val))).toValue(),
+            };
+            const elem_ptr = try fg.ptraddConst(result_ptr, elem_index * elem_size);
+            try fg.store(elem_ptr, .none, llvm_elem, elem_ty, .normal);
+        }
+        return result_ptr;
+    }
     const operand_ty = fg.typeOf(unwrapped.operand);
     const llvm_operand_ty = try o.lowerType(operand_ty, .as_value);
     const llvm_result_ty = try o.lowerType(unwrapped.result_ty, .as_value);
@@ -6225,6 +6242,23 @@ fn airShuffleTwo(fg: *FuncGen, inst: Air.Inst.Index) Allocator.Error!Builder.Val
     const unwrapped = fg.air.unwrapShuffleTwo(zcu, inst);
 
     const mask = unwrapped.mask;
+    if (isByRef(unwrapped.result_ty, zcu)) {
+        const operand_a = try fg.resolveInst(unwrapped.operand_a);
+        const operand_b = try fg.resolveInst(unwrapped.operand_b);
+        const elem_ty = unwrapped.result_ty.childType(zcu);
+        const elem_size = elem_ty.abiSize(zcu);
+        const result_ptr = try fg.buildZigAlloca(unwrapped.result_ty, .none);
+        for (mask, 0..) |mask_elem, elem_index| {
+            const llvm_elem = switch (mask_elem.unwrap()) {
+                .a_elem => |idx| try fg.ptraddConst(operand_a, idx * elem_size),
+                .b_elem => |idx| try fg.ptraddConst(operand_b, idx * elem_size),
+                .undef => continue,
+            };
+            const elem_ptr = try fg.ptraddConst(result_ptr, elem_index * elem_size);
+            try fg.store(elem_ptr, .none, llvm_elem, elem_ty, .normal);
+        }
+        return result_ptr;
+    }
     const llvm_elem_ty = try o.lowerType(unwrapped.result_ty.childType(zcu), .as_value);
     const llvm_mask_ty = try o.builder.vectorType(.normal, @intCast(mask.len), .i32);
     const llvm_poison_mask_elem = try o.builder.poisonConst(.i32);
