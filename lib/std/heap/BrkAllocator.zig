@@ -79,8 +79,7 @@ fn alloc(ctx: *anyopaque, len: usize, alignment: Alignment, return_address: usiz
         };
         return @ptrFromInt(addr);
     }
-    const bigpages_needed = bigPagesNeeded(actual_len);
-    return @ptrFromInt(allocBigPages(bigpages_needed));
+    return @ptrFromInt(allocBigPages(bigPagesNeeded(@max(len, alignment.toByteUnits()))));
 }
 
 fn resize(
@@ -99,13 +98,14 @@ fn resize(
     const new_actual_len = @max(new_len +| @sizeOf(usize), buf_align);
     const old_small_slot_size = math.ceilPowerOfTwoAssert(usize, old_actual_len);
     const old_small_class = math.log2(old_small_slot_size) - min_class;
+    const new_small_slot_size = math.ceilPowerOfTwo(usize, new_actual_len) catch return false;
     if (old_small_class < size_class_count) {
-        const new_small_slot_size = math.ceilPowerOfTwo(usize, new_actual_len) catch return false;
         return old_small_slot_size == new_small_slot_size;
     } else {
-        const old_bigpages_needed = bigPagesNeeded(old_actual_len);
+        if (new_small_slot_size < bigpage_size) return false;
+        const old_bigpages_needed = bigPagesNeeded(@max(buf.len, buf_align));
         const old_big_slot_pages = math.ceilPowerOfTwoAssert(usize, old_bigpages_needed);
-        const new_bigpages_needed = bigPagesNeeded(new_actual_len);
+        const new_bigpages_needed = bigPagesNeeded(@max(new_len, buf_align));
         const new_big_slot_pages = math.ceilPowerOfTwo(usize, new_bigpages_needed) catch return false;
         return old_big_slot_pages == new_big_slot_pages;
     }
@@ -139,7 +139,7 @@ fn free(
         node.* = global.frees[class];
         global.frees[class] = addr;
     } else {
-        const bigpages_needed = bigPagesNeeded(actual_len);
+        const bigpages_needed = bigPagesNeeded(@max(buf.len, buf_align));
         const pow2_pages = math.ceilPowerOfTwoAssert(usize, bigpages_needed);
         const big_slot_size_bytes = pow2_pages * bigpage_size;
         const node: *usize = @ptrFromInt(addr + (big_slot_size_bytes - @sizeOf(usize)));
@@ -150,7 +150,7 @@ fn free(
 }
 
 inline fn bigPagesNeeded(byte_count: usize) usize {
-    return (byte_count + (bigpage_size + (@sizeOf(usize) - 1))) / bigpage_size;
+    return (byte_count + (bigpage_size - 1)) / bigpage_size;
 }
 
 fn allocBigPages(n: usize) usize {
@@ -277,8 +277,6 @@ test "shrink" {
 }
 
 test "large object - grow" {
-    if (builtin.os.tag == .linux) return error.SkipZigTest;
-
     var slice1 = try test_ally.alloc(u8, bigpage_size * 2 - 20);
     defer test_ally.free(slice1);
 
@@ -345,4 +343,10 @@ test "objects of size 1024 and 2048" {
 test "standard allocator tests" {
     try std.heap.testAllocator(test_ally);
     try std.heap.testAllocatorAligned(test_ally);
+}
+
+test "large object - do not shrink into a small size class" {
+    const slice = try test_ally.alloc(u8, bigpage_size / 2 + 1);
+    defer test_ally.free(slice);
+    try std.testing.expect(!test_ally.resize(slice, 1));
 }

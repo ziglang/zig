@@ -75,6 +75,11 @@ static void renderExpr(FILE *out, struct InputStream *in) {
 
 static const uint32_t big_endian = 0xff000000;
 
+// The number of 64 KiB pages that will be preallocated at startup for linear
+// memory in the generated code. This should be comfortably below 2 GiB in order
+// for 32-bit hosts to work reliably.
+static const uint32_t memory_pages = 22000;
+
 int main(int argc, char **argv) {
     if (argc != 3 && argc != 4) {
         fprintf(stderr, "usage: %s <in.wasm.zst> <out.c> [endian]\n", argv[0]);
@@ -112,6 +117,7 @@ int main(int argc, char **argv) {
     fputs("#include <float.h>\n"
           "#include <math.h>\n"
           "#include <stdint.h>\n"
+          "#include <stdio.h>\n"
           "#include <stdlib.h>\n"
           "#include <string.h>\n"
           "\n"
@@ -315,22 +321,25 @@ int main(int argc, char **argv) {
           "    return (uint64_t)src;\n"
           "}\n"
           "\n"
-          "static uint32_t memory_grow(uint8_t **m, uint32_t *p, uint32_t *c, uint32_t n) {\n"
-          "    uint32_t r = *p;\n"
-          "    uint32_t new_p = r + n;\n"
-          "    if (new_p > UINT32_C(0xFFFF)) return UINT32_C(0xFFFFFFFF);\n"
-          "    uint8_t *new_m = *m;\n"
-          "    uint32_t new_c = *c;\n"
-          "    if (new_c < new_p) {\n"
-          "        do new_c += new_c / 2 + 8; while (new_c < new_p);\n"
-          "        if (new_c > UINT32_C(0xFFFF)) new_c = UINT32_C(0xFFFF);\n"
-          "        new_m = realloc(new_m, new_c << 16);\n"
-          "        if (new_m == NULL) return UINT32_C(0xFFFFFFFF);\n"
-          "        *m = new_m;\n"
-          "        *c = new_c;\n"
+          "static void memory_create(uint8_t **m, uint32_t *p, uint32_t *c, uint32_t min, uint32_t max) {\n"
+          "    *m = malloc(max << 16);\n"
+          "    if (*m == NULL) {\n"
+          "        fprintf(stderr, \"error: unable to allocate %u MiB of linear memory\\n\", max >> 4);\n"
+          "        abort();\n"
           "    }\n"
-          "    *p = new_p;\n"
-          "    memset(&new_m[r << 16], 0, n << 16);\n"
+          "    memset(*m, 0, min << 16);\n"
+          "    *p = min;\n"
+          "    *c = max;\n"
+          "}\n"
+          "\n"
+          "static uint32_t memory_grow(uint8_t *m, uint32_t *p, uint32_t c, uint32_t n) {\n"
+          "    uint32_t r = *p;\n"
+          "    if (n > c - r) {\n"
+          "        fprintf(stderr, \"error: linear memory limit of %u MiB exceeded\\n\", c >> 4);\n"
+          "        abort();\n"
+          "    }\n"
+          "    memset(&m[r << 16], 0, n << 16);\n"
+          "    *p = r + n;\n"
           "    return r;\n"
           "}\n"
           "\n"
@@ -1418,7 +1427,7 @@ int main(int argc, char **argv) {
                         if (unreachable_depth == 0) {
                             uint32_t pages = FuncGen_stackPop(&fg);
                             FuncGen_stackPush(&fg, out, WasmValType_i32);
-                            fprintf(out, "memory_grow(&m%" PRIu32 ", &p%" PRIu32 ", &c%" PRIu32
+                            fprintf(out, "memory_grow(m%" PRIu32 ", &p%" PRIu32 ", c%" PRIu32
                                     ", l%" PRIu32 ");\n", mem_idx, mem_idx, mem_idx, pages);
                         }
                         break;
@@ -2259,11 +2268,11 @@ int main(int argc, char **argv) {
     {
         uint32_t len = InputStream_readLeb128_u32(&in);
         fputs("static void init_data(void) {\n", out);
-        for (uint32_t i = 0; i < mems_len; i += 1)
-            fprintf(out, " p%" PRIu32 " = UINT32_C(%" PRIu32 ");\n"
-                    " c%" PRIu32 " = p%" PRIu32 ";\n"
-                    " m%" PRIu32 " = calloc(c%" PRIu32 ", UINT32_C(1) << 16);\n",
-                    i, mems[i].limits.min, i, i, i, i);
+        for (uint32_t i = 0; i < mems_len; i += 1) {
+            if (memory_pages < mems[i].limits.min) panic("memory_pages is too small");
+            fprintf(out, " memory_create(&m%" PRIu32 ", &p%" PRIu32 ", &c%" PRIu32 ", UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 "));\n",
+                    i, i, i, mems[i].limits.min, memory_pages);
+        }
         for (uint32_t segment_i = 0; segment_i < len; segment_i += 1) {
             uint32_t mem_idx;
             switch (InputStream_readLeb128_u32(&in)) {

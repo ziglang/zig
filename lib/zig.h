@@ -414,6 +414,12 @@
 #define zig_gnuc_asm
 #endif
 
+#if defined(zig_gcc) && defined(zig_arm)
+#define zig_arm_syntax_unified "\t.syntax unified\n"
+#else
+#define zig_arm_syntax_unified ""
+#endif
+
 #if zig_has_builtin(trap)
 #define zig_trap() __builtin_trap()
 #elif defined(zig_msvc)
