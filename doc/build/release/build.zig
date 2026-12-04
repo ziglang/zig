@@ -9,25 +9,29 @@ const targets: []const std.Target.Query = &.{
 
 pub fn build(b: *std.Build) !void {
     for (targets) |t| {
-        const exe = b.addExecutable(.{
-            .name = "hello",
-            .root_module = b.createModule(.{
-                .root_source_file = b.path("hello.zig"),
-                .target = b.resolveTargetQuery(t),
-                .optimize = .ReleaseSafe,
-            }),
-        });
-
-        const target_output = b.addInstallArtifact(exe, .{
-            .dest_dir = .{
-                .override = .{
-                    .custom = try t.zigTriple(b.allocator),
-                },
-            },
-        });
-
-        b.getInstallStep().dependOn(&target_output.step);
+        try buildForTarget(b.createNamespace(), t);
     }
+}
+
+fn buildForTarget(b: *std.Build, t: std.Target.Query) !void {
+    const exe = b.addExecutable(.{
+        .name = "hello",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("hello.zig"),
+            .target = b.resolveTargetQuery(t),
+            .optimize = .ReleaseSafe,
+        }),
+    });
+
+    const target_output = b.addInstallArtifact(exe, .{
+        .dest_dir = .{
+            .override = .{
+                .custom = try t.zigTriple(b.allocator),
+            },
+        },
+    });
+
+    b.getInstallStep().dependOn(&target_output.step);
 }
 
 // build=succeed

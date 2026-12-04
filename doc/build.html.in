@@ -1151,7 +1151,7 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
     {#code|namespacing/build.zig#}
     <p>Examples of when this conflict resolution strategy is appropriate:</p>
     <ul>
-      <li>Creating multiple builds of the same application for different targets.</li>
+      <li>{#link|Building for multiple targets to make a release#}</li>
       <li>Testing against multiple different versions of a dependency.</li>
     </ul>
     {#header_close#}
@@ -1357,7 +1357,7 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
 
 
     {#header_open|Recipes#}
-    {#header_open|Build for multiple targets to make a release#}
+    {#header_open|Building for multiple targets to make a release#}
     <p>In this example we change some defaults when creating an {#link|InstallArtifact#} step in
     order to put the build for each target into a separate subdirectory inside the install path.</p>
     {#code|release/build.zig#}
@@ -1377,6 +1377,9 @@ $ tree zig-out
     ├── hello.exe
     └── hello.pdb
     {#end_shell_samp#}
+    <p>In this example, we use {#syntax#}b.createNamespace(){#endsyntax#} in case
+    {#syntax#}buildForTarget{#endsyntax#} wants to instantiate the same dependency multiple times with
+    different target options, thereby doing {#link|Conflict Resolution via Namespacing#}.</p>
     {#header_close#}
 
     {#header_open|Walking a directory during configuration#}
