@@ -1,0 +1,14 @@
+.{
+    .name = .example,
+    .fingerprint = 0x6eec9b9f41616d54,
+    .dependencies = .{
+        // The name on the following line is passed to the lazyImport function.
+        .translate_c = .{
+            .url = "http://example.com/translate-c-0.0.0.tar.gz",
+            .hash = "translate_c-0.0.0-Q_BUWsROBwCSS8IZPX4rJoPqRlwvHPoS_cYGaCvUhhqX",
+            .lazy = true,
+        },
+    },
+}
+
+// syntax

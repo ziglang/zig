@@ -881,17 +881,24 @@ update-protocol<span class="sgr-32m"> success</span>
     {#header_close#}
 
     {#header_open|Importing Configuration Logic#}
-    <p>After {#link|Adding a Dependency#}, any {#syntax#}pub{#endsyntax#} declarations from
+    <p>After {#link|Adding a Dependency#}, any {#syntax#}pub{#endsyntax#} declarations of
     <code>build.zig</code> are exposed to depending packages via direct
-    {#syntax#}@import{#endsyntax#}.</p>
-    <p>{#link|Lazy Dependencies#} may be imported via {#syntax#}std.Build.lazyImport{#endsyntax#}.</p>
-    <p>When providing functions to help the calling package with configuration, be sure to accept the
-    caller's {#syntax#}*Build{#endsyntax#} and perform configuration there rather than one's own
-    {#syntax#}*Build{#endsyntax#} object. For example, if the helper function will call
-    {#syntax#}std.Build.addRunArtifact{#endsyntax#}, then the {#link|Run#} step should be attached
-    to the caller's package configuration. This is because the dependency's configuration will have
-    already completed and is therefore closed and read-only. It is the caller's configuration which is
-    in the process of being completed.</p>
+    {#syntax#}@import{#endsyntax#}. As opposed to {#link|Modules#}, these are imported in
+    <code>build.zig</code> itself and meant to help set up the build graph.</p>
+    <p>When providing such API, be sure to accept the caller's {#syntax#}*Build{#endsyntax#} and
+    perform configuration there rather than one's own {#syntax#}*Build{#endsyntax#} object. For
+    example, if the helper function will call {#syntax#}std.Build.addRunArtifact{#endsyntax#}, then
+    the {#link|Run#} step should be attached to the caller's package configuration. This is because
+    the dependency's configuration will have already completed and is therefore closed and
+    read-only. It is the caller's configuration which is in the process of being completed.</p>
+    <p>{#link|Importing a Lazy Dependency#} is possible.</p>
+    {#header_close#}
+
+    {#header_open|Importing a Lazy Dependency#}
+    <p>{#link|Importing Configuration Logic#} is also possible for {#link|Lazy Dependencies#} via
+    the {#syntax#}std.Build.lazyImport{#endsyntax#} function.</p>
+    {#code|lazy-import/build.zig.zon#}
+    {#code|lazy-import/build.zig#}
     {#header_close#}
 
     {#header_open|Package Storage#}
@@ -1035,6 +1042,7 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
     need to be fetched, and if so, restarts the configuration phase after fetching them.</p>
     <p>See the API documentation for the related functions for more details about the respective
     {#syntax#}std.Build{#endsyntax#} functions.</p>
+    {#see_also|Importing a Lazy Dependency#}
     {#header_close#}
 
     {#header_open|Forking#}
