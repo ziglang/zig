@@ -1402,9 +1402,9 @@ $ tree zig-out
   </ul>
   <p>Tracking issues for other archive formats:</p>
   <ul>
-    <li><a href="TODO">zip</a></li>
-    <li><a href="TODO">xz</a></li>
-    <li><a href="TODO">zstd</a></li>
+    <li><a href="https://codeberg.org/ziglang/zig/issues/37536">zip</a></li>
+    <li><a href="https://codeberg.org/ziglang/zig/issues/37881">xz</a></li>
+    <li><a href="https://codeberg.org/ziglang/zig/issues/37882">zstd</a></li>
   </ul>
   <p>Usage examples:</p>
   <ul>
