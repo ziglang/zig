@@ -4794,11 +4794,14 @@ fn confPathDepToCachePath(
             .root_dir = graph.global_cache_root,
             .sub_path = sub_path,
         },
-        .build_root => .{
-            .root_dir = graph.build_root_directory,
-            .sub_path = switch (path_dep.pkg.unwrap().?) {
-                .root => sub_path,
-                else => |index| try Dir.path.join(arena, &.{ index.get(c).?.root_path.slice(c), sub_path }),
+        .build_root => switch (path_dep.pkg.unwrap().?) {
+            .root => .{
+                .root_dir = graph.build_root_directory,
+                .sub_path = sub_path,
+            },
+            else => |index| .{
+                .root_dir = .cwd(),
+                .sub_path = try Dir.path.join(arena, &.{ index.get(c).?.root_path.slice(c), sub_path }),
             },
         },
         .zig_exe => {
