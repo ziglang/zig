@@ -4826,7 +4826,7 @@ fn childKill(userdata: ?*anyopaque, child: *process.Child) void {
     defer ev.childCleanup(child);
 
     const pid = child.id.?;
-    while (true) switch (linux.errno(linux.kill(pid, .TERM))) {
+    while (true) switch (linux.errno(linux.kill(pid, .KILL))) {
         .SUCCESS => break,
         .INTR => {},
         .PERM => return,

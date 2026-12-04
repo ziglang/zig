@@ -15931,7 +15931,7 @@ fn childKillPosix(child: *process.Child) !void {
 
     const pid = child.id.?;
 
-    while (true) switch (posix.errno(posix.system.kill(pid, .TERM))) {
+    while (true) switch (posix.errno(posix.system.kill(pid, .KILL))) {
         .SUCCESS => break,
         .INTR => continue,
         .PERM => return error.PermissionDenied,
