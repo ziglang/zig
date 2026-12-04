@@ -40,7 +40,7 @@ pub const Style = union(enum) {
     /// False, null, 0, and the empty string are considered falsy. All other values are considered
     /// truthy.
     cmake: std.Build.LazyPath,
-    /// The CMAKE configure header format.
+    /// The meson configure header format.
     ///
     /// - Replaces `@VAR@` with `value`
     /// - Replaces `#mesondefine VAR` with `#define VAR value`.

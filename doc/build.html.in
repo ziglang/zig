@@ -644,7 +644,7 @@ th pre code {
   caching the build configuration, giving up the possibility of skipping configuration phase and
   thereby avoiding any cache related bugs within the <code>build.zig</code> logic.</p>
   <p>The preferred alternative to doing uncacheable things inside <code>build.zig</code> logic is to
-  {#link|Compile a tool from source and then run it#}.</p>
+  {#link|Compiling a Tool from Source and Running It#}.</p>
   {#header_close#}
   {#header_close#}
   {#header_close#}
@@ -685,7 +685,7 @@ $ cat zig-out/word.txt
   <code>jq</code> invocation.</p>
   {#header_close#}
 
-  {#header_open|Running the Project's Tools#}
+  {#header_open|Compiling a Tool from Source and Running It#}
   <p>This version of hello world expects to find a <code>word.txt</code> file in the same path,
   and we want to produce it at build-time by invoking a Zig program on a JSON file.</p>
   <p><strong><code>words.json</code></strong></p>
@@ -1270,6 +1270,7 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
     {#link|Top Level Field: version#} in a new commit. In this example it would be <code>2.1.1-dev</code>.</li>
   </ol>
   {#header_close#}
+  {#header_close#}
 
   {#header_open|Packaging Third Party Projects#}
   <p>When all of a project's dependencies can be provided by the Zig build system, it makes it
@@ -1303,6 +1304,10 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
   the build package for zlib <code>1.3.2</code>, the suggested initial release version
   would be <code>1.0.0+1.3.2</code>. The main version number would track changes to the build
   script itself, and would get bumped accordingly when switching to a newer upstream version.</p>
+  {#header_open|Producing C Header Files Based on Build Options#}
+  <p>When the project generates C header files (.h
+  files) based on configuration options, the {#link|ConfigHeader#} step may be used to get the same effect.</p>
+  <p>TODO example of doing this</p>
   {#header_close#}
   {#header_close#}
 
@@ -1432,10 +1437,6 @@ $ tree zig-out
   <p>TODO documentation</p>
   {#header_close#}
 
-  {#header_open|Compile a tool from source and then run it#}
-  <p>TODO documentation</p>
-  {#header_close#}
-
   {#header_close#}
 
   {#header_open|Step Reference#}
@@ -1461,15 +1462,50 @@ $ tree zig-out
   {#header_close#}
 
   {#header_open|Compile#}
-  <p>TODO documentation</p>
+  <p><a href="./std/#std.Build.Step.Compile">API Documentation</a></p>
+  <p>Invokes the Zig compiler in the manner of <code>zig build-exe</code>, <code>zig
+  build-lib</code>, <code>zig build-obj</code>, or <code>zig test-obj</code>.</p>
+  <p>Usage examples:</p>
+  <ul>
+    <li>{#link|Simple Executable#}</li>
+    <li>{#link|Static Library#}</li>
+    <li>{#link|Dynamic Library#}</li>
+    <li>{#link|Depending on a Library#}</li>
+    <li>{#link|Adding a Convenience Step for Running the Application#}</li>
+    <li>{#link|User-Provided Options#}</li>
+    <li>{#link|Standard Configuration Options#}</li>
+    <li>{#link|Conditional Compilation#}</li>
+    <li>{#link|Compiling a Tool from Source and Running It#}</li>
+    <li>{#link|Producing Assets for @embedFile#}</li>
+    <li>{#link|Generating Zig Source Code#}</li>
+    <li>{#link|Dealing With One or More Generated Files#}</li>
+    <li>{#link|Building for multiple targets to make a release#}</li>
+  </ul>
   {#header_close#}
 
   {#header_open|ConfigHeader#}
-  <p>TODO documentation</p>
+  <p><a href="./std/#std.Build.Step.ConfigHeader">API Documentation</a></p>
+  <p>Performs template subsitution logic of other common build systems. Commonly used to produce
+  <code>.h</code> files from <code>.h.in</code> files when {#link|Packaging Third Party Projects#}.</p>
+  <p>Supported styles:</p>
+  <ul>
+    <li>autotools configure formats</li>
+    <li>cmake configure header format</li>
+    <li>meson configure header format</li>
+    <li>blank (start from an empty file)</li>
+    <li>nasm (emits all variables as defines)</li>
+  </ul>
+  <p>Usage examples:</p>
+  <ul>
+    <li>{#link|Producing C Header Files Based on Build Options#}</li>
+  </ul>
   {#header_close#}
 
   {#header_open|Fail#}
-  <p>TODO documentation</p>
+  <p><a href="./std/#std.Build.Step.Fail">API Documentation</a></p>
+  <p>A simple build step that fails {#link|during the make phase|Configuration Phase vs Make Phase#}
+  with the provided message.</p>
+  {#code|fail/build.zig#}
   {#header_close#}
 
   {#header_open|FindProgram#}
