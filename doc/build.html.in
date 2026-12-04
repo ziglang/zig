@@ -1320,11 +1320,24 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
     {#header_close#}
 
     {#header_open|Time Report#}
-    <p>TODO documentation</p>
+    <p>Pass <code>--time-report</code> to <code>zig build</code> for a detailed breakdown of where
+    all the time was spent during {#link|Compile#} steps.</p>
+    <p>This automatically enables the {#link|Web Interface#}.</p>
     {#header_close#}
 
     {#header_open|Fuzzing#}
-    <p>TODO documentation</p>
+    <p>Fuzzing is automatic property-based testing using a genetic algorithm to seek code
+    coverage and thereby find useful test inputs.</p>
+    <p>Pass <code>--fuzz</code> for <strong>continuous mode</strong> and <code>--fuzz=&lt;limit&gt;</code>
+    for <strong>limited mode</strong>. The limit argument supports an optional 'K', 'M', or 'G' suffix
+    (e.g. "10K"). Continuous mode automatically enables the {#link|Web Interface#}.</p>
+    <p>It is highly recommended to use <code>safe</code> optimization mode when fuzz testing,
+    because you want bugs to trip assertions, but you also want the code to run fast to give more
+    chances for the genetic algorithm to stumble upon interesting inputs.</p>
+    <p>TODO example of using the fuzz test API when making a unit test</p>
+    <p>TODO explain the concept of oracles</p>
+    <p>TODO explain the concept of smiths and show the smith API</p>
+    <p>Fuzzing is currently <strong>experimental</strong>.</p>
     {#header_close#}
     {#header_close#}
 
