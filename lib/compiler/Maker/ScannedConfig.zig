@@ -381,8 +381,8 @@ const general_usage =
     \\                               limit to the max number of iterations. The argument supports
     \\                               an optional 'K', 'M', or 'G' suffix (e.g. "10K"). Implies
     \\                               "--webui" when no limit is specified.
-    \\  --time-report                Force full rebuild and provide detailed information on
-    \\                               compilation time of Zig source code (implies "--webui")
+    \\  --time-report                Provide detailed information on compilation time of Zig source code
+    \\                               (implies "--webui")
     \\  -fincremental                Enable incremental compilation
     \\  -fno-incremental             Disable incremental compilation
     \\  --configure                  Exit after the configuration phase

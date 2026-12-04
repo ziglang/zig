@@ -1260,7 +1260,7 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
     {#header_close#}
     {#header_close#}
 
-
+    {#header_open|Tooling#}
     {#header_open|File System Watching#}
     <p>Pass <code>--watch</code> to <code>zig build</code> to enable file system watching. This
     causes the build system to stay running indefinitely until killed with Ctrl+C. During that time,
@@ -1313,11 +1313,19 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
     {#header_close#}
 
     {#header_open|Web Interface#}
+    <p>Pass <code>--webui</code> to <code>zig build</code> to enable the web interface, optionaolly
+    providing a specific IP address.</p>
+    <p>Provides a live, interactive view of the state of the build pipeline.</p>
+    <p>This {#link|Fuzzing#} and {#link|Time Report#} user interface.</p>
+    {#header_close#}
+
+    {#header_open|Time Report#}
     <p>TODO documentation</p>
     {#header_close#}
 
     {#header_open|Fuzzing#}
     <p>TODO documentation</p>
+    {#header_close#}
     {#header_close#}
 
     {#header_open|Build Server Protocol#}
