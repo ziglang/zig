@@ -1342,7 +1342,17 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
     {#header_close#}
 
     {#header_open|Build Server Protocol#}
-    <p>TODO documentation</p>
+    <p>Advanced users, such as text editors, can run <code>zig build</code> in a child process and
+    pass <code>--listen=-</code> to enable the build server protocol in order to monitor and manage
+    build system state via stdin and stdout.</p>
+    <p>The protocol is documented in {#syntax#}std.zig.Server{#endsyntax#}.</p>
+    <p><strong>The build server protocol is not yet complete</strong>. When it reaches completion, the various
+    {#link|Tooling#} will be <a href="https://codeberg.org/ziglang/zig/issues/36497">extracted into
+    a separate monitor process</a>, demonstrating the versatility of the build server
+    protocol by using the same API that is available to third party projects.</p>
+    <p>Additionally, {#link|Compile#} steps will
+    <a href="https://github.com/ziglang/zig/issues/615">serve information about the compilation</a>
+    which will be multiplexed through the build server protocol.</p>
     {#header_close#}
 
 
