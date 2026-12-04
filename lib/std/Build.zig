@@ -1684,30 +1684,6 @@ pub const Dependency = struct {
     }
 };
 
-inline fn findImportPkgHashOrFatal(b: *Build, comptime asking_build_zig: type, comptime dep_name: []const u8) []const u8 {
-    const build_runner = @import("root");
-    const deps = build_runner.dependencies;
-    const arena = b.graph.arena;
-    const p = b.package;
-
-    const b_pkg_hash, const b_pkg_deps = comptime for (@typeInfo(deps.packages).@"struct".decl_names) |pkg_hash| {
-        const pkg = @field(deps.packages, pkg_hash);
-        if (@hasDecl(pkg, "build_zig") and pkg.build_zig == asking_build_zig) break .{ pkg_hash, pkg.deps };
-    } else .{ "", deps.root_deps };
-    if (!mem.eql(u8, b_pkg_hash, p.pkg_hash)) {
-        const build_zig_path = p.root.join(arena, "build.zig") catch @panic("OOM");
-        panic("{} is not the struct that corresponds to {f}", .{ asking_build_zig, build_zig_path });
-    }
-    comptime for (b_pkg_deps) |dep| {
-        if (mem.eql(u8, dep[0], dep_name)) return dep[1];
-    };
-
-    const full_path = p.root.join(arena, "build.zig.zon") catch @panic("OOM");
-    panic("no dependency named {s} in {f}. All packages used in build.zig must be declared in this file", .{
-        dep_name, full_path,
-    });
-}
-
 /// Deprecated in favor of `dependencyLazy`.
 pub fn lazyDependency(b: *Build, name: []const u8, args: anytype) ?*Dependency {
     return dependencyLazy(b, name, args) catch |err| switch (err) {
@@ -1909,34 +1885,37 @@ pub inline fn lazyImport(
 ) ?type {
     const build_runner = @import("root");
     const deps = build_runner.dependencies;
-    const pkg_hash = findImportPkgHashOrFatal(b, asking_build_zig, dep_name);
+
+    if (asking_build_zig == build_runner.root) {
+        inline for (deps.root_deps) |root_dep| {
+            if (comptime mem.eql(u8, root_dep[0], dep_name)) {
+                const pkg = @field(deps.packages, root_dep[1]);
+                return lazyImportPkg(b, pkg, dep_name);
+            }
+        }
+        @compileError("bad @dependencies source");
+    }
 
     inline for (@typeInfo(deps.packages).@"struct".decl_names) |decl_name| {
-        if (comptime mem.eql(u8, decl_name, pkg_hash)) {
-            const pkg = @field(deps.packages, decl_name);
-            const available = !@hasDecl(pkg, "available") or pkg.available;
-            if (!available) {
-                b.graph.markNeededLazyDep(pkg_hash);
-                return null;
-            }
-            return if (@hasDecl(pkg, "build_zig"))
-                pkg.build_zig
-            else
-                @compileError("dependency '" ++ dep_name ++ "' does not have a build.zig");
+        const pkg = @field(deps.packages, decl_name);
+        if (@hasDecl(pkg, "build_zig") and pkg.build_zig == asking_build_zig) {
+            return lazyImportPkg(b, pkg, decl_name);
         }
     }
-
-    comptime unreachable; // Bad @dependencies source
+    @compileError("bad @dependencies source");
 }
 
-inline fn pkgHashFromBuildZig(comptime build_zig: type) ?[]const u8 {
-    comptime {
-        const deps = @import("root").dependencies;
-        return for (@typeInfo(deps.packages).@"struct".decl_names) |pkg_hash| {
-            const pkg = @field(deps.packages, pkg_hash);
-            if (@hasDecl(pkg, "build_zig") and pkg.build_zig == build_zig) break pkg_hash;
-        } else null;
+inline fn lazyImportPkg(b: *Build, comptime pkg: anytype, comptime pkg_hash: []const u8) ?type {
+    // Presence of `available` field indicates laziness.
+    const available = !@hasDecl(pkg, "available") or pkg.available;
+    if (!available) {
+        b.graph.markNeededLazyDep(pkg_hash);
+        return null;
     }
+    return if (@hasDecl(pkg, "build_zig"))
+        pkg.build_zig
+    else
+        @compileError("dependency " ++ pkg_hash ++ " does not have a build.zig");
 }
 
 /// Finds an already-configured, matching `Package`, or runs configuration logic for a `Package`

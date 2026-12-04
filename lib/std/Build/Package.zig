@@ -62,6 +62,7 @@ pub const map: std.StaticStringMap(Entry) = map: {
     @setEvalBranchQuota(decl_names.len + 100);
     for (decl_names, &kvs) |decl_name, *kv| {
         const pkg = @field(deps.packages, decl_name);
+        // Presence of `available` field indicates laziness.
         const available = !@hasDecl(pkg, "available") or pkg.available;
         kv.* = .{ decl_name, .{
             .hash = decl_name,
