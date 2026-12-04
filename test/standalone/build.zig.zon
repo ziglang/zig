@@ -144,9 +144,6 @@
         .dependency_options = .{
             .path = "dependency_options",
         },
-        .dependencyFromBuildZig = .{
-            .path = "dependencyFromBuildZig",
-        },
         .run_output_paths = .{
             .path = "run_output_paths",
         },

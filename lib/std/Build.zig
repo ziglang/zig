@@ -1939,32 +1939,6 @@ inline fn pkgHashFromBuildZig(comptime build_zig: type) ?[]const u8 {
     }
 }
 
-/// Build system implementation detail.
-pub fn dependencyFromBuildZig(
-    b: *Build,
-    /// The build.zig struct of the dependency, normally obtained by `@import` of the dependency.
-    /// If called from the build.zig file itself, use `@This` to obtain a reference to the struct.
-    comptime build_zig: type,
-    args: anytype,
-) *Dependency {
-    const arena = b.graph.arena;
-    const p = b.package;
-
-    find_dep: {
-        const pkg_hash = pkgHashFromBuildZig(build_zig) orelse break :find_dep;
-        const dep_name = for (p.available_deps) |dep| {
-            if (mem.eql(u8, dep[1], pkg_hash)) break dep[1];
-        } else break :find_dep;
-        const entry = Package.map.get(pkg_hash) orelse break :find_dep;
-        var map: Package.Options.Map = .empty;
-        Package.Options.fromArgs(arena, &map, args);
-        return instantiatePackage(b, dep_name, entry, &map, false, @returnAddress());
-    }
-
-    const full_path = p.root.join(arena, "build.zig.zon") catch @panic("OOM");
-    panic("{} is not a build.zig struct of a dependency in {f}", .{ build_zig, full_path });
-}
-
 /// Finds an already-configured, matching `Package`, or runs configuration logic for a `Package`
 /// with a particular set of configuration options and saves it into the cache, and possibly also
 /// the appropriate `deduplication_table`.

@@ -880,6 +880,20 @@ update-protocol<span class="sgr-32m"> success</span>
     <p>See the {#syntax#}std.Build.Dependency{#endsyntax#} API documentation for precise details.</p>
     {#header_close#}
 
+    {#header_open|Importing Configuration Logic#}
+    <p>After {#link|Adding a Dependency#}, any {#syntax#}pub{#endsyntax#} declarations from
+    <code>build.zig</code> are exposed to depending packages via direct
+    {#syntax#}@import{#endsyntax#}.</p>
+    <p>{#link|Lazy Dependencies#} may be imported via {#syntax#}std.Build.lazyImport{#endsyntax#}.</p>
+    <p>When providing functions to help the calling package with configuration, be sure to accept the
+    caller's {#syntax#}*Build{#endsyntax#} and perform configuration there rather than one's own
+    {#syntax#}*Build{#endsyntax#} object. For example, if the helper function will call
+    {#syntax#}std.Build.addRunArtifact{#endsyntax#}, then the {#link|Run#} step should be attached
+    to the caller's package configuration. This is because the dependency's configuration will have
+    already completed and is therefore closed and read-only. It is the caller's configuration which is
+    in the process of being completed.</p>
+    {#header_close#}
+
     {#header_open|Package Storage#}
     <p>Fetched packages are stored locally in the <code>zig-pkg</code> directory of the project root
     (next to the {#link|Manifest File#}).</p>
@@ -1164,7 +1178,7 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
     there is now only one instance of <code>zlib</code> with one canonical set of options across the
     whole dependency tree.</p>
     <p>{#link|namespaces|Conflict Resolution via Namespacing#} and canonical configuration options
-    can be arbitrarily combined to achieve the exact set of instances with respective configuration.</p>
+    can be arbitrarily combined to achieve the exact set of desired instances with respective configuration.</p>
     <p>The set of functions that choose canonical configuration options are:</p>
     <ul>
       <li>{#syntax#}std.Build.dependencyCanonical{#endsyntax#}</li>
@@ -1237,6 +1251,7 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
     script itself, and would get bumped accordingly when switching to a newer upstream version.</p>
     {#header_close#}
     {#header_close#}
+
 
     {#header_open|File System Watching#}
     <p>Pass <code>--watch</code> to <code>zig build</code> to enable file system watching. This
