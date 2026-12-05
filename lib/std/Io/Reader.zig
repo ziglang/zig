@@ -237,7 +237,7 @@ pub fn streamExact64(r: *Reader, w: *Writer, n: u64) StreamError!void {
 /// Asserts `Writer.buffer` capacity is at least `preserve_len`.
 /// `n` can be greater than the `Writer.buffer` capacity.
 pub fn streamExactPreserve(r: *Reader, w: *Writer, preserve_len: usize, n: usize) StreamError!void {
-    if (w.end + n <= w.buffer.len) {
+    if (n <= w.buffer.len - w.end) {
         @branchHint(.likely);
         return streamExact(r, w, n);
     }
@@ -246,7 +246,7 @@ pub fn streamExactPreserve(r: *Reader, w: *Writer, preserve_len: usize, n: usize
     while (remaining > preserve_len) {
         assert(remaining != 0);
         remaining -= try r.stream(w, .limited(remaining - preserve_len));
-        if (w.end + remaining <= w.buffer.len) return streamExact(r, w, remaining);
+        if (remaining <= w.buffer.len - w.end) return streamExact(r, w, remaining);
     }
     // Offset the amount preserved by the amount we have left to stream
     // since the remaining bytes are always going to be part of that
@@ -638,10 +638,9 @@ pub fn discardAll64(r: *Reader, n: u64) Error!void {
 /// * `discardRemaining`
 /// * `discard`
 pub fn discardShort(r: *Reader, n: usize) ShortError!usize {
-    const proposed_seek = r.seek + n;
-    if (proposed_seek <= r.end) {
+    if (n <= r.end - r.seek) {
         @branchHint(.likely);
-        r.seek = proposed_seek;
+        r.seek += n;
         return n;
     }
     var remaining = n - (r.end - r.seek);
@@ -1127,7 +1126,7 @@ pub fn discardDelimiterLimit(r: *Reader, delimiter: u8, limit: Limit) DiscardDel
 /// If the end of stream is not encountered, asserts buffer capacity is at
 /// least `n`.
 pub fn fill(r: *Reader, n: usize) Error!void {
-    if (r.seek + n <= r.end) {
+    if (n <= r.end - r.seek) {
         @branchHint(.likely);
         return;
     }
@@ -1145,7 +1144,7 @@ pub fn fill(r: *Reader, n: usize) Error!void {
 fn fillUnbuffered(r: *Reader, n: usize) Error!void {
     try rebase(r, n);
     var bufs: [1][]u8 = .{""};
-    while (r.end < r.seek + n) _ = try r.vtable.readVec(r, &bufs);
+    while (n > r.end - r.seek) _ = try r.vtable.readVec(r, &bufs);
 }
 
 /// Without advancing the seek position, does exactly one underlying read, filling the buffer as
@@ -1495,6 +1494,12 @@ test discardAll {
     try testing.expectError(error.EndOfStream, r.discardAll(1));
 }
 
+test "discardAll with large n" {
+    var r: Reader = .fixed("foobar");
+    r.toss(1); // prep an overflow
+    try testing.expectError(error.EndOfStream, r.discardAll(std.math.maxInt(usize)));
+}
+
 test discardRemaining {
     var r: Reader = .fixed("foobar");
     r.toss(1);
@@ -1651,6 +1656,13 @@ test fill {
     var r: Reader = .fixed("abc");
     try r.fill(1);
     try r.fill(3);
+    try std.testing.expectEqual(error.EndOfStream, r.fill(4));
+}
+
+test "fill with large n" {
+    var r: Reader = .fixed("abc");
+    r.toss(1); // prep an overflow
+    try std.testing.expectEqual(error.EndOfStream, r.fill(std.math.maxInt(usize)));
 }
 
 test takeByte {
@@ -2404,6 +2416,14 @@ test streamExactPreserve {
     try testStreamExactPreserve(.{ .buf_len = 10, .fill_len = 5, .preserve = 10, .stream_len = 11 });
     try testStreamExactPreserve(.{ .buf_len = 10, .fill_len = 5, .preserve = 10, .stream_len = 80 });
     try testStreamExactPreserve(.{ .buf_len = 10, .fill_len = 5, .preserve = 10, .stream_len = 85 });
+}
+
+test "streamExactPreserve with large n" {
+    var r: Reader = .fixed("foobar");
+    var out_buf: [256]u8 = undefined;
+    var w: Writer = .fixed(&out_buf);
+    try r.streamExact(&w, 3); // prep an overflow
+    try std.testing.expectEqual(error.EndOfStream, r.streamExactPreserve(&w, 3, std.math.maxInt(usize)));
 }
 
 fn testStreamExactPreserve(options: struct { buf_len: u4, fill_len: u4, preserve: u4, stream_len: u8 }) !void {
