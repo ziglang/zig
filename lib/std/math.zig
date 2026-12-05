@@ -1,10 +1,11 @@
 const builtin = @import("builtin");
 const std = @import("std.zig");
-const float = @import("math/float.zig");
 const assert = std.debug.assert;
 const mem = std.mem;
 const testing = std.testing;
 const Alignment = std.mem.Alignment;
+
+pub const float = @import("math/float.zig");
 
 /// Euler's number (e)
 pub const e = 2.71828182845904523536028747135266249775724709369995;
@@ -174,26 +175,6 @@ test approxEqRel {
         try testing.expect(approxEqRel(comptime_float, 1.0, 1.0, sqrt_eps_value));
         try testing.expect(!approxEqRel(comptime_float, 1.0, 0.0, sqrt_eps_value));
     }
-}
-
-pub fn raiseInvalid() void {
-    // Raise INVALID fpu exception
-}
-
-pub fn raiseUnderflow() void {
-    // Raise UNDERFLOW fpu exception
-}
-
-pub fn raiseOverflow() void {
-    // Raise OVERFLOW fpu exception
-}
-
-pub fn raiseInexact() void {
-    // Raise INEXACT fpu exception
-}
-
-pub fn raiseDivByZero() void {
-    // Raise INEXACT fpu exception
 }
 
 pub const isNan = @import("math/isnan.zig").isNan;

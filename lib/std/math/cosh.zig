@@ -36,7 +36,7 @@ fn cosh32(x: f32) f32 {
     // |x| < log(2)
     if (ux < 0x3F317217) {
         if (ux < 0x3F800000 - (12 << 23)) {
-            math.raiseOverflow();
+            math.float.raiseOverflow();
             return 1.0;
         }
         const t = math.expm1(ax);
@@ -67,7 +67,7 @@ fn cosh64(x: f64) f64 {
     if (w < 0x3FE62E42) {
         if (w < 0x3FF00000 - (26 << 20)) {
             if (x != 0) {
-                math.raiseInexact();
+                math.float.raiseInexact();
             }
             return 1.0;
         }

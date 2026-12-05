@@ -190,7 +190,7 @@ fn expm1_64(x_: f64) f64 {
             return -1;
         }
         if (x > o_threshold) {
-            math.raiseOverflow();
+            math.float.raiseOverflow();
             return math.inf(f64);
         }
     }

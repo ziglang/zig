@@ -295,3 +295,23 @@ test snan {
     try expectEqual(snan_u80, @as(u80, @bitCast(snan(f80))));
     try expectEqual(snan_u128, @as(u128, @bitCast(snan(f128))));
 }
+
+pub fn raiseInvalid() void {
+    // Raise INVALID fpu exception
+}
+
+pub fn raiseUnderflow() void {
+    // Raise UNDERFLOW fpu exception
+}
+
+pub fn raiseOverflow() void {
+    // Raise OVERFLOW fpu exception
+}
+
+pub fn raiseInexact() void {
+    // Raise INEXACT fpu exception
+}
+
+pub fn raiseDivByZero() void {
+    // Raise INEXACT fpu exception
+}

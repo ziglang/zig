@@ -29,17 +29,17 @@ const math = std.math;
 pub fn exp(x: f128) f128 {
     if (!math.isFinite(x)) {
         if (math.isNan(x)) {
-            if (math.isSignalNan(x)) math.raiseInvalid();
+            if (math.isSignalNan(x)) math.float.raiseInvalid();
             return math.nan(f128);
         }
         return if (math.signbit(x)) 0 else x;
     }
     if (@abs(x) > 12000) {
         if (math.signbit(x)) {
-            math.raiseUnderflow();
+            math.float.raiseUnderflow();
             return 0;
         } else {
-            math.raiseOverflow();
+            math.float.raiseOverflow();
             return math.inf(f128);
         }
     }
@@ -94,17 +94,17 @@ fn expPoly(r_hi: f128, r_lo: f128) f128 {
 pub fn exp2(x: f128) f128 {
     if (!math.isFinite(x)) {
         if (math.isNan(x)) {
-            if (math.isSignalNan(x)) math.raiseInvalid();
+            if (math.isSignalNan(x)) math.float.raiseInvalid();
             return math.nan(f128);
         }
         return if (math.signbit(x)) 0 else x;
     }
     if (@abs(x) > 17000) {
         if (math.signbit(x)) {
-            math.raiseUnderflow();
+            math.float.raiseUnderflow();
             return 0;
         } else {
-            math.raiseOverflow();
+            math.float.raiseOverflow();
             return math.inf(f128);
         }
     }

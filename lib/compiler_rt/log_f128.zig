@@ -21,17 +21,17 @@ pub const size = 1 << log2size;
 pub fn specialCases(x: f128) ?f128 {
     if (!math.isFinite(x)) {
         if (math.isNan(x)) {
-            if (math.isSignalNan(x)) math.raiseInvalid();
+            if (math.isSignalNan(x)) math.float.raiseInvalid();
             return math.nan(f128);
         }
         if (math.isPositiveInf(x)) return x;
     }
     if (x <= 0.0) {
         if (x >= 0.0) {
-            math.raiseDivByZero();
+            math.float.raiseDivByZero();
             return -math.inf(f128);
         }
-        math.raiseInvalid();
+        math.float.raiseInvalid();
         return math.nan(f128);
     }
 
