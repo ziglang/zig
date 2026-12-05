@@ -2,7 +2,6 @@ const builtin = @import("builtin");
 
 const std = @import("std");
 const math = std.math;
-const ld = math.long_double;
 
 const symbol = @import("../c.zig").symbol;
 
@@ -401,7 +400,7 @@ fn rintl(x: c_longdouble) callconv(.c) c_longdouble {
         return rint(x);
 
     const toint: c_longdouble = 1 << math.floatFractionalBits(c_longdouble);
-    const se = ld.signExponent(x);
+    const se = signExponent(x);
 
     if (se & 0x7fff >= 0x3fff + math.floatFractionalBits(c_longdouble))
         return x;
@@ -424,4 +423,18 @@ fn tanh(x: f64) callconv(.c) f64 {
 
 fn tanhf(x: f32) callconv(.c) f32 {
     return math.tanh(x);
+}
+
+fn signExponent(x: anytype) u16 {
+    switch (@typeInfo(@TypeOf(x)).float.bits) {
+        80 => {
+            const bits: u80 = @bitCast(x);
+            return @intCast(bits >> 64);
+        },
+        128 => {
+            const bits: u128 = @bitCast(x);
+            return @intCast(bits >> 112);
+        },
+        else => comptime unreachable,
+    }
 }

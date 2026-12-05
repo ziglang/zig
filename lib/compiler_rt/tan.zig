@@ -9,7 +9,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const math = std.math;
-const ld = math.long_double;
 const mem = std.mem;
 const expect = std.testing.expect;
 const expectApproxEqAbs = std.testing.expectApproxEqAbs;
@@ -35,15 +34,14 @@ comptime {
 fn __tanh(x: compiler_rt.f16.Abi) callconv(.c) compiler_rt.f16.Abi {
     return compiler_rt.f16.toAbi(tan_f16(compiler_rt.f16.fromAbi(x)));
 }
-pub fn tan_f16(x: f16) f16 {
-    // TODO: more efficient implementation
+fn tan_f16(x: f16) f16 {
     return @floatCast(tan_f32(x));
 }
 
 fn tanf(x: compiler_rt.f32.Abi) callconv(.c) compiler_rt.f32.Abi {
     return compiler_rt.f32.toAbi(tan_f32(compiler_rt.f32.fromAbi(x)));
 }
-pub fn tan_f32(x: f32) f32 {
+fn tan_f32(x: f32) f32 {
     // Small multiples of pi/2 rounded to double precision.
     const t1pio2: f64 = 1.0 * math.pi / 2.0; // 0x3FF921FB, 0x54442D18
     const t2pio2: f64 = 2.0 * math.pi / 2.0; // 0x400921FB, 0x54442D18
@@ -96,7 +94,7 @@ pub fn tan_f32(x: f32) f32 {
 fn tan(x: compiler_rt.f64.Abi) callconv(.c) compiler_rt.f64.Abi {
     return compiler_rt.f64.toAbi(tan_f64(compiler_rt.f64.fromAbi(x)));
 }
-pub fn tan_f64(x: f64) f64 {
+fn tan_f64(x: f64) f64 {
     var ix = @as(u64, @bitCast(x)) >> 32;
     ix &= 0x7fffffff;
 
@@ -129,8 +127,8 @@ pub fn tan_f64(x: f64) f64 {
 fn __tanx(x: compiler_rt.f80.Abi) callconv(.c) compiler_rt.f80.Abi {
     return compiler_rt.f80.toAbi(tan_f80(compiler_rt.f80.fromAbi(x)));
 }
-pub fn tan_f80(x: f80) f80 {
-    const se = ld.signExponent(x) & 0x7fff;
+fn tan_f80(x: f80) f80 {
+    const se = @as(u16, @intCast((@as(u80, @bitCast(x))) >> 64)) & 0x7fff;
     if (se == 0x7fff) {
         return x - x;
     }
@@ -153,8 +151,8 @@ pub fn tan_f80(x: f80) f80 {
 fn tanq(x: compiler_rt.f128.Abi) callconv(.c) compiler_rt.f128.Abi {
     return compiler_rt.f128.toAbi(tan_f128(compiler_rt.f128.fromAbi(x)));
 }
-pub fn tan_f128(x: f128) f128 {
-    const se = ld.signExponent(x) & 0x7fff;
+fn tan_f128(x: f128) f128 {
+    const se = @as(u16, @intCast((@as(u128, @bitCast(x))) >> 112)) & 0x7fff;
     if (se == 0x7fff) {
         return x - x;
     }
@@ -174,7 +172,7 @@ pub fn tan_f128(x: f128) f128 {
     return kernel.tanq(y[0], y[1], n & 1);
 }
 
-pub fn tanl(x: c_longdouble) callconv(.c) c_longdouble {
+fn tanl(x: c_longdouble) callconv(.c) c_longdouble {
     switch (@typeInfo(c_longdouble).float.bits) {
         64 => return tan_f64(x),
         80 => return tan_f80(x),

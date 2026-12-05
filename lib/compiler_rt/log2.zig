@@ -26,15 +26,14 @@ comptime {
 fn __log2h(a: compiler_rt.f16.Abi) callconv(.c) compiler_rt.f16.Abi {
     return compiler_rt.f16.toAbi(log2_f16(compiler_rt.f16.fromAbi(a)));
 }
-pub fn log2_f16(a: f16) f16 {
-    // TODO: more efficient implementation
+fn log2_f16(a: f16) f16 {
     return @floatCast(log2_f32(a));
 }
 
 fn log2f(a: compiler_rt.f32.Abi) callconv(.c) compiler_rt.f32.Abi {
     return compiler_rt.f32.toAbi(log2_f32(compiler_rt.f32.fromAbi(a)));
 }
-pub fn log2_f32(x_: f32) f32 {
+fn log2_f32(x_: f32) f32 {
     const ivln2hi: f32 = 1.4428710938e+00;
     const ivln2lo: f32 = -1.7605285393e-04;
     const Lg1: f32 = 0xaaaaaa.0p-24;
@@ -93,7 +92,7 @@ pub fn log2_f32(x_: f32) f32 {
 fn log2(a: compiler_rt.f64.Abi) callconv(.c) compiler_rt.f64.Abi {
     return compiler_rt.f64.toAbi(log2_f64(compiler_rt.f64.fromAbi(a)));
 }
-pub fn log2_f64(x_: f64) f64 {
+fn log2_f64(x_: f64) f64 {
     const ivln2hi: f64 = 1.44269504072144627571e+00;
     const ivln2lo: f64 = 1.67517131648865118353e-10;
     const Lg1: f64 = 6.666666666666735130e-01;
@@ -167,8 +166,7 @@ pub fn log2_f64(x_: f64) f64 {
 fn __log2x(a: compiler_rt.f80.Abi) callconv(.c) compiler_rt.f80.Abi {
     return compiler_rt.f80.toAbi(log2_f80(compiler_rt.f80.fromAbi(a)));
 }
-pub fn log2_f80(a: f80) f80 {
-    // TODO: more efficient implementation
+fn log2_f80(a: f80) f80 {
     return @floatCast(log2_f128(a));
 }
 
@@ -187,7 +185,7 @@ fn log2q(a: compiler_rt.f128.Abi) callconv(.c) compiler_rt.f128.Abi {
 ///
 /// Accuracy on 10 million random numbers near x = 1 (testing the proc2 case):
 /// <= 0.5 ulp: 99.86%, worst case <= 0.546 ulp
-pub fn log2_f128(x: f128) f128 {
+fn log2_f128(x: f128) f128 {
     const impl = @import("log_f128.zig");
 
     if (impl.specialCases(x)) |y|
@@ -361,7 +359,7 @@ pub fn log2_f128(x: f128) f128 {
     return impl.proc1(.{ .poly = poly, .tab = tab }, x);
 }
 
-pub fn log2l(x: c_longdouble) callconv(.c) c_longdouble {
+fn log2l(x: c_longdouble) callconv(.c) c_longdouble {
     switch (@typeInfo(c_longdouble).float.bits) {
         64 => return log2_f64(x),
         80 => return log2_f80(x),

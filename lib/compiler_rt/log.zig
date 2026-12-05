@@ -25,15 +25,14 @@ comptime {
 fn __logh(a: compiler_rt.f16.Abi) callconv(.c) compiler_rt.f16.Abi {
     return compiler_rt.f16.toAbi(log_f16(compiler_rt.f16.fromAbi(a)));
 }
-pub fn log_f16(a: f16) f16 {
-    // TODO: more efficient implementation
+fn log_f16(a: f16) f16 {
     return @floatCast(log_f32(a));
 }
 
 fn logf(a: compiler_rt.f32.Abi) callconv(.c) compiler_rt.f32.Abi {
     return compiler_rt.f32.toAbi(log_f32(compiler_rt.f32.fromAbi(a)));
 }
-pub fn log_f32(x_: f32) f32 {
+fn log_f32(x_: f32) f32 {
     const ln2_hi: f32 = 6.9313812256e-01;
     const ln2_lo: f32 = 9.0580006145e-06;
     const Lg1: f32 = 0xaaaaaa.0p-24;
@@ -88,7 +87,7 @@ pub fn log_f32(x_: f32) f32 {
 fn log(a: compiler_rt.f64.Abi) callconv(.c) compiler_rt.f64.Abi {
     return compiler_rt.f64.toAbi(log_f64(compiler_rt.f64.fromAbi(a)));
 }
-pub fn log_f64(x: f64) f64 {
+fn log_f64(x: f64) f64 {
     const poly1 = [_]f64{
         -0x1p-1,
         0x1.5555555555577p-2,
@@ -441,8 +440,7 @@ pub fn log_f64(x: f64) f64 {
 fn __logx(a: compiler_rt.f80.Abi) callconv(.c) compiler_rt.f80.Abi {
     return compiler_rt.f80.toAbi(log_f80(compiler_rt.f80.fromAbi(a)));
 }
-pub fn log_f80(a: f80) f80 {
-    // TODO: more efficient implementation
+fn log_f80(a: f80) f80 {
     return @floatCast(log_f128(a));
 }
 
@@ -461,7 +459,7 @@ fn logq(a: compiler_rt.f128.Abi) callconv(.c) compiler_rt.f128.Abi {
 ///
 /// Accuracy on 10 million random numbers near x = 1 (testing the proc2 case):
 /// <= 0.5 ulp: 99.96%, worst case <= 0.528 ulp
-pub fn log_f128(x: f128) f128 {
+fn log_f128(x: f128) f128 {
     const impl = @import("log_f128.zig");
 
     if (impl.specialCases(x)) |y|
@@ -636,7 +634,7 @@ pub fn log_f128(x: f128) f128 {
     return impl.proc1(.{ .poly = poly, .tab = tab }, x);
 }
 
-pub fn logl(x: c_longdouble) callconv(.c) c_longdouble {
+fn logl(x: c_longdouble) callconv(.c) c_longdouble {
     switch (@typeInfo(c_longdouble).float.bits) {
         64 => return log_f64(x),
         80 => return log_f80(x),

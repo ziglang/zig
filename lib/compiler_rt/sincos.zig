@@ -2,7 +2,6 @@ const std = @import("std");
 const builtin = @import("builtin");
 const arch = builtin.cpu.arch;
 const math = std.math;
-const ld = math.long_double;
 const mem = std.mem;
 const expect = std.testing.expect;
 const expectApproxEqAbs = std.testing.expectApproxEqAbs;
@@ -27,8 +26,7 @@ fn sincosh(x: compiler_rt.f16.Abi, r_sin: *compiler_rt.f16.Abi, r_cos: *compiler
     r_sin.* = compiler_rt.f16.toAbi(s);
     r_cos.* = compiler_rt.f16.toAbi(c);
 }
-pub fn sincos_f16(x: f16) struct { f16, f16 } {
-    // TODO: more efficient implementation
+fn sincos_f16(x: f16) struct { f16, f16 } {
     const s, const c = sincos_f32(x);
     return .{ @floatCast(s), @floatCast(c) };
 }
@@ -38,7 +36,7 @@ fn sincosf(x: compiler_rt.f32.Abi, r_sin: *compiler_rt.f32.Abi, r_cos: *compiler
     r_sin.* = compiler_rt.f32.toAbi(s);
     r_cos.* = compiler_rt.f32.toAbi(c);
 }
-pub fn sincos_f32(x: f32) struct { f32, f32 } {
+fn sincos_f32(x: f32) struct { f32, f32 } {
     const sc1pio2: f64 = 1.0 * math.pi / 2.0; // 0x3FF921FB, 0x54442D18
     const sc2pio2: f64 = 2.0 * math.pi / 2.0; // 0x400921FB, 0x54442D18
     const sc3pio2: f64 = 3.0 * math.pi / 2.0; // 0x4012D97C, 0x7F3321D2
@@ -122,7 +120,7 @@ fn sincos(x: compiler_rt.f64.Abi, r_sin: *compiler_rt.f64.Abi, r_cos: *compiler_
     r_sin.* = compiler_rt.f64.toAbi(s);
     r_cos.* = compiler_rt.f64.toAbi(c);
 }
-pub fn sincos_f64(x: f64) struct { f64, f64 } {
+fn sincos_f64(x: f64) struct { f64, f64 } {
     const ix = @as(u32, @truncate(@as(u64, @bitCast(x)) >> 32)) & 0x7fffffff;
 
     // |x| ~< pi/4
@@ -166,8 +164,8 @@ fn sincosx(x: compiler_rt.f80.Abi, r_sin: *compiler_rt.f80.Abi, r_cos: *compiler
     r_sin.* = compiler_rt.f80.toAbi(s);
     r_cos.* = compiler_rt.f80.toAbi(c);
 }
-pub fn sincos_f80(x: f80) struct { f80, f80 } {
-    const se = ld.signExponent(x) & 0x7fff;
+fn sincos_f80(x: f80) struct { f80, f80 } {
+    const se = @as(u16, @intCast((@as(u80, @bitCast(x))) >> 64)) & 0x7fff;
     if (se == 0x7fff) {
         const result = x - x;
         return .{ result, result };
@@ -202,8 +200,8 @@ fn sincosq(x: compiler_rt.f128.Abi, r_sin: *compiler_rt.f128.Abi, r_cos: *compil
     r_sin.* = compiler_rt.f128.toAbi(s);
     r_cos.* = compiler_rt.f128.toAbi(c);
 }
-pub fn sincos_f128(x: f128) struct { f128, f128 } {
-    const se = ld.signExponent(x) & 0x7fff;
+fn sincos_f128(x: f128) struct { f128, f128 } {
+    const se = @as(u16, @intCast((@as(u128, @bitCast(x))) >> 112)) & 0x7fff;
     if (se == 0x7fff) {
         const result = x - x;
         return .{ result, result };
@@ -233,7 +231,7 @@ pub fn sincos_f128(x: f128) struct { f128, f128 } {
     };
 }
 
-pub fn sincosl(x: c_longdouble, r_sin: *c_longdouble, r_cos: *c_longdouble) callconv(.c) void {
+fn sincosl(x: c_longdouble, r_sin: *c_longdouble, r_cos: *c_longdouble) callconv(.c) void {
     r_sin.*, r_cos.* = switch (@typeInfo(c_longdouble).float.bits) {
         64 => sincos_f64(x),
         80 => sincos_f80(x),
