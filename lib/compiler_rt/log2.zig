@@ -4,13 +4,15 @@
 //! https://git.musl-libc.org/cgit/musl/tree/src/math/log2f.c
 //! https://git.musl-libc.org/cgit/musl/tree/src/math/log2.c
 
-const std = @import("std");
 const builtin = @import("builtin");
-const math = std.math;
+const arch = builtin.cpu.arch;
+
+const std = @import("std");
+const float = std.math.float;
+const maxInt = std.math.maxInt;
 const expect = std.testing.expect;
 const expectEqual = std.testing.expectEqual;
-const maxInt = std.math.maxInt;
-const arch = builtin.cpu.arch;
+
 const compiler_rt = @import("../compiler_rt.zig");
 const symbol = compiler_rt.symbol;
 
@@ -50,11 +52,11 @@ fn log2_f32(x_: f32) f32 {
     if (ix < 0x00800000 or ix >> 31 != 0) {
         // log(+-0) = -inf
         if (ix << 1 == 0) {
-            return if (compiler_rt.want_float_exceptions) -1 / (x * x) else -std.math.inf(f64);
+            return if (compiler_rt.want_float_exceptions) -1 / (x * x) else -float.inf(f64);
         }
         // log(-#) = nan
         if (ix >> 31 != 0) {
-            return if (compiler_rt.want_float_exceptions) (x - x) / 0.0 else math.nan(f64);
+            return if (compiler_rt.want_float_exceptions) (x - x) / 0.0 else float.nan(f64);
         }
 
         k -= 25;
@@ -111,11 +113,11 @@ fn log2_f64(x_: f64) f64 {
     if (hx < 0x00100000 or hx >> 31 != 0) {
         // log(+-0) = -inf
         if (ix << 1 == 0) {
-            return if (compiler_rt.want_float_exceptions) -1 / (x * x) else -std.math.inf(f64);
+            return if (compiler_rt.want_float_exceptions) -1 / (x * x) else -float.inf(f64);
         }
         // log(-#) = nan
         if (hx >> 31 != 0) {
-            return if (compiler_rt.want_float_exceptions) (x - x) / 0.0 else math.nan(f64);
+            return if (compiler_rt.want_float_exceptions) (x - x) / 0.0 else float.nan(f64);
         }
 
         // subnormal, scale x
@@ -188,8 +190,14 @@ fn log2q(a: compiler_rt.f128.Abi) callconv(.c) compiler_rt.f128.Abi {
 fn log2_f128(x: f128) f128 {
     const impl = @import("log_f128.zig");
 
-    if (impl.specialCases(x)) |y|
-        return y;
+    switch (float.categorize(x)) {
+        .normal => if (x <= 0.0) {
+            return if (x >= 0.0) float.divByZero(f128, .negative) else float.invalid(f128);
+        },
+        .inf => return if (float.isPositiveInf(x)) x else float.invalid(f128),
+        .nan_quiet => return float.nan(f128),
+        .nan_signal => return float.invalid(f128),
+    }
 
     if (impl.Proc2.lo < x and x < impl.Proc2.hi) {
         // Polynomial approximation of log2((1 + u / 2) / (1 - u / 2))
@@ -369,96 +377,96 @@ fn log2l(x: c_longdouble) callconv(.c) c_longdouble {
 }
 
 test "log2f() special" {
-    try expectEqual(log2_f32(0.0), -math.inf(f32));
-    try expectEqual(log2_f32(-0.0), -math.inf(f32));
-    try expect(math.isPositiveZero(log2_f32(1.0)));
+    try expectEqual(log2_f32(0.0), -float.inf(f32));
+    try expectEqual(log2_f32(-0.0), -float.inf(f32));
+    try expect(float.isPositiveZero(log2_f32(1.0)));
     try expectEqual(log2_f32(2.0), 1.0);
-    try expectEqual(log2_f32(math.inf(f32)), math.inf(f32));
-    try expect(math.isNan(log2_f32(-1.0)));
-    try expect(math.isNan(log2_f32(-math.float.inf(f32))));
-    try expect(math.isNan(log2_f32(math.float.nan(f32))));
-    try expect(math.isNan(log2_f32(math.float.snan(f32))));
+    try expectEqual(log2_f32(float.inf(f32)), float.inf(f32));
+    try expect(float.isNan(log2_f32(-1.0)));
+    try expect(float.isNan(log2_f32(-float.float.inf(f32))));
+    try expect(float.isNan(log2_f32(float.float.nan(f32))));
+    try expect(float.isNan(log2_f32(float.float.snan(f32))));
 }
 
 test "log2f() sanity" {
-    try expect(math.isNan(log2_f32(-0x1.0223a0p+3)));
+    try expect(float.isNan(log2_f32(-0x1.0223a0p+3)));
     try expectEqual(log2_f32(0x1.161868p+2), 0x1.0f49acp+1);
-    try expect(math.isNan(log2_f32(-0x1.0c34b4p+3)));
-    try expect(math.isNan(log2_f32(-0x1.a206f0p+2)));
+    try expect(float.isNan(log2_f32(-0x1.0c34b4p+3)));
+    try expect(float.isNan(log2_f32(-0x1.a206f0p+2)));
     try expectEqual(log2_f32(0x1.288bbcp+3), 0x1.9b2676p+1);
     try expectEqual(log2_f32(0x1.52efd0p-1), -0x1.30b494p-1); // Disagrees with GCC in last bit
-    try expect(math.isNan(log2_f32(-0x1.a05cc8p-2)));
+    try expect(float.isNan(log2_f32(-0x1.a05cc8p-2)));
     try expectEqual(log2_f32(0x1.1f9efap-1), -0x1.a9f89ap-1);
     try expectEqual(log2_f32(0x1.8c5db0p-1), -0x1.7a2c96p-2);
-    try expect(math.isNan(log2_f32(-0x1.5b86eap-1)));
+    try expect(float.isNan(log2_f32(-0x1.5b86eap-1)));
 }
 
 test "log2f() boundary" {
     try expectEqual(log2_f32(0x1.fffffep+127), 0x1p+7); // Max input value
     try expectEqual(log2_f32(0x1p-149), -0x1.2ap+7); // Min positive input value
-    try expect(math.isNan(log2_f32(-0x1p-149))); // Min negative input value
+    try expect(float.isNan(log2_f32(-0x1p-149))); // Min negative input value
     try expectEqual(log2_f32(0x1.000002p+0), 0x1.715474p-23); // Last value before result reaches +0
     try expectEqual(log2_f32(0x1.fffffep-1), -0x1.715478p-24); // Last value before result reaches -0
     try expectEqual(log2_f32(0x1p-126), -0x1.f8p+6); // First subnormal
-    try expect(math.isNan(log2_f32(-0x1p-126))); // First negative subnormal
+    try expect(float.isNan(log2_f32(-0x1p-126))); // First negative subnormal
 
 }
 
 test "log2() special" {
-    try expectEqual(log2_f64(0.0), -math.inf(f64));
-    try expectEqual(log2_f64(-0.0), -math.inf(f64));
-    try expect(math.isPositiveZero(log2_f64(1.0)));
+    try expectEqual(log2_f64(0.0), -float.inf(f64));
+    try expectEqual(log2_f64(-0.0), -float.inf(f64));
+    try expect(float.isPositiveZero(log2_f64(1.0)));
     try expectEqual(log2_f64(2.0), 1.0);
-    try expectEqual(log2_f64(math.inf(f64)), math.inf(f64));
-    try expect(math.isNan(log2_f64(-1.0)));
-    try expect(math.isNan(log2_f64(-math.float.inf(f64))));
-    try expect(math.isNan(log2_f64(math.float.nan(f64))));
-    try expect(math.isNan(log2_f64(math.float.snan(f64))));
+    try expectEqual(log2_f64(float.inf(f64)), float.inf(f64));
+    try expect(float.isNan(log2_f64(-1.0)));
+    try expect(float.isNan(log2_f64(-float.inf(f64))));
+    try expect(float.isNan(log2_f64(float.nan(f64))));
+    try expect(float.isNan(log2_f64(float.snan(f64))));
 }
 
 test "log2() sanity" {
-    try expect(math.isNan(log2_f64(-0x1.02239f3c6a8f1p+3)));
+    try expect(float.isNan(log2_f64(-0x1.02239f3c6a8f1p+3)));
     try expectEqual(log2_f64(0x1.161868e18bc67p+2), 0x1.0f49ac3838580p+1);
-    try expect(math.isNan(log2_f64(-0x1.0c34b3e01e6e7p+3)));
-    try expect(math.isNan(log2_f64(-0x1.a206f0a19dcc4p+2)));
+    try expect(float.isNan(log2_f64(-0x1.0c34b3e01e6e7p+3)));
+    try expect(float.isNan(log2_f64(-0x1.a206f0a19dcc4p+2)));
     try expectEqual(log2_f64(0x1.288bbb0d6a1e6p+3), 0x1.9b26760c2a57ep+1);
     try expectEqual(log2_f64(0x1.52efd0cd80497p-1), -0x1.30b490ef684c7p-1);
-    try expect(math.isNan(log2_f64(-0x1.a05cc754481d1p-2)));
+    try expect(float.isNan(log2_f64(-0x1.a05cc754481d1p-2)));
     try expectEqual(log2_f64(0x1.1f9ef934745cbp-1), -0x1.a9f89b5f5acb8p-1);
     try expectEqual(log2_f64(0x1.8c5db097f7442p-1), -0x1.7a2c947173f06p-2);
-    try expect(math.isNan(log2_f64(-0x1.5b86ea8118a0ep-1)));
+    try expect(float.isNan(log2_f64(-0x1.5b86ea8118a0ep-1)));
 }
 
 test "log2() boundary" {
     try expectEqual(log2_f64(0x1.fffffffffffffp+1023), 0x1p+10); // Max input value
     try expectEqual(log2_f64(0x1p-1074), -0x1.0c8p+10); // Min positive input value
-    try expect(math.isNan(log2_f64(-0x1p-1074))); // Min negative input value
+    try expect(float.isNan(log2_f64(-0x1p-1074))); // Min negative input value
     try expectEqual(log2_f64(0x1.0000000000001p+0), 0x1.71547652b82fdp-52); // Last value before result reaches +0
     try expectEqual(log2_f64(0x1.fffffffffffffp-1), -0x1.71547652b82fep-53); // Last value before result reaches -0
     try expectEqual(log2_f64(0x1p-1022), -0x1.ffp+9); // First subnormal
-    try expect(math.isNan(log2_f64(-0x1p-1022))); // First negative subnormal
+    try expect(float.isNan(log2_f64(-0x1p-1022))); // First negative subnormal
 }
 
 test "log2q() special" {
-    try expectEqual(log2_f128(0.0), -math.inf(f128));
-    try expectEqual(log2_f128(-0.0), -math.inf(f128));
-    try expect(math.isPositiveZero(log2_f128(1.0)));
+    try expectEqual(log2_f128(0.0), -float.inf(f128));
+    try expectEqual(log2_f128(-0.0), -float.inf(f128));
+    try expect(float.isPositiveZero(log2_f128(1.0)));
     try expectEqual(log2_f128(2.0), 1.0);
-    try expectEqual(log2_f128(math.inf(f128)), math.inf(f128));
-    try expect(math.isNan(log2_f128(-1.0)));
-    try expect(math.isNan(log2_f128(-math.float.inf(f128))));
-    try expect(math.isNan(log2_f128(math.float.nan(f128))));
-    try expect(math.isNan(log2_f128(math.float.snan(f128))));
+    try expectEqual(log2_f128(float.inf(f128)), float.inf(f128));
+    try expect(float.isNan(log2_f128(-1.0)));
+    try expect(float.isNan(log2_f128(-float.inf(f128))));
+    try expect(float.isNan(log2_f128(float.nan(f128))));
+    try expect(float.isNan(log2_f128(float.snan(f128))));
 }
 
 test "log2q() boundary" {
     try expectEqual(log2_f128(0x1.ffffffffffffffffffffffffffffp16383), 0x1p14); // Max input value
     try expectEqual(log2_f128(0x1p-16494), -0x1.01b8p14); // Min positive input value
-    try expect(math.isNan(log2_f128(-0x1p-16494))); // Min negative input value
+    try expect(float.isNan(log2_f128(-0x1p-16494))); // Min negative input value
     try expectEqual(log2_f128(0x1.0000000000000000000000000001p0), 0x1.71547652b82fe1777d0ffda0d23ap-112); // Last value before result reaches +0
     try expectEqual(log2_f128(0x1.ffffffffffffffffffffffffffffp-1), -0x1.71547652b82fe1777d0ffda0d23bp-113); // Last value before result reaches -0
     try expectEqual(log2_f128(0x1p-16382), -0x1.fffp13); // First subnormal
-    try expect(math.isNan(log2_f128(-0x1p-16382))); // First negative subnormal
+    try expect(float.isNan(log2_f128(-0x1p-16382))); // First negative subnormal
 }
 
 test "log2q() sanity" {

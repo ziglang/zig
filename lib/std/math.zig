@@ -40,8 +40,6 @@ pub const powi = @import("math/powi.zig").powi;
 pub const sinh = @import("math/sinh.zig").sinh;
 pub const tanh = @import("math/tanh.zig").tanh;
 
-pub const Sign = enum(u1) { positive, negative };
-
 /// Euler's number (e)
 pub const e = 2.71828182845904523536028747135266249775724709369995;
 /// Archimedes' constant (π)
@@ -114,6 +112,8 @@ pub const isNormal = float.isNormal;
 pub const F80 = float.F80;
 /// Deprecated
 pub const scalbn = float.scalbn;
+/// Deprecated
+pub const Sign = float.Sign;
 
 /// Returns a value representing infinite for the provided `Type`.
 ///

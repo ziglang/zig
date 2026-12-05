@@ -7,6 +7,9 @@ const expectEqual = std.testing.expectEqual;
 /// Zig only supports binary base IEEE-754 floats.
 pub const radix = 2;
 
+/// Floating point numbers have a sign even when the value is zero.
+pub const Sign = enum(u1) { positive, negative };
+
 pub const F80 = struct {
     fraction: u64,
     exp: u16,
@@ -33,7 +36,7 @@ pub fn Repr(comptime Float: type) type {
 
         mantissa: StoredMantissa,
         exponent: BiasedExponent,
-        sign: std.math.Sign,
+        sign: Sign,
 
         pub const StoredMantissa = @Int(.unsigned, mantissaBits(Float));
         pub const Mantissa = @Int(.unsigned, 1 + fractional_bits);
@@ -70,7 +73,7 @@ pub fn Repr(comptime Float: type) type {
 
             /// This currently truncates denormal values, which needs to be fixed before this can be used to
             /// produce a rounded value.
-            pub fn reconstruct(normalized: Normalized, sign: std.math.Sign) Float {
+            pub fn reconstruct(normalized: Normalized, sign: Sign) Float {
                 if (normalized.exponent > comptime BiasedExponent.max_normal.unbias()) return @bitCast(@as(R, .{
                     .mantissa = 0,
                     .exponent = .infinite,
@@ -235,25 +238,20 @@ test "bits expectations" {
     try checkBits(c_longdouble);
 }
 
-pub fn raiseInvalid() void {
-    // Raise INVALID fpu exception
-}
+/// Raise INVALID FPU exception, if supported by the target.
+pub fn raiseInvalid() void {}
 
-pub fn raiseUnderflow() void {
-    // Raise UNDERFLOW fpu exception
-}
+/// Raise UNDERFLOW FPU exception, if supported by the target.
+pub fn raiseUnderflow() void {}
 
-pub fn raiseOverflow() void {
-    // Raise OVERFLOW fpu exception
-}
+/// Raise OVERFLOW FPU exception, if supported by the target.
+pub fn raiseOverflow() void {}
 
-pub fn raiseInexact() void {
-    // Raise INEXACT fpu exception
-}
+/// Raise INEXACT FPU exception, if supported by the target.
+pub fn raiseInexact() void {}
 
-pub fn raiseDivByZero() void {
-    // Raise INEXACT fpu exception
-}
+/// Raise DIVBYZERO FPU exception, if supported by the target.
+pub fn raiseDivByZero() void {}
 
 /// Returns the inf value for a floating point type.
 pub inline fn inf(comptime Float: type) Float {
@@ -267,6 +265,23 @@ pub inline fn nan(comptime Float: type) Float {
         exponentMax(Float) + 1,
         mantissaOne(Float) | (1 << (fractionalBits(Float) - 1)),
     );
+}
+
+/// Returns NaN in a way that raises the invalid floating point exception, if supported by the CPU.
+pub inline fn invalid(comptime F: type) F {
+    var zero: f32 = 0;
+    const z: *volatile f32 = &zero;
+    return @floatCast(0 / z.*);
+}
+
+/// Returns `inf` in a way that raises the divbyzero floating point exception, if supported by the CPU.
+pub inline fn divByZero(comptime F: type, sign: Sign) F {
+    var zero: f32 = 0;
+    const z: *volatile f32 = &zero;
+    return @floatCast(@as(f32, switch (sign) {
+        .positive => 1.0,
+        .negative => -1.0,
+    }) / z.*);
 }
 
 /// Returns a signaling NaN representation for a floating point type.
@@ -298,13 +313,30 @@ pub fn isNan(x: anytype) bool {
     return x != x;
 }
 
-/// Warning LLVM is known to miscompile on some architectures to quiet NaN -
+pub const Category = enum {
+    normal,
+    inf,
+    nan_quiet,
+    nan_signal,
+};
+
+/// Warning: LLVM is known to miscompile on some architectures to quiet NaN -
 /// this is tracked by https://github.com/ziglang/zig/issues/14366
-pub fn isSignalNan(x: anytype) bool {
+pub fn categorize(x: anytype) Category {
     const T = @TypeOf(x);
     const U = @Int(.unsigned, @bitSizeOf(T));
-    const quiet_signal_bit_mask = 1 << (fractionalBits(T) - 1);
-    return isNan(x) and (@as(U, @bitCast(x)) & quiet_signal_bit_mask == 0);
+    if (x != x) {
+        const quiet_signal_bit_mask = 1 << (fractionalBits(T) - 1);
+        return if (@as(U, @bitCast(x)) & quiet_signal_bit_mask == 0) .nan_signal else .nan_quiet;
+    }
+    const remove_sign = ~@as(U, 0) >> 1;
+    return if (@as(U, @bitCast(x)) & remove_sign < @as(U, @bitCast(inf(T)))) .normal else .inf;
+}
+
+/// Warning: LLVM is known to miscompile on some architectures to quiet NaN -
+/// this is tracked by https://github.com/ziglang/zig/issues/14366
+pub fn isSignalNan(x: anytype) bool {
+    return categorize(x) == .nan_signal;
 }
 
 test isNan {
@@ -392,9 +424,9 @@ test isNegativeInf {
 /// Returns whether x is a finite value.
 pub fn isFinite(x: anytype) bool {
     const T = @TypeOf(x);
-    const TBits = @Int(.unsigned, @typeInfo(T).float.bits);
-    const remove_sign = ~@as(TBits, 0) >> 1;
-    return @as(TBits, @bitCast(x)) & remove_sign < @as(TBits, @bitCast(inf(T)));
+    const U = @Int(.unsigned, @bitSizeOf(T));
+    const remove_sign = ~@as(U, 0) >> 1;
+    return @as(U, @bitCast(x)) & remove_sign < @as(U, @bitCast(inf(T)));
 }
 
 test isFinite {
