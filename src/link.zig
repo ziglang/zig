@@ -1375,6 +1375,7 @@ pub const File = struct {
         const size_u = std.math.cast(usize, size) orelse return error.Overflow;
         const n = file_writer.interface.sendFileAll(&file_reader, .limited(size_u)) catch |err| switch (err) {
             error.ReadFailed => switch (file_reader.err.?) {
+                error.ConnectionRefused => return error.Unexpected, // not a socket
                 error.ConnectionResetByPeer => return error.Unexpected, // not a socket
                 error.SocketUnconnected => return error.Unexpected, // not a socket
                 else => |e| return e,

@@ -1005,6 +1005,8 @@ update-protocol<span class="sgr-32m"> success</span>
   {#link|examine their dependency tree|Dependency Tree Visualization#} and use critical thinking
   to understand why things have gotten into this state, and then eliminate the problematic
   package from the dependency tree.</p>
+  <p>Project maintainers are encouraged to follow the {#link|Recommended Release Workflow#} in order
+  to help prevent this situation from occurring.</p>
   <p>In the more common case, there may be {#link|Version Conflicts#} or
   {#link|Package Configuration Options Conflicts#} for which there are available conflict
   resolution strategies.</p>

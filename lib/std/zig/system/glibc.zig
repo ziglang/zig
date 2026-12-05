@@ -122,6 +122,7 @@ pub fn verFromSoPath(io: std.Io, dir: std.Io.Dir, sub_path: []const u8) VerError
             error.IsDir,
             error.AccessDenied,
             error.WouldBlock,
+            error.ConnectionRefused,
             error.ConnectionResetByPeer,
             error.NotOpenForReading,
             error.SocketUnconnected,
