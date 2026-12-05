@@ -8,7 +8,7 @@ const builtin = @import("builtin");
 const arch = builtin.cpu.arch;
 
 const std = @import("std");
-const math = std.math;
+const float = std.math.float;
 const mem = std.mem;
 const expect = std.testing.expect;
 const expectEqual = std.testing.expectEqual;
@@ -28,15 +28,14 @@ comptime {
 fn __exph(x: compiler_rt.f16.Abi) callconv(.c) compiler_rt.f16.Abi {
     return compiler_rt.f16.toAbi(exp_f16(compiler_rt.f16.fromAbi(x)));
 }
-pub fn exp_f16(x: f16) f16 {
-    // TODO: more efficient implementation
+fn exp_f16(x: f16) f16 {
     return @floatCast(exp_f32(x));
 }
 
 fn expf(x: compiler_rt.f32.Abi) callconv(.c) compiler_rt.f32.Abi {
     return compiler_rt.f32.toAbi(exp_f32(compiler_rt.f32.fromAbi(x)));
 }
-pub fn exp_f32(x_: f32) f32 {
+fn exp_f32(x_: f32) f32 {
     const half = [_]f32{ 0.5, -0.5 };
     const ln2hi = 6.9314575195e-1;
     const ln2lo = 1.4286067653e-6;
@@ -49,7 +48,7 @@ pub fn exp_f32(x_: f32) f32 {
     const sign: i32 = @intCast(hx >> 31);
     hx &= 0x7FFFFFFF;
 
-    if (math.isNan(x)) {
+    if (float.isNan(x)) {
         return x;
     }
 
@@ -107,14 +106,14 @@ pub fn exp_f32(x_: f32) f32 {
     if (k == 0) {
         return y;
     } else {
-        return math.scalbn(y, k);
+        return float.scalbn(y, k);
     }
 }
 
 fn exp(x: compiler_rt.f64.Abi) callconv(.c) compiler_rt.f64.Abi {
     return compiler_rt.f64.toAbi(exp_f64(compiler_rt.f64.fromAbi(x)));
 }
-pub fn exp_f64(x_: f64) f64 {
+fn exp_f64(x_: f64) f64 {
     const half = [_]f64{ 0.5, -0.5 };
     const ln2hi: f64 = 6.93147180369123816490e-01;
     const ln2lo: f64 = 1.90821492927058770002e-10;
@@ -131,7 +130,7 @@ pub fn exp_f64(x_: f64) f64 {
     const sign: i32 = @intCast(hx >> 31);
     hx &= 0x7FFFFFFF;
 
-    if (math.isNan(x)) {
+    if (float.isNan(x)) {
         return x;
     }
 
@@ -143,7 +142,7 @@ pub fn exp_f64(x_: f64) f64 {
         }
         if (x > 709.782712893383973096) {
             // overflow if x != inf
-            return if (compiler_rt.want_float_exceptions) x * 0x1p1023 else std.math.inf(f64);
+            return if (compiler_rt.want_float_exceptions) x * 0x1p1023 else float.inf(f64);
         }
         if (x < -708.39641853226410622) {
             // underflow if x != -inf
@@ -191,24 +190,23 @@ pub fn exp_f64(x_: f64) f64 {
     if (k == 0) {
         return y;
     } else {
-        return math.scalbn(y, k);
+        return float.scalbn(y, k);
     }
 }
 
 fn __expx(x: compiler_rt.f80.Abi) callconv(.c) compiler_rt.f80.Abi {
     return compiler_rt.f80.toAbi(exp_f80(compiler_rt.f80.fromAbi(x)));
 }
-pub fn exp_f80(x: f80) f80 {
-    // TODO: more efficient implementation
+fn exp_f80(x: f80) f80 {
     return @floatCast(exp_f128(x));
 }
 
 fn expq(x: compiler_rt.f128.Abi) callconv(.c) compiler_rt.f128.Abi {
     return compiler_rt.f128.toAbi(exp_f128(compiler_rt.f128.fromAbi(x)));
 }
-pub const exp_f128 = @import("exp_f128.zig").exp;
+const exp_f128 = @import("exp_f128.zig").exp;
 
-pub fn expl(x: c_longdouble) callconv(.c) c_longdouble {
+fn expl(x: c_longdouble) callconv(.c) c_longdouble {
     switch (@typeInfo(c_longdouble).float.bits) {
         64 => return exp_f64(x),
         80 => return exp_f80(x),
@@ -220,12 +218,12 @@ pub fn expl(x: c_longdouble) callconv(.c) c_longdouble {
 test "expf() special" {
     try expectEqual(exp_f32(0.0), 1.0);
     try expectEqual(exp_f32(-0.0), 1.0);
-    try expectEqual(exp_f32(1.0), math.e);
-    try expectEqual(exp_f32(math.ln2), 2.0);
-    try expectEqual(exp_f32(math.inf(f32)), math.inf(f32));
-    try expect(math.isPositiveZero(exp_f32(-math.inf(f32))));
-    try expect(math.isNan(exp_f32(math.nan(f32))));
-    try expect(math.isNan(exp_f32(math.snan(f32))));
+    try expectEqual(exp_f32(1.0), std.math.e);
+    try expectEqual(exp_f32(std.math.ln2), 2.0);
+    try expectEqual(exp_f32(float.inf(f32)), float.inf(f32));
+    try expect(float.isPositiveZero(exp_f32(-float.inf(f32))));
+    try expect(float.isNan(exp_f32(float.nan(f32))));
+    try expect(float.isNan(exp_f32(float.snan(f32))));
 }
 
 test "expf() sanity" {
@@ -253,8 +251,8 @@ test "expf() sanity" {
 
 test "expf() boundary" {
     try expectEqual(exp_f32(0x1.62e42ep+6), 0x1.ffff08p+127); // The last value before the result gets infinite
-    try expectEqual(exp_f32(0x1.62e430p+6), math.inf(f32)); // The first value that gives inf
-    try expectEqual(exp_f32(0x1.fffffep+127), math.inf(f32)); // Max input value
+    try expectEqual(exp_f32(0x1.62e430p+6), float.inf(f32)); // The first value that gives inf
+    try expectEqual(exp_f32(0x1.fffffep+127), float.inf(f32)); // Max input value
     try expectEqual(exp_f32(0x1p-149), 1.0); // Min positive input value
     try expectEqual(exp_f32(-0x1p-149), 1.0); // Min negative input value
     try expectEqual(exp_f32(0x1p-126), 1.0); // First positive subnormal input
@@ -269,12 +267,12 @@ test "exp() special" {
     try expectEqual(exp_f64(0.0), 1.0);
     try expectEqual(exp_f64(-0.0), 1.0);
     // TODO: Accuracy error - off in the last bit in 64-bit, disagreeing with GCC
-    // try expectEqual(exp(1.0), math.e);
-    try expectEqual(exp_f64(math.ln2), 2.0);
-    try expectEqual(exp_f64(math.inf(f64)), math.inf(f64));
-    try expect(math.isPositiveZero(exp_f64(-math.inf(f64))));
-    try expect(math.isNan(exp_f64(math.nan(f64))));
-    try expect(math.isNan(exp_f64(math.snan(f64))));
+    // try expectEqual(exp(1.0), std.math.e);
+    try expectEqual(exp_f64(std.math.ln2), 2.0);
+    try expectEqual(exp_f64(float.inf(f64)), float.inf(f64));
+    try expect(float.isPositiveZero(exp_f64(-float.inf(f64))));
+    try expect(float.isNan(exp_f64(float.nan(f64))));
+    try expect(float.isNan(exp_f64(float.snan(f64))));
 }
 
 test "exp() sanity" {
@@ -302,8 +300,8 @@ test "exp() sanity" {
 
 test "exp() boundary" {
     try expectEqual(exp_f64(0x1.62e42fefa39efp+9), 0x1.fffffffffff2ap+1023); // The last value before the result gets infinite
-    try expectEqual(exp_f64(0x1.62e42fefa39f0p+9), math.inf(f64)); // The first value that gives inf
-    try expectEqual(exp_f64(0x1.fffffffffffffp+1023), math.inf(f64)); // Max input value
+    try expectEqual(exp_f64(0x1.62e42fefa39f0p+9), float.inf(f64)); // The first value that gives inf
+    try expectEqual(exp_f64(0x1.fffffffffffffp+1023), float.inf(f64)); // Max input value
     try expectEqual(exp_f64(0x1p-1074), 1.0); // Min positive input value
     try expectEqual(exp_f64(-0x1p-1074), 1.0); // Min negative input value
     try expectEqual(exp_f64(0x1p-1022), 1.0); // First positive subnormal input

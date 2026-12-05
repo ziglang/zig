@@ -383,9 +383,9 @@ test "log2f() special" {
     try expectEqual(log2_f32(2.0), 1.0);
     try expectEqual(log2_f32(float.inf(f32)), float.inf(f32));
     try expect(float.isNan(log2_f32(-1.0)));
-    try expect(float.isNan(log2_f32(-float.float.inf(f32))));
-    try expect(float.isNan(log2_f32(float.float.nan(f32))));
-    try expect(float.isNan(log2_f32(float.float.snan(f32))));
+    try expect(float.isNan(log2_f32(-float.inf(f32))));
+    try expect(float.isNan(log2_f32(float.nan(f32))));
+    try expect(float.isNan(log2_f32(float.snan(f32))));
 }
 
 test "log2f() sanity" {

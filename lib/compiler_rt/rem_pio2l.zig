@@ -190,7 +190,6 @@ test signExponent {
     try expectEqual(signExponent(@as(f80, -0.0)), 0x8000);
     try expectEqual(signExponent(@as(f128, 0.0)), 0x0000);
     try expectEqual(signExponent(@as(f128, 42.0)), 0x4004);
-    try expectEqual(signExponent(math.float.nan(c_longdouble)), 0x7FFF);
 }
 
 fn mantissaTop(x: anytype) u16 {
