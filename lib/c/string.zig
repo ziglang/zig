@@ -82,7 +82,7 @@ fn strcpy(noalias dst: [*]c_char, noalias src: [*:0]const c_char) callconv(.c) [
     return dst;
 }
 
-fn strncpy(noalias dst: [*]c_char, noalias src: [*:0]const c_char, max: usize) callconv(.c) [*]c_char {
+fn strncpy(noalias dst: [*]c_char, noalias src: [*]const c_char, max: usize) callconv(.c) [*]c_char {
     _ = stpncpy(dst, src, max);
     return dst;
 }
@@ -91,9 +91,9 @@ fn strcat(noalias dst: [*:0]c_char, noalias src: [*:0]const c_char) callconv(.c)
     return strncat(dst, src, std.math.maxInt(usize));
 }
 
-fn strncat(noalias dst: [*:0]c_char, noalias src: [*:0]const c_char, max: usize) callconv(.c) [*:0]c_char {
+fn strncat(noalias dst: [*:0]c_char, noalias src: [*]const c_char, max: usize) callconv(.c) [*:0]c_char {
     var d: [*:0]u8 = @ptrCast(dst);
-    var s: [*:0]const u8 = @ptrCast(src);
+    var s: [*]const u8 = @ptrCast(src);
     var n = max;
     d += std.mem.findSentinel(u8, 0, d);
     while (n != 0 and s[0] != 0) {
@@ -203,7 +203,7 @@ fn strdup(str: [*:0]const c_char) callconv(.c) ?[*:0]c_char {
     return @ptrCast(d);
 }
 
-fn strndup(str: [*:0]const c_char, n: usize) callconv(.c) ?[*:0]c_char {
+fn strndup(str: [*]const c_char, n: usize) callconv(.c) ?[*:0]c_char {
     const len = strnlen(str, n);
     const d_opaque = c.malloc(len + 1) orelse return null;
     const d: [*]c_char = @ptrCast(d_opaque);
@@ -246,7 +246,7 @@ fn stpcpy(noalias dst: [*]c_char, noalias src: [*:0]const c_char) callconv(.c) [
     }
 }
 
-fn stpncpy(noalias dst: [*]c_char, noalias src: [*:0]const c_char, max: usize) callconv(.c) [*]c_char {
+fn stpncpy(noalias dst: [*]c_char, noalias src: [*]const c_char, max: usize) callconv(.c) [*]c_char {
     const src_len = strnlen(src, max);
     const copying_len = @min(max, src_len);
     @memcpy(dst[0..copying_len], src[0..copying_len]);
@@ -254,7 +254,7 @@ fn stpncpy(noalias dst: [*]c_char, noalias src: [*:0]const c_char, max: usize) c
     return dst + copying_len;
 }
 
-fn strnlen(str: [*:0]const c_char, max: usize) callconv(.c) usize {
+fn strnlen(str: [*]const c_char, max: usize) callconv(.c) usize {
     for (0..max) |i| {
         if (str[i] == 0) return i;
     }
