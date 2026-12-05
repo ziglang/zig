@@ -6758,6 +6758,12 @@ pub fn addCCArgs(
         });
     }
 
+    if (target.cpu.arch.isArm() or target.cpu.arch.isAarch64()) {
+        const strict_align = target.cpu.has(.arm, .no_unaligned_access) or
+            target.cpu.has(.aarch64, .no_unaligned_access);
+        try argv.append(arena, if (strict_align) "-mstrict-align" else "-mno-strict-align");
+    }
+
     if (target_util.llvmMachineAbi(target)) |mabi| {
         // Clang's integrated Arm assembler doesn't support `-mabi` yet...
         // Clang's FreeBSD driver doesn't support `-mabi` on PPC64 (ELFv2 is used anyway).
