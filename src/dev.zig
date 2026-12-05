@@ -1,7 +1,7 @@
 pub const Env = enum {
     /// zig1 features
     /// - `-ofmt=c` only
-    /// - `-OReleaseFast` or `-OReleaseSmall` only
+    /// - `-Ofast` or `-Osmall` only
     /// - no `@setRuntimeSafety(true)`
     bootstrap,
 
@@ -33,7 +33,7 @@ pub const Env = enum {
     cbe,
 
     /// - sema
-    /// - zig build-* -fincremental -fllvm -flld --listen=-`
+    /// - `zig build-* -fincremental -fllvm -flld --listen=-`
     llvm,
 
     /// - sema
