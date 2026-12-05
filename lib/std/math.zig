@@ -114,6 +114,8 @@ pub const F80 = float.F80;
 pub const scalbn = float.scalbn;
 /// Deprecated
 pub const Sign = float.Sign;
+/// Deprecated
+pub const snan = float.snan;
 
 /// Returns a value representing infinite for the provided `Type`.
 ///
