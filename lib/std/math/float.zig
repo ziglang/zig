@@ -222,10 +222,10 @@ pub inline fn nan(comptime Type: type) Type {
     );
 }
 
-/// Returns a signalling NaN representation for a floating point `Type`.
+/// Returns a signaling NaN representation for a floating point `Type`.
 ///
-/// TODO: LLVM is known to miscompile on some architectures to quiet NaN -
-///       this is tracked by https://github.com/ziglang/zig/issues/14366
+/// Warning: LLVM is known to miscompile on some architectures to quiet NaN.
+/// Tracked by https://github.com/ziglang/zig/issues/14366
 pub inline fn snan(comptime Type: type) Type {
     const RuntimeType = switch (Type) {
         else => Type,

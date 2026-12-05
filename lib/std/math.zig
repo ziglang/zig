@@ -47,17 +47,29 @@ pub const rad_per_deg = 0.017453292519943295769236907684886127134428718885417254
 pub const deg_per_rad = 57.295779513082320876798154814105170332405472466564321549160243861;
 
 pub const Sign = enum(u1) { positive, negative };
+/// Deprecated
 pub const FloatRepr = float.FloatRepr;
+/// Deprecated
 pub const floatExponentBits = float.floatExponentBits;
+/// Deprecated
 pub const floatMantissaBits = float.floatMantissaBits;
+/// Deprecated
 pub const floatFractionalBits = float.floatFractionalBits;
+/// Deprecated
 pub const floatExponentMin = float.floatExponentMin;
+/// Deprecated
 pub const floatExponentMax = float.floatExponentMax;
+/// Deprecated
 pub const floatTrueMin = float.floatTrueMin;
+/// Deprecated
 pub const floatMin = float.floatMin;
+/// Deprecated
 pub const floatMax = float.floatMax;
+/// Deprecated
 pub const floatEps = float.floatEps;
+/// Deprecated
 pub const floatEpsAt = float.floatEpsAt;
+
 pub const inf = float.inf;
 pub const nan = float.nan;
 pub const snan = float.snan;
@@ -326,69 +338,6 @@ pub const complex = @import("math/complex.zig");
 pub const Complex = complex.Complex;
 
 pub const big = @import("math/big.zig");
-
-test {
-    _ = floatExponentBits;
-    _ = floatMantissaBits;
-    _ = floatFractionalBits;
-    _ = floatExponentMin;
-    _ = floatExponentMax;
-    _ = floatTrueMin;
-    _ = floatMin;
-    _ = floatMax;
-    _ = floatEps;
-    _ = inf;
-    _ = nan;
-    _ = snan;
-    _ = isNan;
-    _ = isSignalNan;
-    _ = frexp;
-    _ = Frexp;
-    _ = modf;
-    _ = Modf;
-    _ = copysign;
-    _ = isFinite;
-    _ = isInf;
-    _ = isPositiveInf;
-    _ = isNegativeInf;
-    _ = isNormal;
-    _ = nextAfter;
-    _ = signbit;
-    _ = scalbn;
-    _ = ldexp;
-    _ = pow;
-    _ = powi;
-    _ = sqrt;
-    _ = cbrt;
-    _ = acos;
-    _ = asin;
-    _ = atan;
-    _ = atan2;
-    _ = hypot;
-    _ = expm1;
-    _ = ilogb;
-    _ = log;
-    _ = log2;
-    _ = log10;
-    _ = log10_int;
-    _ = log_int;
-    _ = log1p;
-    _ = asinh;
-    _ = acosh;
-    _ = atanh;
-    _ = sinh;
-    _ = cosh;
-    _ = tanh;
-    _ = gcd;
-    _ = lcm;
-    _ = gamma;
-    _ = lgamma;
-
-    _ = complex;
-    _ = Complex;
-
-    _ = big;
-}
 
 /// Given two types, returns the smallest one which is capable of holding the
 /// full range of the minimum value.
@@ -1880,4 +1829,59 @@ test signExtend {
 
     try testing.expectEqual(5, signExtend(i32, @as(i8, 5)));
     try testing.expectEqual(-123, signExtend(i16, @as(i8, -123)));
+}
+
+test {
+    _ = float;
+    _ = inf;
+    _ = nan;
+    _ = snan;
+    _ = isNan;
+    _ = isSignalNan;
+    _ = frexp;
+    _ = Frexp;
+    _ = modf;
+    _ = Modf;
+    _ = copysign;
+    _ = isFinite;
+    _ = isInf;
+    _ = isPositiveInf;
+    _ = isNegativeInf;
+    _ = isNormal;
+    _ = nextAfter;
+    _ = signbit;
+    _ = scalbn;
+    _ = ldexp;
+    _ = pow;
+    _ = powi;
+    _ = sqrt;
+    _ = cbrt;
+    _ = acos;
+    _ = asin;
+    _ = atan;
+    _ = atan2;
+    _ = hypot;
+    _ = expm1;
+    _ = ilogb;
+    _ = log;
+    _ = log2;
+    _ = log10;
+    _ = log10_int;
+    _ = log_int;
+    _ = log1p;
+    _ = asinh;
+    _ = acosh;
+    _ = atanh;
+    _ = sinh;
+    _ = cosh;
+    _ = tanh;
+    _ = gcd;
+    _ = lcm;
+    _ = gamma;
+    _ = lgamma;
+
+    _ = complex;
+    _ = Complex;
+
+    _ = big;
 }
