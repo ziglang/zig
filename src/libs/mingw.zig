@@ -898,7 +898,6 @@ const mingw32_x86_src = [_][]const u8{
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "ilogbl.S",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "internal_logl.S",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "ldexpl.c",
-    "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "log10l.S",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "log1pl.S",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "log2l.S",
     "math" ++ path.sep_str ++ "x86" ++ path.sep_str ++ "logbl.c",
