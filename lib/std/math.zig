@@ -51,24 +51,24 @@ pub const phi = 1.6180339887498948482045868343656381177203091798057628621;
 /// Circle constant (τ)
 pub const tau = 2 * pi;
 
-/// log2(e)
-pub const log2e = 1.442695040888963407359924681001892137;
-/// log10(e)
-pub const log10e = 0.434294481903251827651128918916605082;
-/// ln(2)
-pub const ln2 = 0.693147180559945309417232121458176568;
-/// ln(10)
-pub const ln10 = 2.302585092994045684017991454684364208;
-/// 2/sqrt(π)
-pub const two_sqrtpi = 1.128379167095512573896158903121545172;
-/// sqrt(2)
-pub const sqrt2 = 1.414213562373095048801688724209698079;
-/// 1/sqrt(2)
-pub const sqrt1_2 = 0.707106781186547524400844362104849039;
-/// pi/180.0
-pub const rad_per_deg = 0.0174532925199432957692369076848861271344287188854172545609719144;
-/// 180.0/pi
-pub const deg_per_rad = 57.295779513082320876798154814105170332405472466564321549160243861;
+/// Deprecated
+pub const log2e = @log2(e);
+/// Deprecated
+pub const log10e = @log10(e);
+/// Deprecated
+pub const ln2 = @log(2.0);
+/// Deprecated
+pub const ln10 = @log(10.0);
+/// Deprecated
+pub const two_sqrtpi = 2.0 / @sqrt(pi);
+/// Deprecated
+pub const sqrt2 = @sqrt(2.0);
+/// Deprecated
+pub const sqrt1_2 = 1.0 / @sqrt(2.0);
+/// Deprecated, users are encouraged to make their own wrapper types for degrees/radians.
+pub const rad_per_deg = pi / 180.0;
+/// Deprecated, users are encouraged to make their own wrapper types for degrees/radians.
+pub const deg_per_rad = 180.0 / pi;
 
 /// Deprecated
 pub const FloatRepr = float.Repr;
