@@ -51,7 +51,7 @@ pub fn calcLimbLen(scalar: anytype) usize {
             return @as(usize, @intCast(@divFloor(@as(Limb, @intCast(math.log2(w_value))), limb_bits) + 1));
         },
         .float => {
-            const repr: std.math.FloatRepr(@TypeOf(scalar)) = @bitCast(scalar);
+            const repr: std.math.float.Repr(@TypeOf(scalar)) = @bitCast(scalar);
             return switch (repr.exponent) {
                 .denormal => 1,
                 else => return calcNonZeroTwosCompLimbCount(@as(usize, 2) + @max(repr.exponent.unbias(), 0)),
@@ -503,7 +503,7 @@ pub const Mutable = struct {
             }));
             return .inexact;
         }
-        const Repr = std.math.FloatRepr(Float);
+        const Repr = std.math.float.Repr(Float);
         const repr: Repr = @bitCast(value);
         const exponent = repr.exponent.unbias();
         assert(exponent >= 0);
@@ -2352,7 +2352,7 @@ pub const Const = struct {
         };
         if (normalized_abs.eqlZero()) return .{ if (self.positive) 0.0 else -0.0, .exact };
 
-        const Repr = std.math.FloatRepr(Float);
+        const Repr = std.math.float.Repr(Float);
         var mantissa_limbs: [calcNonZeroTwosCompLimbCount(1 + @bitSizeOf(Repr.Mantissa))]Limb = undefined;
         var mantissa: Mutable = .{
             .limbs = &mantissa_limbs,

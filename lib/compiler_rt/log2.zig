@@ -375,9 +375,9 @@ test "log2f() special" {
     try expectEqual(log2_f32(2.0), 1.0);
     try expectEqual(log2_f32(math.inf(f32)), math.inf(f32));
     try expect(math.isNan(log2_f32(-1.0)));
-    try expect(math.isNan(log2_f32(-math.inf(f32))));
-    try expect(math.isNan(log2_f32(math.nan(f32))));
-    try expect(math.isNan(log2_f32(math.snan(f32))));
+    try expect(math.isNan(log2_f32(-math.float.inf(f32))));
+    try expect(math.isNan(log2_f32(math.float.nan(f32))));
+    try expect(math.isNan(log2_f32(math.float.snan(f32))));
 }
 
 test "log2f() sanity" {
@@ -411,9 +411,9 @@ test "log2() special" {
     try expectEqual(log2_f64(2.0), 1.0);
     try expectEqual(log2_f64(math.inf(f64)), math.inf(f64));
     try expect(math.isNan(log2_f64(-1.0)));
-    try expect(math.isNan(log2_f64(-math.inf(f64))));
-    try expect(math.isNan(log2_f64(math.nan(f64))));
-    try expect(math.isNan(log2_f64(math.snan(f64))));
+    try expect(math.isNan(log2_f64(-math.float.inf(f64))));
+    try expect(math.isNan(log2_f64(math.float.nan(f64))));
+    try expect(math.isNan(log2_f64(math.float.snan(f64))));
 }
 
 test "log2() sanity" {
@@ -446,9 +446,9 @@ test "log2q() special" {
     try expectEqual(log2_f128(2.0), 1.0);
     try expectEqual(log2_f128(math.inf(f128)), math.inf(f128));
     try expect(math.isNan(log2_f128(-1.0)));
-    try expect(math.isNan(log2_f128(-math.inf(f128))));
-    try expect(math.isNan(log2_f128(math.nan(f128))));
-    try expect(math.isNan(log2_f128(math.snan(f128))));
+    try expect(math.isNan(log2_f128(-math.float.inf(f128))));
+    try expect(math.isNan(log2_f128(math.float.nan(f128))));
+    try expect(math.isNan(log2_f128(math.float.snan(f128))));
 }
 
 test "log2q() boundary" {

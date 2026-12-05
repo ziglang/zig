@@ -5,7 +5,7 @@
 // https://git.musl-libc.org/cgit/musl/tree/src/math/log1p.c
 
 const std = @import("../std.zig");
-const math = std.math;
+const float = std.math.float;
 const mem = std.mem;
 const expect = std.testing.expect;
 const expectEqual = std.testing.expectEqual;
@@ -178,22 +178,22 @@ fn log1p_64(x: f64) f64 {
 }
 
 test "log1p_32() special" {
-    try expect(math.isPositiveZero(log1p_32(0.0)));
-    try expect(math.isNegativeZero(log1p_32(-0.0)));
-    try expectEqual(log1p_32(-1.0), -math.inf(f32));
-    try expectEqual(log1p_32(1.0), math.ln2);
-    try expectEqual(log1p_32(math.inf(f32)), math.inf(f32));
-    try expect(math.isNan(log1p_32(-2.0)));
-    try expect(math.isNan(log1p_32(-math.inf(f32))));
-    try expect(math.isNan(log1p_32(math.nan(f32))));
-    try expect(math.isNan(log1p_32(math.snan(f32))));
+    try expect(float.isPositiveZero(log1p_32(0.0)));
+    try expect(float.isNegativeZero(log1p_32(-0.0)));
+    try expectEqual(log1p_32(-1.0), -float.inf(f32));
+    try expectEqual(log1p_32(1.0), std.math.ln2);
+    try expectEqual(log1p_32(float.inf(f32)), float.inf(f32));
+    try expect(float.isNan(log1p_32(-2.0)));
+    try expect(float.isNan(log1p_32(-float.inf(f32))));
+    try expect(float.isNan(log1p_32(float.nan(f32))));
+    try expect(float.isNan(log1p_32(float.snan(f32))));
 }
 
 test "log1p_32() sanity" {
-    try expect(math.isNan(log1p_32(-0x1.0223a0p+3)));
+    try expect(float.isNan(log1p_32(-0x1.0223a0p+3)));
     try expectEqual(log1p_32(0x1.161868p+2), 0x1.ad1bdcp+0);
-    try expect(math.isNan(log1p_32(-0x1.0c34b4p+3)));
-    try expect(math.isNan(log1p_32(-0x1.a206f0p+2)));
+    try expect(float.isNan(log1p_32(-0x1.0c34b4p+3)));
+    try expect(float.isNan(log1p_32(-0x1.a206f0p+2)));
     try expectEqual(log1p_32(0x1.288bbcp+3), 0x1.2a1ab8p+1);
     try expectEqual(log1p_32(0x1.52efd0p-1), 0x1.041a4ep-1);
     try expectEqual(log1p_32(-0x1.a05cc8p-2), -0x1.0b3596p-1);
@@ -209,26 +209,26 @@ test "log1p_32() boundary" {
     try expectEqual(log1p_32(0x1p-126), 0x1p-126); // First subnormal
     try expectEqual(log1p_32(-0x1p-126), -0x1p-126); // First negative subnormal
     try expectEqual(log1p_32(-0x1.fffffep-1), -0x1.0a2b24p+4); // Last value before result is -inf
-    try expect(math.isNan(log1p_32(-0x1.000002p+0))); // First value where result is nan
+    try expect(float.isNan(log1p_32(-0x1.000002p+0))); // First value where result is nan
 }
 
 test "log1p_64() special" {
-    try expect(math.isPositiveZero(log1p_64(0.0)));
-    try expect(math.isNegativeZero(log1p_64(-0.0)));
-    try expectEqual(log1p_64(-1.0), -math.inf(f64));
-    try expectEqual(log1p_64(1.0), math.ln2);
-    try expectEqual(log1p_64(math.inf(f64)), math.inf(f64));
-    try expect(math.isNan(log1p_64(-2.0)));
-    try expect(math.isNan(log1p_64(-math.inf(f64))));
-    try expect(math.isNan(log1p_64(math.nan(f64))));
-    try expect(math.isNan(log1p_64(math.snan(f64))));
+    try expect(float.isPositiveZero(log1p_64(0.0)));
+    try expect(float.isNegativeZero(log1p_64(-0.0)));
+    try expectEqual(log1p_64(-1.0), -float.inf(f64));
+    try expectEqual(log1p_64(1.0), std.math.ln2);
+    try expectEqual(log1p_64(float.inf(f64)), float.inf(f64));
+    try expect(float.isNan(log1p_64(-2.0)));
+    try expect(float.isNan(log1p_64(-float.inf(f64))));
+    try expect(float.isNan(log1p_64(float.nan(f64))));
+    try expect(float.isNan(log1p_64(float.snan(f64))));
 }
 
 test "log1p_64() sanity" {
-    try expect(math.isNan(log1p_64(-0x1.02239f3c6a8f1p+3)));
+    try expect(float.isNan(log1p_64(-0x1.02239f3c6a8f1p+3)));
     try expectEqual(log1p_64(0x1.161868e18bc67p+2), 0x1.ad1bdd1e9e686p+0); // Disagrees with GCC in last bit
-    try expect(math.isNan(log1p_64(-0x1.0c34b3e01e6e7p+3)));
-    try expect(math.isNan(log1p_64(-0x1.a206f0a19dcc4p+2)));
+    try expect(float.isNan(log1p_64(-0x1.0c34b3e01e6e7p+3)));
+    try expect(float.isNan(log1p_64(-0x1.a206f0a19dcc4p+2)));
     try expectEqual(log1p_64(0x1.288bbb0d6a1e6p+3), 0x1.2a1ab8365b56fp+1);
     try expectEqual(log1p_64(0x1.52efd0cd80497p-1), 0x1.041a4ec2a680ap-1);
     try expectEqual(log1p_64(-0x1.a05cc754481d1p-2), -0x1.0b3595423aec1p-1);
@@ -244,5 +244,5 @@ test "log1p_64() boundary" {
     try expectEqual(log1p_64(0x1p-1022), 0x1p-1022); // First subnormal
     try expectEqual(log1p_64(-0x1p-1022), -0x1p-1022); // First negative subnormal
     try expectEqual(log1p_64(-0x1.fffffffffffffp-1), -0x1.25e4f7b2737fap+5); // Last value before result is -inf
-    try expect(math.isNan(log1p_64(-0x1.0000000000001p+0))); // First value where result is nan
+    try expect(float.isNan(log1p_64(-0x1.0000000000001p+0))); // First value where result is nan
 }
