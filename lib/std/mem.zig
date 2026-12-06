@@ -1242,7 +1242,7 @@ test findDifferentSentinel {
     try testing.expectEqual(1, findDifferentSentinel(u8, 0, "baaaaaaa", 'b'));
 }
 
-/// Returns the index of of any value in the provided list in a sentinel-terminated pointer, or the index of the
+/// Returns the index of any value in the provided list in a sentinel-terminated pointer, or the index of the
 /// sentinel, if no value is found.
 ///
 /// To distinguish between these two scenarios, make an equality check to the sentinel at the

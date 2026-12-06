@@ -149,13 +149,12 @@ fn wcsrchr(str: [*:0]const wchar_t, value: wchar_t) callconv(.c) ?[*:0]wchar_t {
     return @constCast(str[std.mem.findScalarLast(wchar_t, str[0..(std.mem.len(str) + 1)], value) orelse return null ..]);
 }
 
-fn wcsspn(dst: [*:0]const wchar_t, values: [*:0]const wchar_t) callconv(.c) usize {
-    const dst_slice = std.mem.span(dst);
-    return std.mem.findNone(wchar_t, dst_slice, std.mem.span(values)) orelse dst_slice.len;
+fn wcsspn(p: [*:0]const wchar_t, values: [*:0]const wchar_t) callconv(.c) usize {
+    return std.mem.findNoneSentinel(wchar_t, 0, p, values);
 }
 
 fn wcscspn(p: [*:0]const wchar_t, values: [*:0]const wchar_t) callconv(.c) usize {
-    return std.mem.findAnySentinel(wchar_t, 0, @ptrCast(p), @ptrCast(values));
+    return std.mem.findAnySentinel(wchar_t, 0, p, values);
 }
 
 fn wcspbrk(p: [*:0]const wchar_t, values: [*:0]const wchar_t) callconv(.c) ?[*:0]wchar_t {
