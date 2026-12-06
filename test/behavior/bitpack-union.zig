@@ -2,7 +2,6 @@ const std = @import("std");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 const expect = std.testing.expect;
-const expectEqual = std.testing.expectEqual;
 
 test "flags in bitpack union" {
     if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;

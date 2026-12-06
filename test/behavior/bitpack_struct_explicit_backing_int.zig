@@ -1,7 +1,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
-const expectEqual = std.testing.expectEqual;
 const expect = std.testing.expect;
 const native_endian = builtin.cpu.arch.endian();
 

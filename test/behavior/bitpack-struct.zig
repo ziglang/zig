@@ -2,7 +2,6 @@ const std = @import("std");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 const expect = std.testing.expect;
-const expectEqual = std.testing.expectEqual;
 
 test "flags in bitpack structs" {
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
@@ -137,50 +136,50 @@ test "correct sizeOf and offsets in bitpack structs" {
         u10_a: u10,
         u10_b: u10,
     };
-    try expectEqual(0, @offsetOf(BStruct, "bool_a"));
-    try expectEqual(0, @bitOffsetOf(BStruct, "bool_a"));
-    try expectEqual(0, @offsetOf(BStruct, "bool_b"));
-    try expectEqual(1, @bitOffsetOf(BStruct, "bool_b"));
-    try expectEqual(0, @offsetOf(BStruct, "bool_c"));
-    try expectEqual(2, @bitOffsetOf(BStruct, "bool_c"));
-    try expectEqual(0, @offsetOf(BStruct, "bool_d"));
-    try expectEqual(3, @bitOffsetOf(BStruct, "bool_d"));
-    try expectEqual(0, @offsetOf(BStruct, "bool_e"));
-    try expectEqual(4, @bitOffsetOf(BStruct, "bool_e"));
-    try expectEqual(0, @offsetOf(BStruct, "bool_f"));
-    try expectEqual(5, @bitOffsetOf(BStruct, "bool_f"));
-    try expectEqual(0, @offsetOf(BStruct, "u1_a"));
-    try expectEqual(6, @bitOffsetOf(BStruct, "u1_a"));
-    try expectEqual(0, @offsetOf(BStruct, "bool_g"));
-    try expectEqual(7, @bitOffsetOf(BStruct, "bool_g"));
-    try expectEqual(1, @offsetOf(BStruct, "u1_b"));
-    try expectEqual(8, @bitOffsetOf(BStruct, "u1_b"));
-    try expectEqual(1, @offsetOf(BStruct, "u3_a"));
-    try expectEqual(9, @bitOffsetOf(BStruct, "u3_a"));
-    try expectEqual(1, @offsetOf(BStruct, "u10_a"));
-    try expectEqual(12, @bitOffsetOf(BStruct, "u10_a"));
-    try expectEqual(2, @offsetOf(BStruct, "u10_b"));
-    try expectEqual(22, @bitOffsetOf(BStruct, "u10_b"));
-    try expectEqual(4, @sizeOf(BStruct));
+    try expect(0 == @offsetOf(BStruct, "bool_a"));
+    try expect(0 == @bitOffsetOf(BStruct, "bool_a"));
+    try expect(0 == @offsetOf(BStruct, "bool_b"));
+    try expect(1 == @bitOffsetOf(BStruct, "bool_b"));
+    try expect(0 == @offsetOf(BStruct, "bool_c"));
+    try expect(2 == @bitOffsetOf(BStruct, "bool_c"));
+    try expect(0 == @offsetOf(BStruct, "bool_d"));
+    try expect(3 == @bitOffsetOf(BStruct, "bool_d"));
+    try expect(0 == @offsetOf(BStruct, "bool_e"));
+    try expect(4 == @bitOffsetOf(BStruct, "bool_e"));
+    try expect(0 == @offsetOf(BStruct, "bool_f"));
+    try expect(5 == @bitOffsetOf(BStruct, "bool_f"));
+    try expect(0 == @offsetOf(BStruct, "u1_a"));
+    try expect(6 == @bitOffsetOf(BStruct, "u1_a"));
+    try expect(0 == @offsetOf(BStruct, "bool_g"));
+    try expect(7 == @bitOffsetOf(BStruct, "bool_g"));
+    try expect(1 == @offsetOf(BStruct, "u1_b"));
+    try expect(8 == @bitOffsetOf(BStruct, "u1_b"));
+    try expect(1 == @offsetOf(BStruct, "u3_a"));
+    try expect(9 == @bitOffsetOf(BStruct, "u3_a"));
+    try expect(1 == @offsetOf(BStruct, "u10_a"));
+    try expect(12 == @bitOffsetOf(BStruct, "u10_a"));
+    try expect(2 == @offsetOf(BStruct, "u10_b"));
+    try expect(22 == @bitOffsetOf(BStruct, "u10_b"));
+    try expect(4 == @sizeOf(BStruct));
 
     const s1: BStruct = @fromBackingInt(0x12345678);
-    try expectEqual(false, s1.bool_a);
-    try expectEqual(false, s1.bool_b);
-    try expectEqual(false, s1.bool_c);
-    try expectEqual(true, s1.bool_d);
-    try expectEqual(true, s1.bool_e);
-    try expectEqual(true, s1.bool_f);
-    try expectEqual(1, s1.u1_a);
-    try expectEqual(false, s1.bool_g);
-    try expectEqual(0, s1.u1_b);
-    try expectEqual(3, s1.u3_a);
-    try expectEqual(0b1101000101, s1.u10_a);
-    try expectEqual(0b0001001000, s1.u10_b);
+    try expect(false == s1.bool_a);
+    try expect(false == s1.bool_b);
+    try expect(false == s1.bool_c);
+    try expect(true == s1.bool_d);
+    try expect(true == s1.bool_e);
+    try expect(true == s1.bool_f);
+    try expect(1 == s1.u1_a);
+    try expect(false == s1.bool_g);
+    try expect(0 == s1.u1_b);
+    try expect(3 == s1.u3_a);
+    try expect(0b1101000101 == s1.u10_a);
+    try expect(0b0001001000 == s1.u10_b);
 
     const s2: bitpack struct(u32) { x: u1, y: u7, z: u24 } = @fromBackingInt(0xd5c71ff4);
-    try expectEqual(0, s2.x);
-    try expectEqual(0b1111010, s2.y);
-    try expectEqual(0xd5c71f, s2.z);
+    try expect(0 == s2.x);
+    try expect(0b1111010 == s2.y);
+    try expect(0xd5c71f == s2.z);
 }
 
 test "nested bitpack structs" {
@@ -202,12 +201,12 @@ test "nested bitpack structs" {
     try expect(24 == @bitOffsetOf(S3, "y"));
 
     const s3 = @as(S3Padded, @fromBackingInt(0xe952d5c71ff4)).s3;
-    try expectEqual(0xf4, s3.x.a);
-    try expectEqual(0x1f, s3.x.b);
-    try expectEqual(0xc7, s3.x.c);
-    try expectEqual(0xd5, s3.y.d);
-    try expectEqual(0x52, s3.y.e);
-    try expectEqual(0xe9, s3.y.f);
+    try expect(0xf4 == s3.x.a);
+    try expect(0x1f == s3.x.b);
+    try expect(0xc7 == s3.x.c);
+    try expect(0xd5 == s3.y.d);
+    try expect(0x52 == s3.y.e);
+    try expect(0xe9 == s3.y.f);
 
     const S4 = bitpack struct { a: i32, b: i8 };
     const S5 = bitpack struct { a: i32, b: i8, c: S4 };
@@ -898,7 +897,7 @@ test "store undefined to bitpack result location" {
     var x: u4 = 0;
     _ = &x;
     const s = bitpack struct { x: u4, y: u4 }{ .x = x, .y = if (x > 0) x else undefined };
-    try expectEqual(x, s.x);
+    try expect(x == s.x);
 }
 
 // Originally reported at https://github.com/ziglang/zig/issues/9914
@@ -926,7 +925,7 @@ test "field access of bitpack struct smaller than its abi size inside struct ini
     };
 
     const s = S.init(true);
-    // note: this bug is triggered by the == operator, expectEqual will hide it
+    // note: this bug is triggered by the == operator
     try expect(@as(i2, 0) == s.ps.x);
     try expect(@as(i2, 1) == s.ps.y);
 }
@@ -989,7 +988,7 @@ test "assigning bitpack struct inside another bitpack struct" {
     S.mem.padding = 0;
     S.t(val);
 
-    try expectEqual(val, S.mem.inner);
+    try expect(val == S.mem.inner);
     try expect(S.mem.padding == 0);
 }
 

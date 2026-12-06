@@ -2,7 +2,6 @@ const std = @import("std");
 const builtin = @import("builtin");
 const glsl = std.spirv.glsl;
 const expect = std.testing.expect;
-const expectEqual = std.testing.expectEqual;
 const expectApproxEqAbs = std.testing.expectApproxEqAbs;
 
 const Sampler = @SpirvType(.sampler);
@@ -103,11 +102,11 @@ test "@SpirvType equality" {
 test "GLSL.std.450" {
     const eps: comptime_float = std.math.floatEps(f16);
 
-    try expectEqual(-1, glsl.sign(@as(f16, -5)));
-    try expectEqual(-1, glsl.sign(@as(f32, -5)));
-    try expectEqual(-1, glsl.sign(@as(i16, -5)));
-    try expectEqual(-1, glsl.sign(@as(i32, -5)));
-    try expectEqual(-1, glsl.sign(@as(i64, -5)));
+    try expect(-1 == glsl.sign(@as(f16, -5)));
+    try expect(-1 == glsl.sign(@as(f32, -5)));
+    try expect(-1 == glsl.sign(@as(i16, -5)));
+    try expect(-1 == glsl.sign(@as(i32, -5)));
+    try expect(-1 == glsl.sign(@as(i64, -5)));
 
     try expectApproxEqAbs(std.math.pi * 0.5, glsl.asin(@as(f16, 1.0)), eps);
     try expectApproxEqAbs(0, glsl.acos(@as(f16, 1.0)), eps);
@@ -123,20 +122,20 @@ test "GLSL.std.450" {
 
     try expectApproxEqAbs(0.245, glsl.fract(@as(f16, 0.245)), eps);
     try expectApproxEqAbs(4, glsl.mix(@as(f16, 2), 6, 0.5), eps);
-    try expectEqual(1, glsl.step(@as(f16, 2), 6));
-    try expectEqual(0, glsl.step(@as(f16, 6), 2));
+    try expect(1 == glsl.step(@as(f16, 2), 6));
+    try expect(0 == glsl.step(@as(f16, 6), 2));
     try expectApproxEqAbs(0.5, glsl.smoothstep(@as(f16, 4), 8, 6), eps);
 
     try expectApproxEqAbs(0.245, glsl.fract(@as(f32, 0.245)), eps);
     try expectApproxEqAbs(4, glsl.mix(@as(f32, 2), 6, 0.5), eps);
-    try expectEqual(1, glsl.step(@as(f32, 2), 6));
-    try expectEqual(0, glsl.step(@as(f32, 6), 2));
+    try expect(1 == glsl.step(@as(f32, 2), 6));
+    try expect(0 == glsl.step(@as(f32, 6), 2));
     try expectApproxEqAbs(0.5, glsl.smoothstep(@as(f32, 4), 8, 6), eps);
 
     try expectApproxEqAbs(0.245, glsl.fract(@as(f64, 0.245)), eps);
     try expectApproxEqAbs(4, glsl.mix(@as(f64, 2), 6, 0.5), eps);
-    try expectEqual(1, glsl.step(@as(f64, 2), 6));
-    try expectEqual(0, glsl.step(@as(f64, 6), 2));
+    try expect(1 == glsl.step(@as(f64, 2), 6));
+    try expect(0 == glsl.step(@as(f64, 6), 2));
     try expectApproxEqAbs(0.5, glsl.smoothstep(@as(f64, 4), 8, 6), eps);
 
     const f16x3 = @Vector(3, f16);
@@ -163,11 +162,11 @@ test "GLSL.std.450" {
     try expect(@reduce(.And, f64x3{ 1, 1, 0 } == glsl.reflect(f64x3{ -1, 1, 0 }, f64x3{ 1, 0, 0 })));
     try expect(@reduce(.And, f64x3{ -1, 1, 0 } == glsl.refract(f64x3{ -1, 1, 0 }, f64x3{ 1, 0, 0 }, 1)));
 
-    try expectEqual(20, glsl.clamp(@as(f16, 10), 20, 30));
-    try expectEqual(20, glsl.clamp(@as(f32, 10), 20, 30));
-    try expectEqual(20, glsl.clamp(@as(f64, 10), 20, 30));
-    try expectEqual(20, glsl.clamp(@as(i32, 10), 20, 30));
-    try expectEqual(20, glsl.clamp(@as(u32, 10), 20, 30));
-    try expectEqual(20, glsl.clamp(@as(i64, 10), 20, 30));
-    try expectEqual(20, glsl.clamp(@as(u64, 10), 20, 30));
+    try expect(20 == glsl.clamp(@as(f16, 10), 20, 30));
+    try expect(20 == glsl.clamp(@as(f32, 10), 20, 30));
+    try expect(20 == glsl.clamp(@as(f64, 10), 20, 30));
+    try expect(20 == glsl.clamp(@as(i32, 10), 20, 30));
+    try expect(20 == glsl.clamp(@as(u32, 10), 20, 30));
+    try expect(20 == glsl.clamp(@as(i64, 10), 20, 30));
+    try expect(20 == glsl.clamp(@as(u64, 10), 20, 30));
 }

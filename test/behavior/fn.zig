@@ -3,7 +3,6 @@ const builtin = @import("builtin");
 const testing = std.testing;
 const assert = std.debug.assert;
 const expect = testing.expect;
-const expectEqual = testing.expectEqual;
 
 test "params" {
     try expect(testParamsAdd(22, 11) == 33);
@@ -412,7 +411,7 @@ test "function with inferred error set but returning no error" {
     };
 
     const return_ty = @typeInfo(@TypeOf(S.foo)).@"fn".return_type.?;
-    try expectEqual(0, @typeInfo(@typeInfo(return_ty).error_union.error_set).error_set.error_names.?.len);
+    try expect(0 == @typeInfo(@typeInfo(return_ty).error_union.error_set).error_set.error_names.?.len);
 }
 
 test "import passed byref to function in return type" {

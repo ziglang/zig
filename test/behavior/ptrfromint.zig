@@ -1,6 +1,5 @@
 const std = @import("std");
 const builtin = @import("builtin");
-const expectEqual = std.testing.expectEqual;
 const expect = std.testing.expect;
 
 test "casting integer address to function pointer" {

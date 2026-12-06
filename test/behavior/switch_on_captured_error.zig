@@ -2,7 +2,6 @@ const std = @import("std");
 const assert = std.debug.assert;
 const expect = std.testing.expect;
 const expectError = std.testing.expectError;
-const expectEqual = std.testing.expectEqual;
 const builtin = @import("builtin");
 
 test "switch on error union catch capture" {
@@ -351,7 +350,7 @@ test "switch on error union catch capture" {
                 });
                 comptime assert(@TypeOf(ptr) == *usize);
                 ptr.* += 1;
-                try expect(@as(usize, 1) == a catch unreachable);
+                try expect(@as(usize, 1) == (a catch unreachable));
             }
             {
                 var a: anyerror!usize = error.A;
@@ -1004,7 +1003,7 @@ test "switch on error union if else capture" {
                 });
                 comptime assert(@TypeOf(ptr) == *usize);
                 ptr.* += 1;
-                try expect(@as(usize, 1) == a catch unreachable);
+                try expect(@as(usize, 1) == (a catch unreachable));
             }
             {
                 var a: anyerror!usize = error.A;
@@ -1033,7 +1032,7 @@ test "comptime error union switch branches can mutate comptime variables" {
         S.fail() catch |err| switch (err) {
             error.A => n = 1,
         };
-        try expectEqual(1, n);
+        try expect(1 == n);
 
         var value: error{A}!u32 = 42;
         if (value) |*payload| {
@@ -1042,8 +1041,8 @@ test "comptime error union switch branches can mutate comptime variables" {
         } else |err| switch (err) {
             error.A => n = 2,
         }
-        try expectEqual(42, n);
-        try expectEqual(43, try value);
+        try expect(42 == n);
+        try expect(43 == try value);
 
         value = error.A;
         if (value) |*payload| {
@@ -1051,6 +1050,6 @@ test "comptime error union switch branches can mutate comptime variables" {
         } else |err| switch (err) {
             error.A => n = 3,
         }
-        try expectEqual(3, n);
+        try expect(3 == n);
     }
 }

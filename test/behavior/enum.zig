@@ -1377,21 +1377,23 @@ test "auto-numbered enum with signed tag type" {
 
     const E = enum(i32) { a, b };
 
-    try std.testing.expectEqual(@as(i32, 0), @backingInt(E.a));
-    try std.testing.expectEqual(@as(i32, 1), @backingInt(E.b));
-    try std.testing.expectEqual(E.a, @as(E, @fromBackingInt(@intCast(0))));
-    try std.testing.expectEqual(E.b, @as(E, @fromBackingInt(@intCast(1))));
-    try std.testing.expectEqual(E.a, @as(E, @fromBackingInt(@intCast(@as(i32, 0)))));
-    try std.testing.expectEqual(E.b, @as(E, @fromBackingInt(@intCast(@as(i32, 1)))));
-    try std.testing.expectEqual(E.a, @as(E, @fromBackingInt(@intCast(@as(u32, 0)))));
-    try std.testing.expectEqual(E.b, @as(E, @fromBackingInt(@intCast(@as(u32, 1)))));
-    try std.testing.expectEqualStrings("a", @tagName(E.a));
-    try std.testing.expectEqualStrings("b", @tagName(E.b));
+    try expect(@as(i32, 0) == @backingInt(E.a));
+    try expect(@as(i32, 1) == @backingInt(E.b));
+    try expect(E.a == @as(E, @fromBackingInt(@intCast(0))));
+    try expect(E.b == @as(E, @fromBackingInt(@intCast(1))));
+    try expect(E.a == @as(E, @fromBackingInt(@intCast(@as(i32, 0)))));
+    try expect(E.b == @as(E, @fromBackingInt(@intCast(@as(i32, 1)))));
+    try expect(E.a == @as(E, @fromBackingInt(@intCast(@as(u32, 0)))));
+    try expect(E.b == @as(E, @fromBackingInt(@intCast(@as(u32, 1)))));
+    try expect(@tagName(E.a).len == 1);
+    try expect(@tagName(E.a)[0] == 'a');
+    try expect(@tagName(E.b).len == 1);
+    try expect(@tagName(E.b)[0] == 'b');
 }
 
 test "lazy initialized field" {
     if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
-    try std.testing.expectEqual(@as(u8, @alignOf(struct {})), getLazyInitialized(.a));
+    try expect(@as(u8, @alignOf(struct {})) == getLazyInitialized(.a));
 }
 
 fn getLazyInitialized(param: enum(u8) {

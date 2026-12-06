@@ -1,7 +1,6 @@
 const builtin = @import("builtin");
 const std = @import("std");
 const expect = std.testing.expect;
-const expectEqual = std.testing.expectEqual;
 const mem = std.mem;
 
 test "continue in for loop" {
@@ -467,7 +466,10 @@ test "inline for on tuple pointer" {
         x.* = i;
     }
 
-    try expectEqual(S{ 0, 1, 2 }, s);
+    try expect(s[0] == 0);
+    try expect(s[1] == 1);
+    try expect(s[2] == 2);
+    try expect(s.len == 3);
 }
 
 test "ref counter that starts at zero" {
