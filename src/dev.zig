@@ -13,7 +13,6 @@ pub const Env = enum {
 
     /// - `zig cc`
     /// - `zig c++`
-    /// - `zig translate-c`
     c_source,
 
     /// - `zig ast-check`
@@ -127,7 +126,6 @@ pub const Env = enum {
                 .jit_command,
                 => true,
                 .cc_command,
-                .translate_c_command,
                 .init_command,
                 .targets_command,
                 .version_command,
@@ -149,7 +147,6 @@ pub const Env = enum {
             .c_source => switch (feature) {
                 .clang_command,
                 .cc_command,
-                .translate_c_command,
                 .c_compiler,
                 => true,
                 else => false,
@@ -290,7 +287,6 @@ pub const Feature = enum {
     ar_command,
     clang_command,
     cc_command,
-    translate_c_command,
     fmt_command,
     jit_command,
     init_command,

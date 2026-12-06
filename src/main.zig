@@ -85,7 +85,6 @@ const normal_usage =
     \\  ast-check        Look for simple compile errors in any set of files
     \\  fmt              Reformat Zig source into canonical form
     \\  reduce           Minimize a bug report
-    \\  translate-c      Convert C code to Zig code
     \\
     \\  ar               Combine object files into static archive
     \\  cc               Use Zig as a drop-in C compiler
@@ -375,8 +374,9 @@ fn mainArgs(
             return buildOutputType(gpa, arena, io, args, .cpp, environ_map);
         },
         .@"translate-c" => {
-            dev.check(.translate_c_command);
-            return buildOutputType(gpa, arena, io, args, .translate_c, environ_map);
+            // Deprecation notice to be removed after 0.18.0 is tagged.
+            dev.check(.zen_command);
+            return Io.File.stderr().writeStreamingAll(io, info_translate_c);
         },
         .rc => {
             const use_server = cmd_args.len > 0 and std.mem.eql(u8, cmd_args[0], "--zig-integration");
@@ -852,7 +852,6 @@ const ArgMode = union(enum) {
     build: std.lang.OutputMode,
     cc,
     cpp,
-    translate_c,
     zig_test,
     zig_test_obj,
     run,
@@ -1067,7 +1066,7 @@ fn buildOutputType(
         .opts = .{
             .is_test = switch (arg_mode) {
                 .zig_test, .zig_test_obj => true,
-                .build, .cc, .cpp, .translate_c, .run => false,
+                .build, .cc, .cpp, .run => false,
             },
             // Populated while parsing CLI args.
             .output_mode = undefined,
@@ -1113,14 +1112,10 @@ fn buildOutputType(
     var n_jobs: ?u32 = null;
 
     switch (arg_mode) {
-        .build, .translate_c, .zig_test, .zig_test_obj, .run => {
+        .build, .zig_test, .zig_test_obj, .run => {
             switch (arg_mode) {
                 .build => |m| {
                     create_module.opts.output_mode = m;
-                },
-                .translate_c => {
-                    emit_bin = .no;
-                    create_module.opts.output_mode = .Obj;
                 },
                 .zig_test, .run => {
                     create_module.opts.output_mode = .Exe;
@@ -3167,10 +3162,6 @@ fn buildOutputType(
         fatal("--time-report requires --listen", .{});
     }
 
-    if (arg_mode == .translate_c and create_module.c_source_files.items.len != 1) {
-        fatal("translate-c expects exactly 1 source file (found {d})", .{create_module.c_source_files.items.len});
-    }
-
     if (show_builtin and root_src_file == null) {
         // Without this, there will be no main module created and no zig
         // compilation unit, and therefore also no builtin.zig contents
@@ -3245,7 +3236,7 @@ fn buildOutputType(
 
         const name = switch (arg_mode) {
             .zig_test => "test",
-            .build, .cc, .cpp, .translate_c, .zig_test_obj, .run => fs.path.stem(fs.path.basename(src_path)),
+            .build, .cc, .cpp, .zig_test_obj, .run => fs.path.stem(fs.path.basename(src_path)),
         };
 
         try create_module.modules.put(arena, name, .{
@@ -3619,7 +3610,7 @@ fn buildOutputType(
     }
 
     const clang_passthrough_mode = switch (arg_mode) {
-        .cc, .cpp, .translate_c => true,
+        .cc, .cpp => true,
         else => false,
     };
 
@@ -3819,7 +3810,6 @@ fn buildOutputType(
                 arg_mode,
                 all_args,
                 runtime_args_start,
-                environ_map,
             );
             return cleanExit(io);
         },
@@ -3846,7 +3836,6 @@ fn buildOutputType(
                 arg_mode,
                 all_args,
                 runtime_args_start,
-                environ_map,
             );
             return cleanExit(io);
         },
@@ -3857,10 +3846,6 @@ fn buildOutputType(
             .disable_printing = (color == .off),
         });
         defer root_prog_node.end();
-
-        if (arg_mode == .translate_c) {
-            return cmdTranslateC(comp, arena, null, null, root_prog_node, environ_map);
-        }
 
         updateModule(comp, color, root_prog_node) catch |err| switch (err) {
             error.CompileErrorsReported => {
@@ -4407,7 +4392,6 @@ fn serve(
     arg_mode: ArgMode,
     all_args: []const []const u8,
     runtime_args_start: ?usize,
-    environ_map: *process.Environ.Map,
 ) !void {
     const gpa = comp.gpa;
     const io = comp.io;
@@ -4432,8 +4416,6 @@ fn serve(
     const main_progress_node = std.Progress.start(io, .{});
     defer main_progress_node.end();
 
-    const file_system_inputs = comp.file_system_inputs.?;
-
     const IncrementalDebugServer = if (build_options.enable_debug_extensions and !builtin.single_threaded)
         @import("IncrementalDebugServer.zig")
     else
@@ -4456,29 +4438,6 @@ fn serve(
         switch (hdr.tag) {
             .exit => return cleanExit(io),
             .update => {
-                if (arg_mode == .translate_c) {
-                    var arena_instance = std.heap.ArenaAllocator.init(gpa);
-                    defer arena_instance.deinit();
-                    const arena = arena_instance.allocator();
-                    var output: Compilation.TranslateCResult = undefined;
-                    file_system_inputs.clearRetainingCapacity();
-                    try cmdTranslateC(comp, arena, &output, file_system_inputs, main_progress_node, environ_map);
-                    defer output.deinit(gpa);
-
-                    if (file_system_inputs.items.len != 0) {
-                        try server.serveStringMessage(.file_system_inputs, file_system_inputs.items);
-                    }
-
-                    if (output.errors.errorMessageCount() != 0) {
-                        try server.serveErrorBundle(.error_bundle, output.errors);
-                    } else {
-                        try server.serveEmitDigest(&output.digest, .{
-                            .flags = .{ .cache_hit = output.cache_hit },
-                        });
-                    }
-
-                    continue;
-                }
                 try comp.makeBinFileWritable();
                 try comp.update(main_progress_node);
                 try comp.makeBinFileExecutable();
@@ -4893,108 +4852,6 @@ fn updateModule(comp: *Compilation, color: Color, prog_node: std.Progress.Node) 
     }
 }
 
-fn cmdTranslateC(
-    comp: *Compilation,
-    arena: Allocator,
-    fancy_output: ?*Compilation.TranslateCResult,
-    file_system_inputs: ?*std.ArrayList(u8),
-    prog_node: std.Progress.Node,
-    environ_map: *process.Environ.Map,
-) !void {
-    dev.check(.translate_c_command);
-
-    const io = comp.io;
-
-    assert(comp.c_source_files.len == 1);
-    const c_source_file = comp.c_source_files[0];
-
-    const translated_basename = try arena.print("{s}.zig", .{comp.root_name});
-
-    var man: Cache.Manifest = comp.obtainCObjectCacheManifest(comp.root_mod);
-    man.want_shared_lock = false;
-    defer man.deinit();
-
-    man.hash.add(@as(u16, 0xb945)); // Random number to distinguish translate-c from compiling C objects
-    Compilation.cache_helpers.hashCSource(&man, c_source_file) catch |err|
-        fatal("unable to process {q}: {t}", .{ c_source_file.src_path, err });
-
-    var diag: Cache.Manifest.CheckDiagnostic = undefined;
-    const status = man.check(&diag, prog_node) catch |err| switch (err) {
-        error.OutOfMemory, error.Canceled => |e| return e,
-        error.CacheCheckFailed => fatal("translate-c checking cache failed: {f}", .{diag.fmt(&man)}),
-    };
-    std.log.debug("translate-c cache {f}", .{status.fmt(&man)});
-    const result: Compilation.TranslateCResult = if (status == .hit) .{
-        .digest = man.hitDigest(),
-        .cache_hit = true,
-        .errors = std.zig.ErrorBundle.empty,
-    } else result: {
-        const result = try comp.translateC(
-            arena,
-            &man,
-            Compilation.classifyFileExt(c_source_file.src_path),
-            c_source_file.src_path,
-            translated_basename,
-            comp.root_mod,
-            prog_node,
-            environ_map,
-        );
-
-        if (result.errors.errorMessageCount() != 0) {
-            if (fancy_output) |p| {
-                if (file_system_inputs) |buf| try man.populateFileSystemInputs(buf);
-                p.* = result;
-                return;
-            } else {
-                const color: Color = Color.settingFromEnvironment(environ_map);
-                result.errors.renderToStderr(io, .{}, color) catch {};
-                process.exit(1);
-            }
-        }
-
-        man.finalize() catch |err| warn("failed to write cache manifest: {t}", .{err});
-        break :result result;
-    };
-
-    if (file_system_inputs) |buf| try man.populateFileSystemInputs(buf);
-    if (fancy_output) |p| {
-        p.* = result;
-    } else {
-        const hex_digest = Cache.binToHex(result.digest);
-        const out_zig_path = try fs.path.join(arena, &.{ "o", &hex_digest, translated_basename });
-        const zig_file = comp.dirs.local_cache.handle.openFile(io, out_zig_path, .{}) catch |err| {
-            const path = comp.dirs.local_cache.path orelse ".";
-            fatal("unable to open cached translated zig file '{s}{s}{s}': {t}", .{
-                path, fs.path.sep_str, out_zig_path, err,
-            });
-        };
-        defer zig_file.close(io);
-        var stdout_writer = Io.File.stdout().writer(io, &stdout_buffer);
-        var file_reader = zig_file.reader(io, &.{});
-        _ = try stdout_writer.interface.sendFileAll(&file_reader, .unlimited);
-        try stdout_writer.interface.flush();
-        return cleanExit(io);
-    }
-}
-
-pub fn translateC(
-    gpa: Allocator,
-    arena: Allocator,
-    io: Io,
-    argv: []const []const u8,
-    environ_map: *const process.Environ.Map,
-    prog_node: std.Progress.Node,
-    thread_limit: usize,
-    capture: ?*[]u8,
-) !void {
-    try jitCmdInner(gpa, arena, io, argv, environ_map, prog_node, thread_limit, .{
-        .cmd_name = "translate-c",
-        .root_src_path = "translate-c/main.zig",
-        .depend_on_aro = true,
-        .capture = capture,
-    });
-}
-
 const JitCmdOptions = struct {
     cmd_name: []const u8,
     root_src_path: []const u8,
@@ -5270,6 +5127,21 @@ const info_zen =
     \\
     \\Together, we serve the users!
     \\
+    \\
+;
+
+const info_translate_c =
+    \\
+    \\ C translation has moved to an (official) external package.
+    \\
+    \\ Explanation:
+    \\ https://ziglang.org/download/0.17.0/release-notes.html#C-Translation-Moving-to-External-Package
+    \\
+    \\ C translation package:
+    \\ https://codeberg.org/ziglang/translate-c
+    \\
+    \\ Please see the README.md for instructions on how to install and use the
+    \\ translate-c command line tool.
     \\
 ;
 

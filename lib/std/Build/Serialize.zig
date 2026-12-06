@@ -370,28 +370,6 @@ pub fn write(root_package: *std.Build.Package, wc: *Configuration.Wip, writer: *
                         .exclude_paths = .{ .slice = try s.initLazyPathList(sf.exclude_paths) },
                     });
                 },
-                .translate_c => e: {
-                    const tc: *const Step.TranslateC = @fieldParentPtr("step", step);
-
-                    const system_libs = try arena.alloc(Configuration.SystemLib.Index, tc.system_libs.items.len);
-                    for (system_libs, tc.system_libs.items) |*dest, *src| dest.* = try s.addSystemLib(src);
-
-                    break :e try wc.addExtraErased(Configuration.Step.TranslateC, .{
-                        .flags = .{
-                            .include_dirs = tc.include_dirs.items.len != 0,
-                            .system_libs = system_libs.len != 0,
-                            .cc_argv = tc.cc_argv.items.len != 0,
-                            .link_libc = tc.link_libc,
-                            .optimize = .init(tc.optimize),
-                        },
-                        .src_path = try s.addLazyPath(tc.source),
-                        .output_file = tc.output_file,
-                        .include_dirs = .init(try s.initIncludeDirList(tc.include_dirs.items)),
-                        .system_libs = .{ .slice = system_libs },
-                        .cc_argv = .{ .slice = tc.cc_argv.items },
-                        .target = try addOptionalResolvedTarget(wc, tc.target),
-                    });
-                },
                 .write_file => e: {
                     const wf: *const Step.WriteFile = @fieldParentPtr("step", step);
 

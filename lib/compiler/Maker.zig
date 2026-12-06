@@ -4076,9 +4076,6 @@ fn walkGeneratedFiles(
             for (run.args.slice) |arg|
                 walkGeneratedFilesOne(context, arg.get(conf).generated.value);
         },
-        .translate_c => |translate_c| {
-            walkGeneratedFilesOne(context, translate_c.output_file);
-        },
         .write_file => |write_file| {
             walkGeneratedFilesOne(context, write_file.generated_directory);
         },

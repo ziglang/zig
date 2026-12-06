@@ -535,7 +535,6 @@ pub const Step = extern struct {
         options: Options,
         run: Run,
         top_level: TopLevel,
-        translate_c: TranslateC,
         update_source_files: UpdateSourceFiles,
         write_file: WriteFile,
     }),
@@ -587,7 +586,6 @@ pub const Step = extern struct {
         options,
         run,
         top_level,
-        translate_c,
         update_source_files,
         write_file,
     };
@@ -1512,26 +1510,6 @@ pub const Step = extern struct {
             directories: bool,
             untracked_paths: bool,
             _: u24 = 0,
-        };
-    };
-
-    pub const TranslateC = struct {
-        flags: @This().Flags,
-        src_path: LazyPath.Index,
-        output_file: GeneratedFileIndex,
-        include_dirs: Storage.UnionList(.flags, .include_dirs, Module.IncludeDir),
-        system_libs: Storage.FlagLengthPrefixedList(.flags, .system_libs, SystemLib.Index),
-        cc_argv: Storage.FlagLengthPrefixedList(.flags, .cc_argv, String),
-        target: ResolvedTarget.OptionalIndex,
-
-        pub const Flags = bitpack struct(u32) {
-            tag: Tag = .translate_c,
-            include_dirs: bool,
-            system_libs: bool,
-            cc_argv: bool,
-            link_libc: bool,
-            optimize: Module.Optimize,
-            _: u20 = 0,
         };
     };
 
