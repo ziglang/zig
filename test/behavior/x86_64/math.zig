@@ -1,16 +1,15 @@
 const builtin = @import("builtin");
-const math = std.math;
 const std = @import("std");
 
-pub const cast = math.cast;
-pub const fmax = math.floatMax;
-pub const fmin = math.floatMin;
-pub const imax = math.maxInt;
-pub const imin = math.minInt;
-pub const inf = math.inf;
-pub const nan = math.nan;
-pub const next = math.nextAfter;
-pub const tmin = math.floatTrueMin;
+pub const cast = std.math.cast;
+pub const fmax = std.math.float.max;
+pub const fmin = std.math.float.min;
+pub const imax = std.math.maxInt;
+pub const imin = std.math.minInt;
+pub const inf = std.math.float.inf;
+pub const nan = std.math.float.nan;
+pub const next = std.math.float.nextAfter;
+pub const tmin = std.math.float.trueMin;
 
 pub const Gpr = switch (builtin.cpu.arch) {
     else => unreachable,
@@ -23,7 +22,7 @@ else
     @Vector(16, u8);
 
 pub fn fracBits(comptime Float: type) comptime_int {
-    return std.math.floatFractionalBits(Float);
+    return std.math.float.fractionalBits(Float);
 }
 
 pub fn Scalar(comptime Type: type) type {
@@ -67,10 +66,10 @@ pub fn RoundBitsUp(comptime Type: type, comptime multiple: u16) type {
     });
 }
 pub fn Log2Int(comptime Type: type) type {
-    return ChangeScalar(Type, math.Log2Int(Scalar(Type)));
+    return ChangeScalar(Type, std.math.Log2Int(Scalar(Type)));
 }
 pub fn Log2IntCeil(comptime Type: type) type {
-    return ChangeScalar(Type, math.Log2IntCeil(Scalar(Type)));
+    return ChangeScalar(Type, std.math.Log2IntCeil(Scalar(Type)));
 }
 pub fn sign(rhs: anytype) ChangeScalar(@TypeOf(rhs), bool) {
     const Int = ChangeScalar(@TypeOf(rhs), switch (@typeInfo(Scalar(@TypeOf(rhs)))) {
@@ -104,7 +103,7 @@ pub noinline fn checkExpected(expected: anytype, actual: @TypeOf(expected), comp
                 };
             },
             .approx, .approx_int, .approx_or_overflow => {
-                const epsilon = math.floatEps(Scalar(Expected));
+                const epsilon = std.math.float.epsilon(Scalar(Expected));
                 const tolerance = switch (compare) {
                     .strict, .relaxed => comptime unreachable,
                     .approx, .approx_int => @sqrt(epsilon),
