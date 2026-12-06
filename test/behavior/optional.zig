@@ -3,8 +3,6 @@ const std = @import("std");
 const testing = std.testing;
 const assert = std.debug.assert;
 const expect = testing.expect;
-const expectEqual = testing.expectEqual;
-const expectEqualStrings = std.testing.expectEqualStrings;
 
 test "passing an optional integer as a parameter" {
     if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;
@@ -556,7 +554,7 @@ test "orelse on C pointer" {
     // TODO https://github.com/ziglang/zig/issues/6597
     const foo: [*c]const u8 = "hey";
     const d = foo orelse @compileError("bad");
-    try expectEqual([*c]const u8, @TypeOf(d));
+    try expect([*c]const u8 == @TypeOf(d));
 }
 
 test "alignment of wrapping an optional payload" {
@@ -587,7 +585,12 @@ test "Optional slice size is optimized" {
     var a: ?[]const u8 = null;
     try expect(a == null);
     a = "hello";
-    try expectEqualStrings(a.?, "hello");
+    try expect(a.?.len == 5);
+    try expect(a.?[0] == 'h');
+    try expect(a.?[1] == 'e');
+    try expect(a.?[2] == 'l');
+    try expect(a.?[3] == 'l');
+    try expect(a.?[4] == 'o');
 }
 
 test "Optional slice passed to function" {
@@ -597,11 +600,19 @@ test "Optional slice passed to function" {
     if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
 
     const S = struct {
-        fn foo(a: ?[]const u8) !void {
-            try std.testing.expectEqualStrings(a.?, "foo");
+        fn foo(arg: ?[]const u8) !void {
+            const a: []const u8 = arg.?;
+            try expect(a.len == 3);
+            try expect(a[0] == 'f');
+            try expect(a[1] == 'o');
+            try expect(a[2] == 'o');
         }
-        fn bar(a: ?[]allowzero const u8) !void {
-            try std.testing.expectEqualStrings(@ptrCast(a.?), "bar");
+        fn bar(uncasted: ?[]allowzero const u8) !void {
+            const a: []const u8 = @ptrCast(uncasted.?);
+            try expect(a.len == 3);
+            try expect(a[0] == 'b');
+            try expect(a[1] == 'a');
+            try expect(a[2] == 'r');
         }
     };
     try S.foo("foo");
@@ -654,7 +665,7 @@ test "cast slice to const slice nested in error union and optional" {
 test "variable of optional of noreturn" {
     var null_opv: ?noreturn = null;
     _ = &null_opv;
-    try std.testing.expectEqual(@as(?noreturn, null), null_opv);
+    if (null_opv) |_| return error.TestFailed;
 }
 
 test "copied optional doesn't alias source" {
@@ -694,7 +705,7 @@ test "result location initialization of optional with OPV payload" {
 
     var c: ?S = .{ .x = 0 };
     _ = &c;
-    try expectEqual(0, (c orelse return error.TestFailed).x);
+    try expect(0 == (c orelse return error.TestFailed).x);
 }
 
 test "global comptime only optional" {

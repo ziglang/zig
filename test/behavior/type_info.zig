@@ -7,7 +7,6 @@ const TypeId = std.builtin.TypeId;
 
 const assert = std.debug.assert;
 const expect = std.testing.expect;
-const expectEqualStrings = std.testing.expectEqualStrings;
 
 test "type info: integer, floating point type info" {
     if (builtin.cpu.arch.isSpirv() and builtin.zig_backend == .stage2_llvm) return error.SkipZigTest;

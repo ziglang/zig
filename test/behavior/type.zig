@@ -145,10 +145,10 @@ test "Type.Struct" {
     try testing.expectEqual(@as(bool, false), infoA.is_tuple);
 
     var a = A{ .x = 0, .y = 1 };
-    try testing.expectEqual(@as(u8, 0), a.x);
-    try testing.expectEqual(@as(u32, 1), a.y);
+    try testing.expect(@as(u8, 0) == a.x);
+    try testing.expect(@as(u32, 1) == a.y);
     a.y += 1;
-    try testing.expectEqual(@as(u32, 2), a.y);
+    try testing.expect(@as(u32, 2) == a.y);
 
     const B = @Struct(
         .@"extern",
@@ -238,7 +238,7 @@ test "Type.Enum" {
         { // enum with single field can be initialized.
             const E = @Enum(u0, .exhaustive, &.{"foo"}, &.{0});
             const s: struct { E } = .{.foo};
-            try testing.expectEqual(.foo, s[0]);
+            try testing.expect(.foo == s[0]);
         }
 
         { // meta.FieldEnum() with single field
@@ -251,7 +251,7 @@ test "Type.Enum" {
                     @field(s, @tagName(tag)) = 42;
                 },
             }
-            try testing.expectEqual(42, s.foo);
+            try testing.expect(42 == s.foo);
         }
     }
 }
@@ -264,7 +264,7 @@ test "Type.Union" {
     var untagged = Untagged{ .int = 1 };
     untagged.float = 2.0;
     untagged.int = 3;
-    try testing.expectEqual(@as(i32, 3), untagged.int);
+    try testing.expect(@as(i32, 3) == untagged.int);
 
     const BitpackUntagged = @Union(.@"bitpack", null, &.{ "signed", "unsigned" }, &.{ i32, u32 }, &.{ .{}, .{} });
     var bitpack_untagged: BitpackUntagged = .{ .signed = -1 };
@@ -275,9 +275,9 @@ test "Type.Union" {
     const Tag = @Enum(u1, .exhaustive, &.{ "signed", "unsigned" }, &.{ 0, 1 });
     const Tagged = @Union(.auto, Tag, &.{ "signed", "unsigned" }, &.{ i32, u32 }, &.{ .{}, .{} });
     var tagged = Tagged{ .signed = -1 };
-    try testing.expectEqual(Tag.signed, @as(Tag, tagged));
+    try testing.expect(Tag.signed == @as(Tag, tagged));
     tagged = .{ .unsigned = 1 };
-    try testing.expectEqual(Tag.unsigned, @as(Tag, tagged));
+    try testing.expect(Tag.unsigned == @as(Tag, tagged));
 }
 
 test "Type.Union from Type.Enum" {
