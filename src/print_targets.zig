@@ -125,6 +125,8 @@ fn addLibCVersions(
     directories: *const std.zig.Directories,
     root_obj: *std.zon.Serializer.Struct,
 ) !void {
+    var versions_obj = try root_obj.beginTupleField(name, .{});
+
     const abilists_contents = directories.zig_lib.handle.readFileAlloc(
         io,
         libc.abilists_path,
@@ -132,6 +134,8 @@ fn addLibCVersions(
         .limited(libc.abilists_max_size),
     ) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
+        // Distro packagers may want to strip `lib/libc/` stuff.
+        error.FileNotFound => return versions_obj.end(),
         else => fatal("unable to read " ++ libc.abilists_path ++ ": {t}", .{err}),
     };
     defer allocator.free(abilists_contents);
@@ -139,7 +143,6 @@ fn addLibCVersions(
     const abi = try libc.loadMetaData(allocator, abilists_contents);
     defer abi.destroy(allocator);
 
-    var versions_obj = try root_obj.beginTupleField(name, .{});
     for (abi.all_versions) |ver| {
         const user_ver: std.SemanticVersion = if (libc == freebsd)
             .{ .major = ver.minor + 7, .minor = 0, .patch = 0 }
