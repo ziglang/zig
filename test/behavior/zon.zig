@@ -550,7 +550,7 @@ test "anon" {
 
     const actual = @import("zon/anon.zon");
     try expect(expected.len == actual.len);
-    try expect(expected[1] == actual[1]);
+    try expectEqual(expected[1], actual[1]);
     const expected_struct = expected[0];
     const actual_struct = actual[0];
     const expected_fields = @typeInfo(@TypeOf(expected_struct)).@"struct".field_names;
