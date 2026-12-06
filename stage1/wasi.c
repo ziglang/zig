@@ -828,12 +828,24 @@ uint32_t wasi_snapshot_preview1_path_open(uint32_t fd, uint32_t dirflags, uint32
         if (new_fds == NULL) return wasi_errno_nomem;
         fds = new_fds;
 
+        FILE *stream = NULL;
+        switch (des[de].filetype) {
+            case wasi_filetype_directory:
+                break;
+            case wasi_filetype_regular_file:
+                if (excl) return wasi_errno_exist;
+                if (des[de].host_path == NULL) break;
+                char mode[] = "rb+";
+                if ((fs_rights_base & wasi_rights_fd_write) == 0) mode[2] = '\0';
+                stream = fopen(des[de].host_path, mode);
+                if (stream == NULL) return wasi_errno_noent;
+                break;
+            default: panic("unimplemented: path_open special file DirEntry");
+        }
+
         fds[fd_len].de = de;
         fds[fd_len].fdflags = fdflags;
-        switch (des[de].filetype) {
-            case wasi_filetype_directory: fds[fd_len].stream = NULL; break;
-            default: panic("unimplemented: path_open non-directory DirEntry");
-        }
+        fds[fd_len].stream = stream;
         fds[fd_len].fs_rights_inheriting = fs_rights_inheriting;
 
 #if LOG_TRACE
