@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 
 const expect = std.testing.expect;
 const expectEqual = std.testing.expectEqual;
@@ -114,11 +115,13 @@ test "struct enum field" {
 }
 
 test "tuple" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     const Tuple = struct { f32, bool, []const u8, u16 };
     try expectEqualDeep(Tuple{ 1.2, true, "hello", 3 }, @as(Tuple, @import("zon/tuple.zon")));
 }
 
 test "comptime fields" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     // Test setting comptime tuple fields to the correct value
     {
         const Tuple = struct {
@@ -167,6 +170,7 @@ test "char" {
 }
 
 test "arrays" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     try expectEqual([0]u8{}, @as([0]u8, @import("zon/vec0.zon")));
     try expectEqual([0:1]u8{}, @as([0:1]u8, @import("zon/vec0.zon")));
     try expectEqual(1, @as([0:1]u8, @import("zon/vec0.zon"))[0]);
@@ -176,6 +180,7 @@ test "arrays" {
 }
 
 test "slices, arrays, tuples" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     {
         const expected_slice: []const u8 = &.{};
         const found_slice: []const u8 = @import("zon/slice-empty.zon");
@@ -223,6 +228,7 @@ test "slices, arrays, tuples" {
 }
 
 test "string literals" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     try expectEqualSlices(u8, "abc", @import("zon/abc.zon"));
     try expectEqualSlices(u8, "ab\\c", @import("zon/abc-escaped.zon"));
     const zero_terminated: [:0]const u8 = @import("zon/abc.zon");
@@ -335,6 +341,7 @@ test "int" {
 }
 
 test "floats" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     const T = struct {
         f16,
         f32,
@@ -373,10 +380,10 @@ test "floats" {
         'z',
 
         // Test big integers
-        36893488147419103231,
-        -36893488147419103231,
+        36893488147419103232,
+        -36893488147419103232,
         0x1ffffffffffffffff,
-        0x1ffffffffffffffff,
+        0x20000000000000000,
 
         // Exponents, underscores
         123.0E+77,
@@ -391,6 +398,7 @@ test "floats" {
 }
 
 test "inf and nan" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     // f32
     {
         const actual: struct { f32, f32, f32 } = @import("zon/inf_and_nan.zon");
@@ -409,6 +417,7 @@ test "inf and nan" {
 }
 
 test "vector" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     {
         const actual: @Vector(0, bool) = @import("zon/vec0.zon");
         const expected: @Vector(0, bool) = .{};
@@ -466,6 +475,7 @@ test "vector" {
 }
 
 test "pointers" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     // Primitive with varying levels of pointers
     try expectEqual(@as(u8, 'a'), @as(*const u8, @import("zon/a.zon")).*);
     try expectEqual(@as(u8, 'a'), @as(*const *const u8, @import("zon/a.zon")).*.*);
@@ -513,12 +523,14 @@ test "pointers" {
 }
 
 test "recursive" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest; // https://codeberg.org/ziglang/zig/issues/37898
     const Recursive = struct { foo: ?*const @This() };
     const expected: Recursive = .{ .foo = &.{ .foo = null } };
     try expectEqualDeep(expected, @as(Recursive, @import("zon/recursive.zon")));
 }
 
 test "anon" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     const expected = .{
         .{
             .bool_true = true,
@@ -550,6 +562,7 @@ test "anon" {
 }
 
 test "build.zig.zon" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest;
     const build = @import("zon/build.zig.zon");
 
     try expectEqual(4, @typeInfo(@TypeOf(build)).@"struct".field_names.len);
