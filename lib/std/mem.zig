@@ -754,6 +754,20 @@ test orderZ {
     try testing.expect(orderZ(u8, s, s) == .eq);
 }
 
+test "boundedOrderZ compares inputs without NUL-termination, does not read past bound" {
+    var a: [4]u8 = undefined;
+    a[0] = 'a';
+    var b: [4]u8 = undefined;
+    b[0] = 'a';
+
+    std.valgrind.memcheck.makeMemNoAccess(a[1..]);
+    defer std.valgrind.memcheck.makeMemUndefined(a[1..]);
+    std.valgrind.memcheck.makeMemNoAccess(b[1..]);
+    defer std.valgrind.memcheck.makeMemUndefined(b[1..]);
+
+    try testing.expectEqual(.eq, boundedOrderZ(u8, &a, &b, 1));
+}
+
 /// Returns true if lhs < rhs, false otherwise
 pub fn lessThan(comptime T: type, lhs: []const T, rhs: []const T) bool {
     return order(T, lhs, rhs) == .lt;
