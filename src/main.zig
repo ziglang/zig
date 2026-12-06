@@ -379,14 +379,9 @@ fn mainArgs(
             return Io.File.stderr().writeStreamingAll(io, info_translate_c);
         },
         .rc => {
-            const use_server = cmd_args.len > 0 and std.mem.eql(u8, cmd_args[0], "--zig-integration");
-            return jitCmd(gpa, arena, io, cmd_args, environ_map, .{
-                .cmd_name = "resinator",
-                .root_src_path = "resinator/main.zig",
-                .depend_on_aro = true,
-                .prepend_zig_lib_dir_path = true,
-                .server = use_server,
-            });
+            // Deprecation notice to be removed after 0.18.0 is tagged.
+            dev.check(.zen_command);
+            return Io.File.stderr().writeStreamingAll(io, info_rc);
         },
         .fmt => {
             dev.check(.fmt_command);
@@ -4860,7 +4855,6 @@ const JitCmdOptions = struct {
     prepend_global_cache_path: bool = false,
     prepend_zig_exe_path: bool = false,
     prepend_seed: bool = false,
-    depend_on_aro: bool = false,
     capture: ?*[]u8 = null,
     /// Send error bundles via std.zig.Server over stdout
     server: bool = false,
@@ -4987,25 +4981,6 @@ fn jitCmdInner(
             .global = config,
             .parent = null,
         });
-
-        if (options.depend_on_aro) {
-            const aro_mod = try Module.create(arena, .{
-                .paths = .{
-                    .root = try .fromRoot(arena, &dirs, .zig_lib, "compiler/aro"),
-                    .root_src_path = "aro.zig",
-                },
-                .fully_qualified_name = "aro",
-                .cc_argv = &.{},
-                .inherited = .{
-                    .resolved_target = resolved_target,
-                    .optimize_mode = optimize_mode,
-                    .strip = strip,
-                },
-                .global = config,
-                .parent = null,
-            });
-            try root_mod.deps.put(arena, "aro", aro_mod);
-        }
 
         var create_diag: Compilation.CreateDiagnostic = undefined;
         const comp = Compilation.create(gpa, arena, io, &create_diag, .{
@@ -5142,6 +5117,21 @@ const info_translate_c =
     \\
     \\ Please see the README.md for instructions on how to install and use the
     \\ translate-c command line tool.
+    \\
+;
+
+const info_rc =
+    \\
+    \\ Windows resource compilation has moved to an external package.
+    \\
+    \\ Explanation:
+    \\ https://ziglang.org/download/0.17.0/release-notes.html#C-Translation-Moving-to-External-Package
+    \\
+    \\ External package:
+    \\ https://github.com/squeek502/resinator
+    \\
+    \\ Please see the README.md for instructions on how to install and use the
+    \\ resinator command line tool.
     \\
 ;
 
