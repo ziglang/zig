@@ -9,6 +9,7 @@
 //! See also: https://en.wikipedia.org/wiki/ASCII#Character_set
 
 const std = @import("std");
+const Allocator = std.mem.Allocator;
 
 pub const lowercase = "abcdefghijklmnopqrstuvwxyz";
 pub const uppercase = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -287,27 +288,23 @@ test "ASCII character classes" {
     try testing.expect(!isPunctuation('8'));
 }
 
-/// Writes a lower case copy of `ascii_string` to `output`.
-/// Asserts `output.len >= ascii_string.len`.
-pub fn lowerString(output: []u8, ascii_string: []const u8) []u8 {
-    std.debug.assert(output.len >= ascii_string.len);
-    for (ascii_string, 0..) |c, i| {
-        output[i] = toLower(c);
-    }
-    return output[0..ascii_string.len];
+/// Writes a lower case copy of `input` to `output`, asserting the strings have the same length.
+pub fn lowerString(noalias output: []u8, noalias input: []const u8) void {
+    for (output, input) |*dst, src| dst.* = toLower(src);
 }
 
 test lowerString {
-    var buf: [1024]u8 = undefined;
-    const result = lowerString(&buf, "aBcDeFgHiJkLmNOPqrst0234+💩!");
-    try std.testing.expectEqualStrings("abcdefghijklmnopqrst0234+💩!", result);
+    const input = "aBcDeFgHiJkLmNOPqrst0234+💩!";
+    var output: [input.len]u8 = undefined;
+    lowerString(&output, input);
+    try std.testing.expectEqualStrings("abcdefghijklmnopqrst0234+💩!", &output);
 }
 
 /// Allocates a lower case copy of `ascii_string`.
-/// Caller owns returned string and must free with `allocator`.
-pub fn allocLowerString(allocator: std.mem.Allocator, ascii_string: []const u8) ![]u8 {
+pub fn allocLowerString(allocator: Allocator, ascii_string: []const u8) Allocator.Error![]u8 {
     const result = try allocator.alloc(u8, ascii_string.len);
-    return lowerString(result, ascii_string);
+    lowerString(result, ascii_string);
+    return result;
 }
 
 test allocLowerString {
@@ -316,27 +313,23 @@ test allocLowerString {
     try std.testing.expectEqualStrings("abcdefghijklmnopqrst0234+💩!", result);
 }
 
-/// Writes an upper case copy of `ascii_string` to `output`.
-/// Asserts `output.len >= ascii_string.len`.
-pub fn upperString(output: []u8, ascii_string: []const u8) []u8 {
-    std.debug.assert(output.len >= ascii_string.len);
-    for (ascii_string, 0..) |c, i| {
-        output[i] = toUpper(c);
-    }
-    return output[0..ascii_string.len];
+/// Writes an upper case copy of `input` to `output`, asserting the strings have the same length.
+pub fn upperString(noalias output: []u8, noalias input: []const u8) void {
+    for (output, input) |*dst, src| dst.* = toUpper(src);
 }
 
 test upperString {
-    var buf: [1024]u8 = undefined;
-    const result = upperString(&buf, "aBcDeFgHiJkLmNOPqrst0234+💩!");
-    try std.testing.expectEqualStrings("ABCDEFGHIJKLMNOPQRST0234+💩!", result);
+    const input = "aBcDeFgHiJkLmNOPqrst0234+💩!";
+    var output: [input.len]u8 = undefined;
+    upperString(&output, input);
+    try std.testing.expectEqualStrings("ABCDEFGHIJKLMNOPQRST0234+💩!", &output);
 }
 
 /// Allocates an upper case copy of `ascii_string`.
-/// Caller owns returned string and must free with `allocator`.
-pub fn allocUpperString(allocator: std.mem.Allocator, ascii_string: []const u8) ![]u8 {
+pub fn allocUpperString(allocator: Allocator, ascii_string: []const u8) Allocator.Error![]u8 {
     const result = try allocator.alloc(u8, ascii_string.len);
-    return upperString(result, ascii_string);
+    upperString(result, ascii_string);
+    return result;
 }
 
 test allocUpperString {
@@ -348,8 +341,8 @@ test allocUpperString {
 /// Compares strings `a` and `b` case-insensitively and returns whether they are equal.
 pub fn eqlIgnoreCase(a: []const u8, b: []const u8) bool {
     if (a.len != b.len) return false;
-    for (a, 0..) |a_c, i| {
-        if (toLower(a_c) != toLower(b[i])) return false;
+    for (a, b) |a_c, b_c| {
+        if (toLower(a_c) != toLower(b_c)) return false;
     }
     return true;
 }
