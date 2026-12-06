@@ -109,7 +109,7 @@ pub fn main(init: std.process.Init) !void {
         }
     }
 
-    var libs_with_defs: std.StringHashMap(void) = .init(arena);
+    var libs_with_defs: std.hash_map.String(void) = .empty;
 
     {
         // Also add all new def and def.in files.
@@ -160,7 +160,7 @@ pub fn main(init: std.process.Init) !void {
 
             const dir_name = Dir.path.dirname(entry.path) orelse continue;
             if (def_dirs.has(dir_name) and !std.mem.eql(u8, dir_name, "def-include")) {
-                try libs_with_defs.put(try arena.dupe(u8, entry.basename[0 .. entry.basename.len - ext.len]), {});
+                try libs_with_defs.put(arena, try arena.dupe(u8, entry.basename[0 .. entry.basename.len - ext.len]), {});
             }
         }
         if (fail) std.process.exit(1);
