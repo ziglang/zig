@@ -192,7 +192,7 @@ pub const Inputs = struct {
     table: Table,
 
     pub const init: Inputs = .{
-        .table = .{},
+        .table = .empty,
     };
 
     pub const Table = std.array_hash_map.Custom(Path, Files, Path.TableAdapter, false);

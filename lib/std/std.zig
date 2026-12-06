@@ -1,5 +1,3 @@
-pub const AutoHashMap = hash_map.AutoHashMap;
-pub const AutoHashMapUnmanaged = hash_map.AutoHashMapUnmanaged;
 pub const BitStack = @import("BitStack.zig");
 pub const BitStackUnmanaged = BitStack.Unmanaged;
 pub const Build = @import("Build.zig");
@@ -17,8 +15,6 @@ pub const DynamicBitSetUnmanaged = bit_set.DynamicBitSetUnmanaged;
 pub const EnumArray = enums.EnumArray;
 pub const EnumMap = enums.EnumMap;
 pub const EnumSet = enums.EnumSet;
-pub const HashMap = hash_map.HashMap;
-pub const HashMapUnmanaged = hash_map.HashMapUnmanaged;
 pub const Io = @import("Io.zig");
 pub const MultiArrayList = @import("multi_array_list.zig").MultiArrayList;
 pub const PriorityQueue = @import("priority_queue.zig").PriorityQueue;
@@ -29,27 +25,29 @@ pub const SemanticVersion = @import("SemanticVersion.zig");
 pub const SinglyLinkedList = @import("SinglyLinkedList.zig");
 /// Deprecated: use `bit_set.Static`.
 pub const StaticBitSet = bit_set.StaticBitSet;
-pub const StringHashMap = hash_map.StringHashMap;
-pub const StringHashMapUnmanaged = hash_map.StringHashMapUnmanaged;
 pub const Target = @import("Target.zig");
 pub const Thread = @import("Thread.zig");
 pub const Treap = @import("treap.zig").Treap;
 pub const Tz = tz.Tz;
 pub const Uri = @import("Uri.zig");
 
-/// Deprecated; use `array_hash_map.Custom`.
-pub const ArrayHashMapUnmanaged = array_hash_map.Custom;
-/// Deprecated; use `array_hash_map.Auto`.
-pub const AutoArrayHashMapUnmanaged = array_hash_map.Auto;
-/// Deprecated; use `array_hash_map.String`.
-pub const StringArrayHashMapUnmanaged = array_hash_map.String;
+/// Deprecated; to be removed after 0.18.0 tag
+pub const StringHashMap = hash_map.String;
+/// Deprecated; to be removed after 0.18.0 tag
+pub const StringHashMapUnmanaged = hash_map.String;
+/// Deprecated; to be removed after 0.18.0 tag
+pub const HashMap = hash_map.Custom;
+/// Deprecated; to be removed after 0.18.0 tag
+pub const HashMapUnmanaged = hash_map.Custom;
+/// Deprecated; to be removed after 0.18.0 tag
+pub const AutoHashMap = hash_map.Auto;
+/// Deprecated; to be removed after 0.18.0 tag
+pub const AutoHashMapUnmanaged = hash_map.Auto;
 
-/// A contiguous, growable list of items in memory. This is a wrapper around a
-/// slice of `T` values.
+/// A contiguous, growable list of items in memory. This is a wrapper around a slice of `T` values.
 ///
-/// The same allocator must be used throughout its entire lifetime. Initialize
-/// directly with `empty` or `initCapacity`, and deinitialize with `deinit` or
-/// `toOwnedSlice`.
+/// The same allocator must be used throughout its entire lifetime. Initialize directly with `empty`
+/// or `initCapacity`, and deinitialize with `deinit` or `toOwnedSlice`.
 pub fn ArrayList(comptime T: type) type {
     return array_list.Aligned(T, null);
 }

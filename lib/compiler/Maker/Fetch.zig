@@ -173,7 +173,7 @@ pub const JobQueue = struct {
     /// It's an array hash map so that it can be sorted before rendering the
     /// dependencies.zig source file.
     /// Protected by `mutex`.
-    table: Table = .{},
+    table: Table = .empty,
     /// `table` may be missing some tasks such as ones that failed, so this
     /// field contains references to all of them.
     /// Protected by `mutex`.

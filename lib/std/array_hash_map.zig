@@ -9,64 +9,68 @@ const Wyhash = std.hash.Wyhash;
 const Allocator = mem.Allocator;
 const hash_map = @This();
 
-/// An `ArrayHashMap` with default hash and equal functions.
+/// A table of keys and values, each stored sequentially, with an index for quick lookup based on
+/// default hashing and equality function.
 ///
-/// See `AutoContext` for a description of the hash and equal implementations.
+/// Insertion order is preserved. In general, this data structure supports the same operations as
+/// `std.ArrayList`.
+///
+/// See `AutoContext` for a description of the hashing and equality implementations.
+///
+/// Related:
+/// * `std.hash_map.Auto`
+/// * `Custom`
+/// * `String`
 pub fn Auto(comptime K: type, comptime V: type) type {
     return Custom(K, V, AutoContext(K), !autoEqlIsCheap(K));
 }
 
-/// An `ArrayHashMap` with strings as keys.
+/// A table of keys and values, each stored sequentially, with an index for quick lookup based on
+/// the assumption that the keys are strings of bytes.
+///
+/// The keys are strings of bytes. Only references to the bytes are stored in the hash map; memory
+/// is managed by the caller. However, the bytes themselves are considered for equality and hashing,
+/// not the references.
+///
+/// Insertion order is preserved. In general, this data structure supports the same operations as
+/// `std.ArrayList`.
+///
+/// See `AutoContext` for a description of the hashing and equality implementations.
+///
+/// Related:
+/// * `std.hash_map.String`
+/// * `Custom`
+/// * `String`
 pub fn String(comptime V: type) type {
     return Custom([]const u8, V, StringContext, true);
 }
 
-pub const StringContext = struct {
-    pub fn hash(self: @This(), s: []const u8) u32 {
-        _ = self;
-        return hashString(s);
-    }
-    pub fn eql(self: @This(), a: []const u8, b: []const u8, b_index: usize) bool {
-        _ = self;
-        _ = b_index;
-        return eqlString(a, b);
-    }
-};
-
-pub fn eqlString(a: []const u8, b: []const u8) bool {
-    return mem.eql(u8, a, b);
-}
-
-pub fn hashString(s: []const u8) u32 {
-    return @truncate(std.hash.Wyhash.hash(0, s));
-}
-
-/// Deprecated; use `Custom`.
-pub const ArrayHashMap = Custom;
-
-/// A hash table of keys and values, each stored sequentially.
+/// A table of keys and values, each stored sequentially, with an index for quick lookup based on
+/// the provided hashing and equality functions.
 ///
-/// Insertion order is preserved. In general, this data structure supports the same
-/// operations as `std.ArrayList`.
+/// Insertion order is preserved. In general, this data structure supports the same operations as
+/// `std.ArrayList`.
 ///
 /// Deletion operations:
 /// * `swapRemove` - O(1)
 /// * `orderedRemove` - O(N)
 ///
-/// Modifying the hash map while iterating is allowed, however, one must understand
-/// the (well defined) behavior when mixing insertions and deletions with iteration.
+/// Modifying the hash map while iterating is allowed, however, one must understand the (well
+/// defined) behavior when mixing insertions and deletions with iteration.
 ///
-/// This type does not store an `Allocator` field - the `Allocator` must be passed in
-/// with each function call that requires it.
+/// This type does not store an `Allocator` field - the `Allocator` must be passed in with each
+/// function call that requires it.
 ///
 /// Can be initialized directly using the default field values.
 ///
-/// This type is designed to have low overhead for small numbers of entries. When
-/// `store_hash` is `false` and the number of entries in the map is less than 9,
-/// the overhead cost of using `ArrayHashMap` rather than `std.ArrayList` is
-/// only a single pointer-sized integer.
+/// This type is designed to have low overhead for small numbers of entries. When `store_hash` is
+/// `false` and the number of entries in the map is less than 9, the overhead cost of using
+/// `ArrayHashMap` rather than `std.ArrayList` is only a single pointer-sized integer.
 ///
-/// Default initialization of this struct is deprecated; use `.empty` instead.
+/// Related:
+/// * `std.hash_map.Custom`
+/// * `Custom`
+/// * `String`
 pub fn Custom(
     comptime K: type,
     comptime V: type,
@@ -87,13 +91,13 @@ pub fn Custom(
     return struct {
         /// It is permitted to access this field directly.
         /// After any modification to the keys, consider calling `reIndex`.
-        entries: DataList = .empty,
+        entries: DataList,
 
         /// When entries length is less than `linear_scan_max`, this remains `null`.
         /// Once entries length grows big enough, this field is allocated. There is
         /// an IndexHeader followed by an array of Index(I) structs, where I is defined
         /// by how many total indexes there are.
-        index_header: ?*IndexHeader = null,
+        index_header: ?*IndexHeader,
 
         /// Used to detect memory safety violations.
         pointer_stability: std.debug.SafetyLock = .{},
@@ -1642,6 +1646,26 @@ pub fn Custom(
             }
         }
     };
+}
+
+pub const StringContext = struct {
+    pub fn hash(self: @This(), s: []const u8) u32 {
+        _ = self;
+        return hashString(s);
+    }
+    pub fn eql(self: @This(), a: []const u8, b: []const u8, b_index: usize) bool {
+        _ = self;
+        _ = b_index;
+        return eqlString(a, b);
+    }
+};
+
+pub fn eqlString(a: []const u8, b: []const u8) bool {
+    return mem.eql(u8, a, b);
+}
+
+pub fn hashString(s: []const u8) u32 {
+    return @truncate(std.hash.Wyhash.hash(0, s));
 }
 
 const CapacityIndexType = enum { u8, u16, u32 };

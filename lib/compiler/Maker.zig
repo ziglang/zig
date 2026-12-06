@@ -1185,7 +1185,7 @@ fn configure(graph: *Graph, options: ConfigureOptions) ConfigureError!ScannedCon
     var http_client: std.http.Client = .{ .allocator = gpa, .io = io };
     defer http_client.deinit();
 
-    var fork_set: Fetch.JobQueue.ForkSet = .{};
+    var fork_set: Fetch.JobQueue.ForkSet = .empty;
 
     {
         // Populate fork_set.

@@ -1285,7 +1285,7 @@ fn runLineNumberProgram(dwarf: *const Dwarf, gpa: Allocator, cui: CompileUnit.In
     defer gpa.free(attrs_buf);
 
     var prog = LineNumberProgram.init(default_is_stmt, version);
-    var line_table: CompileUnit.SrcLocCache.LineTable = .{};
+    var line_table: CompileUnit.SrcLocCache.LineTable = .empty;
     errdefer line_table.deinit(gpa);
 
     fr.seek = @intCast(prog_start_offset);

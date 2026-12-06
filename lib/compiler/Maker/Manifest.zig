@@ -77,7 +77,7 @@ pub fn parse(gpa: Allocator, ast: *const Ast, rng: std.Random, options: ParseOpt
         .id = 0,
         .version = undefined,
         .version_node = undefined,
-        .dependencies = .{},
+        .dependencies = .empty,
         .dependencies_node = .none,
         .paths = .empty,
         .allow_missing_package_fields = options.allow_missing_package_fields,
