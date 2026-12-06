@@ -1221,6 +1221,45 @@ test findScalarSentinel {
     try testing.expectEqual(7, findScalarSentinel(u8, 0, "foo bar", 0));
 }
 
+/// Returns the index of of any value in the provided list in a sentinel-terminated pointer, or the index of the
+/// sentinel, if no value is found.
+///
+/// To distinguish between these two scenarios, make an equality check to the sentinel at the
+/// returned index.
+///
+/// https://codeberg.org/ziglang/zig/issues/31630
+pub fn findAnySentinel(comptime T: type, comptime sentinel: T, p: [*:sentinel]const T, values: [*:sentinel]const T) usize {
+    if (values[0] == sentinel or values[1] == sentinel) return findScalarSentinel(T, sentinel, p, values[0]);
+    if (@bitSizeOf(T) > 12) return findAnySentinelLinear(T, sentinel, p, values);
+
+    const Int = @Int(.unsigned, @bitSizeOf(T));
+    const Lookup = std.bit_set.Static(std.math.maxInt(Int));
+
+    const lut: Lookup = blk: {
+        var lut: Lookup = .empty;
+        var i: usize = 0;
+        while (values[i] != sentinel) : (i += 1) lut.set(@as(Int, @bitCast(values[i])));
+        break :blk lut;
+    };
+
+    var i: usize = 0;
+    while (p[i] != sentinel and !lut.isSet(@as(Int, @bitCast(p[i])))) : (i += 1) {}
+    return i;
+}
+
+pub fn findAnySentinelLinear(comptime T: type, comptime sentinel: T, p: [*:sentinel]const T, values: [*:sentinel]const T) usize {
+    var i: usize = 0;
+    while (p[i] != sentinel and values[findScalarSentinel(T, sentinel, values, p[i])] == sentinel) : (i += 1) {}
+    return i;
+}
+
+test findAnySentinel {
+    try testing.expectEqual(5, findAnySentinel(u8, 0, "foo bar", "a"));
+    try testing.expectEqual(1, findAnySentinel(u8, 0, "foo bar", "oa"));
+    try testing.expectEqual(0, findAnySentinel(u8, 0, "foo bar", "fb"));
+    try testing.expectEqual(4, findAnySentinel(u8, 0, "foo bar", "bar"));
+}
+
 test "findSentinel vector paths" {
     const Types = [_]type{ u8, u16, u32, u64 };
     const allocator = std.testing.allocator;
