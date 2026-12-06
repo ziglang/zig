@@ -1,0 +1,76 @@
+#require new-linker
+#zig build-exe {
+--name import
+--dep mod=mod0 -Mroot=import.zig
+--dep mod=mod1 -Mmod0=mod0.zig
+-Mmod1=mod1.zig
+#}
+
+#write import.zig {
+const name = "root";
+const mod = @import("mod");
+pub fn main() void {
+    _ = name;
+    mod.main();
+}
+#}
+#write mod0.zig {
+const name = "mod0";
+const mod = @import("mod");
+pub fn main() void {
+    _ = name;
+    mod.main();
+}
+#}
+#write mod1.zig {
+const name = "mod1";
+pub fn main() void {
+    _ = name;
+    noop();
+}
+fn noop() void {}
+#}
+#update
+#check lldb {
+#...
+(lldb) breakpoint set --file import.zig --source-pattern-regexp 'mod\.main\(\);'
+Breakpoint 1: where = import`import.main + #..., address = 0x#...
+(lldb) process launch
+Process #... launched: '#.../import' (#...)
+Process #... stopped
+* thread #1, name = 'import', stop reason = breakpoint 1.1
+       frame #0: import`import.main at import.zig:5:13
+(lldb) expression --depth 0 --format c-string -- @import("root").name
+(*const [4:0]u8) $0 = "root" {...}
+(lldb) expression --depth 0 --format c-string -- @import("mod").name
+(*const [4:0]u8) $1 = "mod0" {...}
+(lldb) breakpoint delete --force 1
+1 breakpoints deleted; 0 breakpoint locations disabled.
+(lldb) #---
+(lldb) breakpoint set --file mod0.zig --source-pattern-regexp 'mod\.main\(\);'
+Breakpoint 2: where = import`mod0.main + #..., address = 0x#...
+(lldb) process continue
+Process #... resuming
+Process #... stopped
+* thread #1, name = 'import', stop reason = breakpoint 2.1
+       frame #0: import`mod0.main at mod0.zig:5:13
+(lldb) expression --depth 0 --format c-string -- @import("root").name
+(*const [4:0]u8) $2 = "root" {...}
+(lldb) expression --depth 0 --format c-string -- @import("mod").name
+(*const [4:0]u8) $3 = "mod1" {...}
+(lldb) breakpoint delete --force 2
+1 breakpoints deleted; 0 breakpoint locations disabled.
+(lldb) #---
+(lldb) breakpoint set --file mod1.zig --source-pattern-regexp 'noop\(\);'
+Breakpoint 3: where = import`mod1.main + #..., address = 0x#...
+(lldb) process continue
+Process #... resuming
+Process #... stopped
+* thread #1, name = 'import', stop reason = breakpoint 3.1
+       frame #0: import`mod1.main at mod1.zig:4:9
+(lldb) expression --depth 0 --format c-string -- @import("root").name
+(*const [4:0]u8) $4 = "root" {...}
+(lldb) breakpoint delete --force 3
+1 breakpoints deleted; 0 breakpoint locations disabled.
+#...
+#}

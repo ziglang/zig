@@ -298,7 +298,7 @@ const Args = struct {
         args: *Args,
         gpa: std.mem.Allocator,
         target: []const u8,
-        skipped: bool,
+        state: Target.State,
     ) (std.mem.Allocator.Error || error{DuplicatedTarget})!void {
         try args.target_bytes.ensureUnusedCapacity(gpa, target.len + 1);
         const gop = try args.targets.getOrPutAdapted(gpa, target, TargetAdapter{
@@ -306,7 +306,7 @@ const Args = struct {
         });
         if (gop.found_existing) return error.DuplicatedTarget;
         gop.key_ptr.* = @intCast(args.target_bytes.items.len);
-        gop.value_ptr.* = .{ .skipped = skipped };
+        gop.value_ptr.* = state;
         args.target_bytes.appendSliceAssumeCapacity(target);
         args.target_bytes.appendAssumeCapacity(0);
     }
@@ -338,10 +338,7 @@ fn deinit(runner: *Runner) void {
 
 const FailError = error{AlreadyReported} || std.mem.Allocator.Error || std.Io.Cancelable;
 fn fail(runner: *Runner, comptime fmt: []const u8, args: anytype) FailError {
-    return runner.failString(try runner.eb_wip.printString(fmt, args));
-}
-fn failString(runner: *Runner, msg: std.zig.ErrorBundle.String) FailError {
-    try runner.eb_wip.addRootErrorMessage(.{ .msg = msg });
+    try runner.eb_wip.addRootErrorMessage(.{ .msg = try runner.eb_wip.printString(fmt, args) });
     return error.AlreadyReported;
 }
 
@@ -419,6 +416,7 @@ pub fn runServer(runner: *Runner) ProtocolError!void {
                     .@"--gdb" = .file,
                     .@"--lldb" = .file,
                 });
+                var first_unskipped_target = true;
                 var duplicated_target = false;
                 var input_dir: std.zig.Server.Message.InputDir = .cwd;
                 var args_body_offset: usize = 0;
@@ -480,12 +478,10 @@ pub fn runServer(runner: *Runner) ProtocolError!void {
                                     state = .@"--lldb";
                                     continue;
                                 },
-                                .@"--log" => {
-                                    global_log_level = std.meta.stringToEnum(
-                                        std.log.Level,
-                                        string,
-                                    ) orelse return runner.fail("invalid log level {q}", .{string});
-                                },
+                                .@"--log" => global_log_level = std.meta.stringToEnum(
+                                    std.log.Level,
+                                    string,
+                                ) orelse return runner.fail("invalid log level {q}", .{string}),
                                 .@"--batch" => {
                                     const index, const len = std.mem.cutScalar(u8, string, '/') orelse
                                         return runner.fail("invalid batch {q}", .{string});
@@ -512,7 +508,7 @@ pub fn runServer(runner: *Runner) ProtocolError!void {
                                     runner.args.addTarget(
                                         runner.gpa,
                                         string,
-                                        false,
+                                        .{ .first_unskipped = first_unskipped_target, .skipped = false },
                                     ) catch |err| switch (err) {
                                         error.OutOfMemory => |e| return e,
                                         error.DuplicatedTarget => switch (runner.fail(
@@ -523,22 +519,21 @@ pub fn runServer(runner: *Runner) ProtocolError!void {
                                             error.AlreadyReported => duplicated_target = true,
                                         },
                                     };
+                                    first_unskipped_target = false;
                                 },
-                                .@"--skipped-target" => {
-                                    runner.args.addTarget(
-                                        runner.gpa,
-                                        string,
-                                        true,
-                                    ) catch |err| switch (err) {
-                                        error.OutOfMemory => |e| return e,
-                                        error.DuplicatedTarget => switch (runner.fail(
-                                            "duplicated target {q}",
-                                            .{string},
-                                        )) {
-                                            error.Canceled, error.OutOfMemory => |e| return e,
-                                            error.AlreadyReported => duplicated_target = true,
-                                        },
-                                    };
+                                .@"--skipped-target" => runner.args.addTarget(
+                                    runner.gpa,
+                                    string,
+                                    .{ .first_unskipped = false, .skipped = true },
+                                ) catch |err| switch (err) {
+                                    error.OutOfMemory => |e| return e,
+                                    error.DuplicatedTarget => switch (runner.fail(
+                                        "duplicated target {q}",
+                                        .{string},
+                                    )) {
+                                        error.Canceled, error.OutOfMemory => |e| return e,
+                                        error.AlreadyReported => duplicated_target = true,
+                                    },
                                 },
                                 else => return runner.fail(
                                     "\"{t}\" expected {t}, got {t}",
@@ -893,19 +888,7 @@ pub const SourceReader = struct {
             s.backing.toss(1);
         }
     }
-    fn fail(
-        s: *SourceReader,
-        src_loc: []const u8,
-        comptime fmt: []const u8,
-        args: anytype,
-    ) FailError {
-        return s.failString(src_loc, try s.eb_wip.printString(fmt, args));
-    }
-    fn failString(
-        s: *SourceReader,
-        src_loc: []const u8,
-        msg: std.zig.ErrorBundle.String,
-    ) FailError {
+    fn fail(s: *SourceReader, src_loc: []const u8, msg: std.zig.ErrorBundle.String) FailError {
         try s.eb_wip.addRootErrorMessage(.{ .msg = msg, .src_loc = try s.srcLoc(src_loc) });
         return error.AlreadyReported;
     }
@@ -917,8 +900,7 @@ pub const SourceReader = struct {
         const buffer = s.interface.buffer[0..s.interface.end];
         const pos = src_loc - buffer.ptr;
         const end = std.mem.findScalarPos(u8, buffer, pos, '\n') orelse buffer.len;
-        const start =
-            if (std.mem.findScalarLast(u8, buffer[0..end], '\n')) |nl_pos| nl_pos + 1 else 0;
+        const start = if (std.mem.findScalarLast(u8, buffer[0..end], '\n')) |nl_pos| nl_pos + 1 else 0;
         return .{
             .line = @intCast(s.line + std.mem.countScalar(u8, buffer[0..start], '\n')),
             .column = @intCast(pos - start),
@@ -1045,7 +1027,10 @@ const Update = struct {
                                 .context = expected,
                                 .start = @intCast(literal_end),
                                 .main = @intCast(name_start),
-                            }, "{s} {q} pattern missing name", .{ what, pattern[0] }),
+                            }, try update.runner.eb_wip.printString(
+                                "{s} {q} pattern missing name",
+                                .{ what, pattern[0] },
+                            )),
                             .matched => |name_len| break :name .{
                                 expected[name_start..][0..name_len],
                                 name_start + name_len,
@@ -1126,23 +1111,31 @@ const Update = struct {
                 std.testing.failPrint("found:\n", .{});
                 std.testing.failPrintIndicatorLine(actual, failure.index);
 
-                return update.fail("{s} did not match expected", .{what});
+                return update.fail(
+                    try update.runner.eb_wip.printString("{s} did not match expected", .{what}),
+                    &.{},
+                );
             },
         }
     }
 
-    fn fail(update: *const Update, comptime fmt: []const u8, args: anytype) FailError {
-        return update.failString(try update.runner.eb_wip.printString(fmt, args));
-    }
-    fn failString(update: *const Update, msg: std.zig.ErrorBundle.String) FailError {
+    fn fail(
+        update: *const Update,
+        msg: std.zig.ErrorBundle.String,
+        notes: []const std.zig.ErrorBundle.String,
+    ) FailError {
         const eb_wip = &update.runner.eb_wip;
-        var notes_buffer: [1]std.zig.ErrorBundle.ErrorMessage = undefined;
+        var notes_buffer: [3]std.zig.ErrorBundle.ErrorMessage = undefined;
         var notes_len: u32 = 0;
         if (update.src_loc) |src_loc| {
             notes_buffer[notes_len] = .{
                 .msg = try eb_wip.addString("after this update"),
                 .src_loc = src_loc,
             };
+            notes_len += 1;
+        }
+        for (notes) |note| {
+            notes_buffer[notes_len] = .{ .msg = note };
             notes_len += 1;
         }
         try eb_wip.addRootErrorMessageWithNotes(.{
@@ -1160,14 +1153,6 @@ const Update = struct {
         end: ?u32 = null,
     };
     fn failContents(
-        update: *const Update,
-        src: ContentsSrc,
-        comptime fmt: []const u8,
-        args: anytype,
-    ) FailError {
-        return update.failContentsString(src, try update.runner.eb_wip.printString(fmt, args));
-    }
-    fn failContentsString(
         update: *const Update,
         src: ContentsSrc,
         msg: std.zig.ErrorBundle.String,
@@ -1443,25 +1428,35 @@ fn testOne(runner: *Runner, test_index: u32) (error{ServerWriteFailed} || TestEr
             assert(std.mem.eql(u8, cmd_src_loc, "#}"));
             skip_delimiter = false;
             const unexpected = line_it.rest();
-            if (unexpected.len > 0)
-                return update.manifest_sr.fail(unexpected, "unexpected argument {q}", .{unexpected});
+            if (unexpected.len > 0) return update.manifest_sr.fail(
+                unexpected,
+                try runner.eb_wip.addString("unexpected argument"),
+            );
             continue;
         }
         update.cmd_src_loc = try update.manifest_sr.srcLoc(cmd_src_loc);
-        const cmd_name = std.mem.cutPrefix(u8, cmd_src_loc, "#") orelse
-            return update.manifest_sr.fail(cmd_src_loc, "expected command", .{});
+        const cmd_name = std.mem.cutPrefix(u8, cmd_src_loc, "#") orelse return update.manifest_sr.fail(
+            cmd_src_loc,
+            try runner.eb_wip.addString("expected command"),
+        );
         const cmd: Command = cmd: switch (cmd_name.len) {
             0 => .comment,
             else => switch (std.meta.stringToEnum(Command, cmd_name) orelse break :cmd null) {
                 else => |cmd| cmd,
                 .comment => null,
             },
-        } orelse return update.manifest_sr.fail(cmd_src_loc, "unknown command", .{});
+        } orelse return update.manifest_sr.fail(
+            cmd_src_loc,
+            try runner.eb_wip.addString("unknown command"),
+        );
 
         const arg = switch (cmd) {
             .comment, .update => null,
             .skip, .require, .zig, .write, .delete, .check => line_it.next() orelse
-                return update.manifest_sr.fail(line_it.rest()[0..0], "missing argument", .{}),
+                return update.manifest_sr.fail(
+                    line_it.rest(),
+                    try runner.eb_wip.addString("missing argument"),
+                ),
         };
 
         var contents_file: ?std.Io.File = null;
@@ -1490,12 +1485,14 @@ fn testOne(runner: *Runner, test_index: u32) (error{ServerWriteFailed} || TestEr
                 .comment, .zig, .write, .update, .check => {},
                 .skip, .require, .delete => return update.manifest_sr.fail(
                     contents,
-                    "unexpected contents {q}",
-                    .{contents},
+                    try runner.eb_wip.addString("unexpected contents"),
                 ),
             }
             contents: switch (contents[0]) {
-                else => return update.manifest_sr.fail(contents, "invalid contents syntax", .{}),
+                else => return update.manifest_sr.fail(
+                    contents,
+                    try runner.eb_wip.addString("invalid contents syntax"),
+                ),
                 '"' => {
                     if (contents.len < 2 or contents[contents.len - 1] != '"') continue :contents 0;
                     update.contents_src_loc = .{
@@ -1508,8 +1505,9 @@ fn testOne(runner: *Runner, test_index: u32) (error{ServerWriteFailed} || TestEr
                     ) catch |err| switch (err) {
                         error.WriteFailed => return update.manifest_sr.fail(
                             contents,
-                            "contents string too long, use inline or file syntax instead",
-                            .{},
+                            try runner.eb_wip.addString(
+                                "contents string too long, use inline or file syntax instead",
+                            ),
                         ),
                     }) {
                         .success => {
@@ -1518,8 +1516,7 @@ fn testOne(runner: *Runner, test_index: u32) (error{ServerWriteFailed} || TestEr
                         },
                         .failure => |err| return update.manifest_sr.fail(
                             contents[err.offset()..][0..0],
-                            "{f}",
-                            .{err.fmt(contents)},
+                            try runner.eb_wip.printString("{f}", .{err.fmt(contents)}),
                         ),
                     }
                 },
@@ -1543,8 +1540,7 @@ fn testOne(runner: *Runner, test_index: u32) (error{ServerWriteFailed} || TestEr
                 '@' => {
                     const args_test = runner.args.@"test" orelse return update.manifest_sr.fail(
                         contents,
-                        "contents file requires directory test",
-                        .{},
+                        try runner.eb_wip.addString("contents file requires directory test"),
                     );
                     const contents_path = contents[1..];
 
@@ -1559,8 +1555,7 @@ fn testOne(runner: *Runner, test_index: u32) (error{ServerWriteFailed} || TestEr
                         error.Canceled => |e| return e,
                         else => |e| return update.manifest_sr.fail(
                             contents_path,
-                            "unable to open contents file: {t}",
-                            .{e},
+                            try runner.eb_wip.printString("unable to open contents file: {t}", .{e}),
                         ),
                     };
                     try runner.discoverInput(args_test.input_dir, contents_path);
@@ -1580,43 +1575,53 @@ fn testOne(runner: *Runner, test_index: u32) (error{ServerWriteFailed} || TestEr
                 .r => unreachable,
                 .dr => switch (manifest_fr.err orelse return error.OutOfMemory) {
                     error.Canceled => |e| return e,
-                    else => |e| return update.fail("unable to read manifest: {t}", .{e}),
+                    else => |e| return update.fail(
+                        try runner.eb_wip.printString("unable to read manifest: {t}", .{e}),
+                        &.{},
+                    ),
                 },
                 .fr => |fr| switch (fr.err.?) {
                     error.Canceled => |e| return e,
-                    else => |e| return update.fail("unable to read contents file: {t}", .{e}),
+                    else => |e| return update.fail(
+                        try runner.eb_wip.printString("unable to read contents file: {t}", .{e}),
+                        &.{},
+                    ),
                 },
             },
         };
     } else |err| switch (err) {
         error.ReadFailed => switch (manifest_fr.err orelse return error.OutOfMemory) {
             error.Canceled => |e| return e,
-            else => |e| return update.fail("unable to read manifest: {t}", .{e}),
+            else => |e| return update.fail(
+                try runner.eb_wip.printString("unable to read manifest: {t}", .{e}),
+                &.{},
+            ),
         },
         error.StreamTooLong => unreachable,
         error.EndOfStream => {
             const final_line = update.manifest_sr.interface.buffered();
             switch (final_line.len) {
                 0 => if (skip_delimiter) return update.manifest_sr.fail(
-                    final_line[0..0],
-                    "missing \"#}}\" delimiter",
-                    .{},
+                    final_line,
+                    try runner.eb_wip.addString("missing \"#}}\" delimiter"),
                 ),
                 else => return update.manifest_sr.fail(
                     final_line[final_line.len..],
-                    "missing trailing newline",
-                    .{},
+                    try runner.eb_wip.addString("missing trailing newline"),
                 ),
             }
         },
     }
     if (update.compiler) |*comp| {
-        if (comp.state != .idle) return update.fail("missing \"#check\"", .{});
+        if (comp.state != .idle) return update.fail(
+            try runner.eb_wip.addString("missing \"#check\""),
+            &.{},
+        );
         try comp.exit();
     }
 }
 const Command = enum { comment, skip, require, zig, write, delete, update, check };
-const Requirement = enum { incremental, @"no-matrix", @"safe-unwind", wasm, windows };
+const Requirement = enum { incremental, @"new-linker", @"no-matrix", @"safe-unwind", wasm, windows };
 fn handleCommand(
     runner: *Runner,
     update: *Update,
@@ -1636,11 +1641,11 @@ fn handleCommand(
 
     switch (cmd) {
         .comment => {},
-        .skip, .require => if (update.skipped != null and update.skipped.? == .no) return update.manifest_sr.fail(
-            cmd_src_loc,
-            "\"#{t}\" must appear before other commands",
-            .{cmd},
-        ),
+        .skip, .require => if (update.skipped != null and update.skipped.? == .no)
+            return update.manifest_sr.fail(
+                cmd_src_loc,
+                try runner.eb_wip.printString("\"#{t}\" must appear before other commands", .{cmd}),
+            ),
         else => {
             if (update.invalid_skip) return error.AlreadyReported;
             if (update.skipped) |s| switch (s) {
@@ -1669,7 +1674,7 @@ fn handleCommand(
             const skip_target = arg.?;
             if (runner.args.getTargetIndex(skip_target)) |skip_target_index| {
                 if (skip_target_index == update.test_index) update.skipped = .yes_skip;
-            } else if (update.test_index == 0) {
+            } else if (runner.args.targets.values()[update.test_index].first_unskipped) {
                 const eb_wip = update.manifest_sr.eb_wip;
                 const ErrorMessage = std.zig.ErrorBundle.ErrorMessage;
                 const notes: []const ErrorMessage = if (!update.invalid_skip) notes: {
@@ -1695,13 +1700,27 @@ fn handleCommand(
                 .{ true, requirement }
             else
                 .{ false, arg.? };
-            const requirement = std.meta.stringToEnum(Requirement, requirement_slice) orelse {
-                return update.manifest_sr.fail(requirement_slice, "unknown requirement", .{});
-            };
+            const requirement = std.meta.stringToEnum(Requirement, requirement_slice) orelse
+                if (runner.args.targets.values()[update.test_index].first_unskipped) {
+                    return update.manifest_sr.fail(requirement_slice, try runner.eb_wip.addString(
+                        "unknown requirement",
+                    ));
+                } else return error.SkipTest;
             const satisfied: bool = switch (requirement) {
                 .incremental => switch (update.target.cache_mode) {
                     .whole => false,
                     .incremental => true,
+                },
+                .@"new-linker" => switch (update.target.linker) {
+                    .default => switch (update.target.cache_mode) {
+                        .whole => switch (update.target.resolved.cpu.arch) {
+                            else => false,
+                            .sparc64 => true,
+                        },
+                        .incremental => true,
+                    },
+                    .lld, .old => false,
+                    .new => true,
                 },
                 .@"no-matrix" => update.test_index == 0,
                 .@"safe-unwind" => switch (update.target.unwind_tables) {
@@ -1731,8 +1750,10 @@ fn handleCommand(
             &update.compiler,
             update.target,
             update.src_dir,
-            std.meta.stringToEnum(Compiler.Command, arg.?) orelse
-                return update.manifest_sr.fail(arg.?, "unknown compiler command", .{}),
+            std.meta.stringToEnum(Compiler.Command, arg.?) orelse return update.manifest_sr.fail(
+                arg.?,
+                try runner.eb_wip.addString("unknown compiler command"),
+            ),
             contents_r,
         ) catch |err| switch (err) {
             error.Canceled, error.OutOfMemory, error.AlreadyReported, error.SkipTest => |e| return e,
@@ -1741,7 +1762,10 @@ fn handleCommand(
         .write => {
             const file = update.src_dir.createFile(runner.io, arg.?, .{}) catch |err| switch (err) {
                 error.Canceled => |e| return e,
-                else => |e| return update.manifest_sr.fail(arg.?, "unable to create file: {t}", .{e}),
+                else => |e| return update.manifest_sr.fail(
+                    arg.?,
+                    try runner.eb_wip.printString("unable to create file: {t}", .{e}),
+                ),
             };
             defer file.close(runner.io);
             var fw_buffer: [512]u8 = undefined;
@@ -1752,8 +1776,7 @@ fn handleCommand(
                     error.Canceled => |e| return e,
                     else => |e| return update.manifest_sr.fail(
                         arg.?,
-                        "unable to write file: {t}",
-                        .{e},
+                        try runner.eb_wip.printString("unable to write file: {t}", .{e}),
                     ),
                 },
             };
@@ -1761,8 +1784,7 @@ fn handleCommand(
                 error.Canceled => |e| return e,
                 else => |e| return update.manifest_sr.fail(
                     arg.?,
-                    "unable to write file: {t}",
-                    .{e},
+                    try runner.eb_wip.printString("unable to write file: {t}", .{e}),
                 ),
             };
             file.setTimestamps(runner.io, .{ .modify_timestamp = .{
@@ -1771,21 +1793,22 @@ fn handleCommand(
                 error.Canceled => |e| return e,
                 else => |e| return update.manifest_sr.fail(
                     arg.?,
-                    "unable to update file timestamps: {t}",
-                    .{e},
+                    try runner.eb_wip.printString("unable to update file timestamps: {t}", .{e}),
                 ),
             };
         },
         .delete => update.src_dir.deleteFile(runner.io, arg.?) catch |err| switch (err) {
             error.Canceled => |e| return e,
-            else => |e| return update.manifest_sr.fail(arg.?, "unable to delete file: {t}", .{e}),
+            else => |e| return update.manifest_sr.fail(
+                arg.?,
+                try runner.eb_wip.printString("unable to delete file: {t}", .{e}),
+            ),
         },
         .update => {
             update.src_loc = update.cmd_src_loc;
             const comp = &(update.compiler orelse return update.manifest_sr.fail(
                 cmd_src_loc,
-                "missing \"#zig\" command",
-                .{},
+                try runner.eb_wip.addString("missing \"#zig\" command"),
             ));
             update.prog_node.end();
             update.name = switch (contents_r.readSliceShort(&name_buffer) catch |err| switch (err) {
@@ -1801,12 +1824,17 @@ fn handleCommand(
             _ = contents_r.discardRemaining() catch |err| switch (err) {
                 error.ReadFailed => return error.ContentsReadFailed,
             };
-            if (comp.state != .idle)
-                return update.manifest_sr.fail(cmd_src_loc, "missing \"#check\"", .{});
+            if (comp.state != .idle) return update.manifest_sr.fail(
+                cmd_src_loc,
+                try runner.eb_wip.addString("missing \"#check\""),
+            );
             comp.client.serveBodylessMessage(.update) catch |err| switch (err) {
                 error.WriteFailed => switch (comp.fw.err.?) {
                     error.Canceled => |e| return e,
-                    else => |e| return update.fail("unable to send message to compiler: {t}", .{e}),
+                    else => |e| return update.fail(
+                        try runner.eb_wip.printString("unable to send message to compiler: {t}", .{e}),
+                        &.{},
+                    ),
                 },
             };
             comp.state = .update;
@@ -1815,7 +1843,7 @@ fn handleCommand(
         },
         .check => {
             const check = std.meta.stringToEnum(Compiler.Check, arg.?) orelse
-                return update.manifest_sr.fail(arg.?, "unknown check", .{});
+                return update.manifest_sr.fail(arg.?, try runner.eb_wip.addString("unknown check"));
             const expected =
                 contents_r.allocRemaining(runner.gpa, .unlimited) catch |err| switch (err) {
                     error.OutOfMemory => |e| return e,
@@ -1826,11 +1854,12 @@ fn handleCommand(
 
             const comp = &(update.compiler orelse return update.manifest_sr.fail(
                 cmd_src_loc,
-                "missing \"#zig\" command",
-                .{},
+                try runner.eb_wip.addString("missing \"#zig\" command"),
             ));
-            if (comp.state != .update)
-                return update.manifest_sr.fail(cmd_src_loc, "missing \"#update\"", .{});
+            if (comp.state != .update) return update.manifest_sr.fail(
+                cmd_src_loc,
+                try runner.eb_wip.addString("missing \"#update\""),
+            );
             const stderr = comp.mr.reader(1);
             while (try comp.receiveMessage()) |message| switch (message.tag) {
                 else => {}, // Ignore other messages
@@ -1852,7 +1881,10 @@ fn handleCommand(
                     const eb =
                         std.zig.Server.allocErrorBundle(arena, message.body) catch |err| switch (err) {
                             error.OutOfMemory => |e| return e,
-                            error.EndOfStream => return update.fail("error bundle truncated", .{}),
+                            error.EndOfStream => return update.fail(
+                                try runner.eb_wip.addString("error bundle truncated"),
+                                &.{},
+                            ),
                         };
                     if (check == .errors) {
                         var error_aw: std.Io.Writer.Allocating = .init(runner.gpa);
@@ -2030,7 +2062,10 @@ fn handleCommand(
                             error.Canceled => {},
                             else => {},
                         };
-                        return update.fail("unexpected compile errors", .{});
+                        return update.fail(
+                            try runner.eb_wip.addString("unexpected compile errors"),
+                            &.{},
+                        );
                     }
                     comp.state = .idle;
                     break :cmd;
@@ -2041,10 +2076,16 @@ fn handleCommand(
             if (stderr_buffered.len > 0) {
                 if (comp.allow_compiler_stderr) {
                     std.log.warn("#update {q} stderr:\n{s}", .{ update.name, stderr_buffered });
-                } else return update.fail("unexpected stderr:\n{s}", .{stderr_buffered});
+                } else return update.fail(
+                    try runner.eb_wip.printString("unexpected stderr:\n{s}", .{stderr_buffered}),
+                    &.{},
+                );
             }
 
-            return update.fail("compiler failed to send terminating error_bundle", .{});
+            return update.fail(
+                try runner.eb_wip.addString("compiler failed to send terminating error_bundle"),
+                &.{},
+            );
         },
     }
     assert((contents_r.discardRemaining() catch |err| switch (err) {
@@ -2377,8 +2418,10 @@ const Compiler = struct {
         const io = runner.io;
         const target = &comp.target.resolved;
         if (check == .errors) return; // expect no emitted file
-        const emit_name = comp.emit_name orelse
-            return update.fail("unable to perform {t} check without emitted file", .{check});
+        const emit_name = comp.emit_name orelse return update.fail(
+            try runner.eb_wip.printString("unable to perform {t} check without emitted file", .{check}),
+            &.{},
+        );
         const config = &comp.config.?;
 
         // After a failure while running a script, the debugger starts accepting commands from
@@ -2390,9 +2433,10 @@ const Compiler = struct {
         const tmp_dir_path = ".zig-cache" ++ std.Io.Dir.path.sep_str ++ "tmp";
         update.src_dir.createDirPath(io, tmp_dir_path) catch |err| switch (err) {
             error.Canceled => |e| return e,
-            else => |e| return update.fail("unable to create dir path {q}: {t}", .{
-                tmp_dir_path, e,
-            }),
+            else => |e| return update.fail(try runner.eb_wip.printString(
+                "unable to create dir path {q}: {t}",
+                .{ tmp_dir_path, e },
+            ), &.{}),
         };
 
         const emit_path = emit_path: {
@@ -2408,7 +2452,10 @@ const Compiler = struct {
 
         const emit_file = update.src_dir.openFile(io, emit_path, .{}) catch |err| switch (err) {
             error.Canceled => |e| return e,
-            else => |e| return update.fail("unable to open {q}: {t}", .{ emit_path, e }),
+            else => |e| return update.fail(
+                try runner.eb_wip.printString("unable to open {q}: {t}", .{ emit_path, e }),
+                &.{},
+            ),
         };
         defer emit_file.close(io);
 
@@ -2706,9 +2753,10 @@ const Compiler = struct {
                 const script_file =
                     update.src_dir.createFile(io, script_path, .{}) catch |err| switch (err) {
                         error.Canceled => |e| return e,
-                        else => |e| return update.fail("unable to create debugger script {q}: {t}", .{
-                            script_path, e,
-                        }),
+                        else => |e| return update.fail(try runner.eb_wip.printString(
+                            "unable to create debugger script {q}: {t}",
+                            .{ script_path, e },
+                        ), &.{}),
                     };
                 errdefer script_file.close(io);
                 var script_fw = script_file.writer(io, &script_buffer);
@@ -2719,9 +2767,10 @@ const Compiler = struct {
                 ) catch |err| switch (err) {
                     error.WriteFailed => switch (script_fw.err.?) {
                         error.Canceled => |e| return e,
-                        else => |e| return update.fail("unable to write debugger script {q}: {t}", .{
-                            script_path, e,
-                        }),
+                        else => |e| return update.fail(try runner.eb_wip.printString(
+                            "unable to write debugger script {q}: {t}",
+                            .{ script_path, e },
+                        ), &.{}),
                     },
                 };
                 break :script .{ script_path, script_file, script_fw };
@@ -2733,9 +2782,10 @@ const Compiler = struct {
                 const script_file =
                     update.src_dir.createFile(io, script_path, .{}) catch |err| switch (err) {
                         error.Canceled => |e| return e,
-                        else => |e| return update.fail("unable to create debugger script {q}: {t}", .{
-                            script_path, e,
-                        }),
+                        else => |e| return update.fail(try runner.eb_wip.printString(
+                            "unable to create debugger script {q}: {t}",
+                            .{ script_path, e },
+                        ), &.{}),
                     };
                 errdefer script_file.close(io);
                 var script_fw = script_file.writer(io, &script_buffer);
@@ -2748,9 +2798,10 @@ const Compiler = struct {
                 ) catch |err| switch (err) {
                     error.WriteFailed => switch (script_fw.err.?) {
                         error.Canceled => |e| return e,
-                        else => |e| return update.fail("unable to write debugger script {q}: {t}", .{
-                            script_path, e,
-                        }),
+                        else => |e| return update.fail(try runner.eb_wip.printString(
+                            "unable to write debugger script {q}: {t}",
+                            .{ script_path, e },
+                        ), &.{}),
                     },
                 };
                 break :script .{ script_path, script_file, script_fw };
@@ -2786,10 +2837,10 @@ const Compiler = struct {
                         runner.dirPath(runner.args.libc_runtimes_dir orelse
                             continue :use_executor .bad_os_or_cpu) catch |err| switch (err) {
                             error.Canceled, error.OutOfMemory => |e| return e,
-                            else => |e| return update.fail(
+                            else => |e| return update.fail(try runner.eb_wip.printString(
                                 "unable to get libc runtimes path: {t}",
                                 .{e},
-                            ),
+                            ), &.{}),
                         },
                         try if (target.isGnuLibC()) std.zig.target.glibcRuntimeTriple(
                             arena,
@@ -2868,10 +2919,10 @@ const Compiler = struct {
                     , .{cmd}) catch |err| switch (err) {
                         error.WriteFailed => switch (script_fw.err.?) {
                             error.Canceled => |e| return e,
-                            else => |e| return update.fail(
+                            else => |e| return update.fail(try runner.eb_wip.printString(
                                 "unable to write debugger script {q}: {t}",
                                 .{ script_path, e },
-                            ),
+                            ), &.{}),
                         },
                     };
                     script_fw.interface.print(
@@ -2881,17 +2932,18 @@ const Compiler = struct {
                     , .{debug_success.exited}) catch |err| switch (err) {
                         error.WriteFailed => switch (script_fw.err.?) {
                             error.Canceled => |e| return e,
-                            else => |e| return update.fail(
+                            else => |e| return update.fail(try runner.eb_wip.printString(
                                 "unable to write debugger script {q}: {t}",
                                 .{ script_path, e },
-                            ),
+                            ), &.{}),
                         },
                     };
                     script_fw.flush() catch |err| switch (err) {
                         error.Canceled => |e| return e,
-                        else => |e| return update.fail("unable to write debugger script {q}: {t}", .{
-                            script_path, e,
-                        }),
+                        else => |e| return update.fail(try runner.eb_wip.printString(
+                            "unable to write debugger script {q}: {t}",
+                            .{ script_path, e },
+                        ), &.{}),
                     };
                     break :exe .{ .file = switch (check) {
                         else => unreachable,
@@ -2922,9 +2974,10 @@ const Compiler = struct {
                 .{ emit_path, comp.target.triple, err },
             );
             return;
-        } else return update.fail("unable to run the generated executable {q}: {t}", .{
-            emit_path, err,
-        });
+        } else return update.fail(try runner.eb_wip.printString(
+            "unable to run the generated executable {q}: {t}",
+            .{ emit_path, err },
+        ), &.{});
         defer {
             gpa.free(result.stdout);
             gpa.free(result.stderr);
@@ -2933,19 +2986,19 @@ const Compiler = struct {
             .errors, .llvm => unreachable,
             .stdout => {
                 const expected_term: std.process.Child.Term = .{ .exited = 0 };
-                if (!result.term.eql(expected_term)) return update.fail(
+                if (!result.term.eql(expected_term)) return update.fail(try runner.eb_wip.printString(
                     "{q} {f}, expected to have {f}",
                     .{ emit_path, result.term, expected_term },
-                );
+                ), &.{});
                 try update.checkPattern("stdout", expected, result.stdout, &.{
                     .{ "\n", .anon, newline },
                 });
             },
             .exit => switch (result.term) {
-                else => return update.fail(
+                else => return update.fail(try runner.eb_wip.printString(
                     "{q} {f}, expected to have exited with code {s}",
                     .{ emit_path, result.term, expected },
-                ),
+                ), &.{}),
                 .exited => |code| {
                     var actual_buffer: [std.fmt.count("{d}", .{std.math.maxInt(u8)})]u8 = undefined;
                     const actual = std.mem.print(&actual_buffer, "{d}", .{code}) catch unreachable;
@@ -2962,10 +3015,10 @@ const Compiler = struct {
                     },
                     .@"stack-trace" => .success,
                 };
-                if (!result.term.eql(expected_term)) return update.fail(
+                if (!result.term.eql(expected_term)) return update.fail(try runner.eb_wip.printString(
                     "{q} {f}, expected to have {f}",
                     .{ emit_path, result.term, expected_term },
-                );
+                ), &.{});
                 try update.checkPattern("stderr", expected, result.stderr, &.{
                     .{ "\n", .anon, newline },
                     .{ "thread ? panic: ", .anon, &.{
@@ -3101,8 +3154,14 @@ const Compiler = struct {
             },
             .gdb, .lldb => {
                 if (!result.term.eql(debug_success)) return update.fail(
-                    "{q} {f}, expected to have {f}",
-                    .{ emit_path, result.term, debug_success },
+                    try runner.eb_wip.printString(
+                        "{q} {f}, expected to have {f}",
+                        .{ emit_path, result.term, debug_success },
+                    ),
+                    &.{
+                        try runner.eb_wip.printString("debugger stdout:\n{s}", .{result.stdout}),
+                        try runner.eb_wip.printString("debugger stderr:\n{s}", .{result.stderr}),
+                    },
                 );
                 try update.checkPattern("debugger stdout", expected, result.stdout, &.{
                     .{ "\n", .anon, newline },
@@ -3122,12 +3181,10 @@ const Compiler = struct {
                 std.log.warn(
                     \\#update {q} generated executable {q} had unexpected stderr:
                     \\{s}
-                    \\
                 , .{ update.name, emit_path, result.stderr });
             } else return runner.fail(
                 \\#update {q} generated executable {q} had unexpected stderr:
                 \\{s}
-                \\
             , .{ update.name, emit_path, result.stderr });
         }
     }
@@ -3637,17 +3694,27 @@ fn runClient(
     var stderr_fw: std.Io.File.Writer = .initStreaming(.stderr(), io, &stderr_buffer);
     const stderr = &stderr_fw.interface;
 
+    var first_unskipped_target = true;
     var matrix: std.array_hash_map.String(Target.State) = .empty;
     try matrix.ensureTotalCapacity(arena, args.matrix.len + args.targets.len);
     for (args.matrix) |target| {
         const target_string = try arena.print("{f}", .{target});
+        const skipped = args.skip_matrix or for (args.target_filters) |target_filter| {
+            if (std.mem.find(u8, target_string, target_filter)) |_| break false;
+        } else args.target_filters.len > 0;
         matrix.putAssumeCapacity(target_string, .{
-            .skipped = args.skip_matrix or for (args.target_filters) |target_filter| {
-                if (std.mem.find(u8, target_string, target_filter)) |_| break false;
-            } else args.target_filters.len > 0,
+            .first_unskipped = !skipped and first_unskipped_target,
+            .skipped = skipped,
         });
+        if (!skipped) first_unskipped_target = false;
     }
-    for (args.targets) |target| matrix.putAssumeCapacity(target, .{ .skipped = false });
+    for (args.targets) |target| {
+        matrix.putAssumeCapacity(target, .{
+            .first_unskipped = first_unskipped_target,
+            .skipped = false,
+        });
+        first_unskipped_target = false;
+    }
 
     var argv: std.ArrayList(u8) = .empty;
     defer argv.deinit(gpa);

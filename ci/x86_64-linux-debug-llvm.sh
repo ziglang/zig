@@ -77,7 +77,7 @@ stage3-debug/bin/zig build install test docs \
   -Denable-superhtml \
   -Dspirv-test-executor="$SPIRV_TEST_EXECUTOR_OUT/bin/zig-spirv-test-executor" \
   -Dspirv-test-driver=lavapipe \
-  -Dlldb="$HOME/deps/lldb-zig/Debug-ebe4dd859f/bin/lldb" \
+  -Dlldb="$HOME/deps/lldb-zig/Debug-81a3850331/bin/lldb" \
   -Dlibc-test-path="$HOME/deps/libc-test-b95fe84"
 
 stage4-debug/bin/zig test ../test/behavior.zig

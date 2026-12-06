@@ -305,7 +305,7 @@ pub const Linkage = enum { default, static, dynamic };
 pub const LinkLibc = enum { default, lc };
 pub const Strip = enum { default, nostrip, stripdebug, strip };
 
-pub const State = struct { skipped: bool };
+pub const State = struct { first_unskipped: bool, skipped: bool };
 
 const std = @import("std");
 const Target = @This();
