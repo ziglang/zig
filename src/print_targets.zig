@@ -8,7 +8,11 @@ const Allocator = std.mem.Allocator;
 const Target = std.Target;
 const assert = std.debug.assert;
 
+const freebsd = @import("libs/freebsd.zig");
 const glibc = @import("libs/glibc.zig");
+const netbsd = @import("libs/netbsd.zig");
+const openbsd = @import("libs/openbsd.zig");
+
 const target = @import("target.zig");
 
 pub fn cmdTargets(
@@ -20,20 +24,6 @@ pub fn cmdTargets(
     native_target: *const Target,
 ) !void {
     _ = args;
-    const zig_lib_directory = directories.zig_lib;
-    const abilists_contents = zig_lib_directory.handle.readFileAlloc(
-        io,
-        glibc.abilists_path,
-        allocator,
-        .limited(glibc.abilists_max_size),
-    ) catch |err| switch (err) {
-        error.OutOfMemory => |e| return e,
-        else => fatal("unable to read " ++ glibc.abilists_path ++ ": {t}", .{err}),
-    };
-    defer allocator.free(abilists_contents);
-
-    const glibc_abi = try glibc.loadMetaData(allocator, abilists_contents);
-    defer glibc_abi.destroy(allocator);
 
     var serializer: std.zon.Serializer = .{ .writer = out };
 
@@ -54,15 +44,10 @@ pub fn cmdTargets(
             try libc_obj.end();
         }
 
-        {
-            var glibc_obj = try root_obj.beginTupleField("glibc", .{});
-            for (glibc_abi.all_versions) |ver| {
-                const tmp = try allocator.print("{f}", .{ver});
-                defer allocator.free(tmp);
-                try glibc_obj.field(tmp, .{});
-            }
-            try glibc_obj.end();
-        }
+        try addLibCVersions(glibc, "glibc", allocator, io, directories, &root_obj);
+        try addLibCVersions(freebsd, "freebsd", allocator, io, directories, &root_obj);
+        try addLibCVersions(netbsd, "netbsd", allocator, io, directories, &root_obj);
+        try addLibCVersions(openbsd, "openbsd", allocator, io, directories, &root_obj);
 
         {
             var cpus_obj = try root_obj.beginStructField("cpus", .{});
@@ -130,4 +115,39 @@ pub fn cmdTargets(
     }
 
     try out.writeByte('\n');
+}
+
+fn addLibCVersions(
+    comptime libc: type,
+    comptime name: []const u8,
+    allocator: Allocator,
+    io: Io,
+    directories: *const std.zig.Directories,
+    root_obj: *std.zon.Serializer.Struct,
+) !void {
+    const abilists_contents = directories.zig_lib.handle.readFileAlloc(
+        io,
+        libc.abilists_path,
+        allocator,
+        .limited(libc.abilists_max_size),
+    ) catch |err| switch (err) {
+        error.OutOfMemory => |e| return e,
+        else => fatal("unable to read " ++ libc.abilists_path ++ ": {t}", .{err}),
+    };
+    defer allocator.free(abilists_contents);
+
+    const abi = try libc.loadMetaData(allocator, abilists_contents);
+    defer abi.destroy(allocator);
+
+    var versions_obj = try root_obj.beginTupleField(name, .{});
+    for (abi.all_versions) |ver| {
+        const user_ver: std.SemanticVersion = if (libc == freebsd)
+            .{ .major = ver.minor + 7, .minor = 0, .patch = 0 }
+        else
+            ver;
+        const tmp = try allocator.print("{f}", .{user_ver});
+        defer allocator.free(tmp);
+        try versions_obj.field(tmp, .{});
+    }
+    try versions_obj.end();
 }
