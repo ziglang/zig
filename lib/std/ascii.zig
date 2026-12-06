@@ -471,8 +471,9 @@ test orderIgnoreCaseZ {
     try std.testing.expect(orderIgnoreCaseZ(s, s) == .eq);
 }
 
-/// Returns the lexicographical order of two many-item pointers with NUL-termination until some specified bound. O(n).
-pub fn boundedOrderIgnoreCaseZ(lhs: [*:0]const u8, rhs: [*:0]const u8, bound: usize) std.math.Order {
+/// Compares two many-item pointers in case-insensitive lexicographical order until some specified bound
+/// or a null character is encountered in either sequence.
+pub fn boundedOrderIgnoreCaseZ(lhs: [*]const u8, rhs: [*]const u8, bound: usize) std.math.Order {
     if (lhs == rhs) return .eq;
     var i: usize = 0;
     while (i < bound and toLower(lhs[i]) == toLower(rhs[i]) and lhs[i] != 0) : (i += 1) {}

@@ -69,7 +69,7 @@ fn __strcasecmp_l(a: [*:0]const c_char, b: [*:0]const c_char, locale: *anyopaque
     return strcasecmp(a, b);
 }
 
-fn strncasecmp(a: [*:0]const c_char, b: [*:0]const c_char, max: usize) callconv(.c) c_int {
+fn strncasecmp(a: [*]const c_char, b: [*]const c_char, max: usize) callconv(.c) c_int {
     return switch (std.ascii.boundedOrderIgnoreCaseZ(@ptrCast(a), @ptrCast(b), max)) {
         .eq => 0,
         .gt => 1,
@@ -77,7 +77,7 @@ fn strncasecmp(a: [*:0]const c_char, b: [*:0]const c_char, max: usize) callconv(
     };
 }
 
-fn __strncasecmp_l(a: [*:0]const c_char, b: [*:0]const c_char, n: usize, locale: *anyopaque) callconv(.c) c_int {
+fn __strncasecmp_l(a: [*]const c_char, b: [*]const c_char, n: usize, locale: *anyopaque) callconv(.c) c_int {
     _ = locale;
     return strncasecmp(a, b, n);
 }
