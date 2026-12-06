@@ -193,7 +193,7 @@ pub const Tree = struct {
     allocator: Allocator,
     source: []const u8,
     tokens: []Token,
-    line_cols: std.AutoHashMap(TokenIndex, LineCol),
+    line_cols: std.hash_map.Auto(TokenIndex, LineCol),
     docs: std.ArrayList(*Node) = .empty,
 
     pub fn init(allocator: Allocator) Tree {
@@ -201,17 +201,18 @@ pub const Tree = struct {
             .allocator = allocator,
             .source = undefined,
             .tokens = undefined,
-            .line_cols = std.AutoHashMap(TokenIndex, LineCol).init(allocator),
+            .line_cols = .empty,
         };
     }
 
     pub fn deinit(self: *Tree) void {
+        const gpa = self.allocator;
         self.allocator.free(self.tokens);
-        self.line_cols.deinit();
+        self.line_cols.deinit(gpa);
         for (self.docs.items) |doc| {
-            doc.deinit(self.allocator);
+            doc.deinit(gpa);
         }
-        self.docs.deinit(self.allocator);
+        self.docs.deinit(gpa);
     }
 
     pub fn getDirective(self: Tree, doc_index: usize) ?[]const u8 {
@@ -230,9 +231,10 @@ pub const Tree = struct {
     }
 
     pub fn parse(self: *Tree, source: []const u8) !void {
+        const gpa = self.allocator;
         var tokenizer = Tokenizer{ .buffer = source };
         var tokens: std.ArrayList(Token) = .empty;
-        defer tokens.deinit(self.allocator);
+        defer tokens.deinit(gpa);
 
         var line: usize = 0;
         var prev_line_last_col: usize = 0;
@@ -240,9 +242,9 @@ pub const Tree = struct {
         while (true) {
             const token = tokenizer.next();
             const tok_id = tokens.items.len;
-            try tokens.append(self.allocator, token);
+            try tokens.append(gpa, token);
 
-            try self.line_cols.putNoClobber(tok_id, .{
+            try self.line_cols.putNoClobber(gpa, tok_id, .{
                 .line = line,
                 .col = token.start - prev_line_last_col,
             });
@@ -258,11 +260,11 @@ pub const Tree = struct {
         }
 
         self.source = source;
-        self.tokens = try tokens.toOwnedSlice(self.allocator);
+        self.tokens = try tokens.toOwnedSlice(gpa);
 
         var it = TokenIterator{ .buffer = self.tokens };
-        var parser = Parser{
-            .allocator = self.allocator,
+        var parser: Parser = .{
+            .allocator = gpa,
             .tree = self,
             .token_it = &it,
             .line_cols = &self.line_cols,

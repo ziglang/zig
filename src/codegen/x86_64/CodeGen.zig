@@ -179022,6 +179022,7 @@ fn airBr(self: *CodeGen, inst: Air.Inst.Index) !void {
 
 fn airAsm(self: *CodeGen, inst: Air.Inst.Index) !void {
     @setEvalBranchQuota(1_100 + @typeInfo(Mir.Inst.Fixes).@"enum".field_names.len);
+    const gpa = self.gpa;
     const pt = self.pt;
     const zcu = pt.zcu;
     const unwrapped_asm = self.air.unwrapAsm(inst);
@@ -179030,17 +179031,17 @@ fn airAsm(self: *CodeGen, inst: Air.Inst.Index) !void {
     const inputs = unwrapped_asm.inputs;
 
     var result: MCValue = .none;
-    var args = try self.gpa.alloc(MCValue, outputs.len + inputs.len);
+    var args = try gpa.alloc(MCValue, outputs.len + inputs.len);
     var args_len: usize = 0;
     defer {
         for (args[0..args_len]) |arg| if (arg.getReg()) |reg| self.register_manager.unlockReg(.{
             .tracked_index = RegisterManager.indexOfRegIntoTracked(reg) orelse continue,
         });
-        self.gpa.free(args);
+        gpa.free(args);
     }
-    var arg_map: std.StringHashMap(u8) = .init(self.gpa);
-    try arg_map.ensureTotalCapacity(@intCast(outputs.len + inputs.len));
-    defer arg_map.deinit();
+    var arg_map: std.hash_map.String(u8) = .empty;
+    try arg_map.ensureTotalCapacity(gpa, @intCast(outputs.len + inputs.len));
+    defer arg_map.deinit(gpa);
 
     var it = unwrapped_asm.iterateOutputs();
     while (it.next()) |out| {
@@ -179279,8 +179280,8 @@ fn airAsm(self: *CodeGen, inst: Air.Inst.Index) !void {
     var labels: std.StringHashMapUnmanaged(Label) = .empty;
     defer {
         var label_it = labels.valueIterator();
-        while (label_it.next()) |label| label.pending_relocs.deinit(self.gpa);
-        labels.deinit(self.gpa);
+        while (label_it.next()) |label| label.pending_relocs.deinit(gpa);
+        labels.deinit(gpa);
     }
 
     const asm_source = unwrapped_asm.source;
@@ -179300,7 +179301,7 @@ fn airAsm(self: *CodeGen, inst: Air.Inst.Index) !void {
             const label_name = mnem_str[0 .. mnem_str.len - ":".len];
             if (!Label.isValid(.definition, label_name))
                 return self.fail("invalid label: '{s}'", .{label_name});
-            const label_gop = try labels.getOrPut(self.gpa, label_name);
+            const label_gop = try labels.getOrPut(gpa, label_name);
             if (!label_gop.found_existing) label_gop.value_ptr.* = .{} else {
                 const anon = std.ascii.isDigit(label_name[0]);
                 if (!anon and label_gop.value_ptr.pending_relocs.items.len == 0)
@@ -179310,7 +179311,7 @@ fn airAsm(self: *CodeGen, inst: Air.Inst.Index) !void {
                 if (anon)
                     label_gop.value_ptr.pending_relocs.clearRetainingCapacity()
                 else
-                    label_gop.value_ptr.pending_relocs.clearAndFree(self.gpa);
+                    label_gop.value_ptr.pending_relocs.clearAndFree(gpa);
             }
             label_gop.value_ptr.target = @intCast(self.mir_instructions.len);
         } else continue;
@@ -179560,7 +179561,7 @@ fn airAsm(self: *CodeGen, inst: Air.Inst.Index) !void {
                     Label.isValid(.reference, op_str[0..open]))
                 op: {
                     const anon = std.ascii.isDigit(op_str[0]);
-                    const label_gop = try labels.getOrPut(self.gpa, op_str[0..if (anon) 1 else open]);
+                    const label_gop = try labels.getOrPut(gpa, op_str[0..if (anon) 1 else open]);
                     if (anon and (op_str[1] == 'b' or op_str[1] == 'B') and !label_gop.found_existing)
                         return self.fail("undefined label: '{s}'", .{op_str});
                     if (!label_gop.found_existing) label_gop.value_ptr.* = .{};
@@ -179569,7 +179570,7 @@ fn airAsm(self: *CodeGen, inst: Air.Inst.Index) !void {
                         op_str[1] == 'f' or op_str[1] == 'F'
                     else
                         !label_gop.found_existing or pending_relocs.items.len > 0)
-                        try pending_relocs.append(self.gpa, @intCast(self.mir_instructions.len));
+                        try pending_relocs.append(gpa, @intCast(self.mir_instructions.len));
                     break :op .{ .mem = .{ .base = .{ .rip_inst = label_gop.value_ptr.target } } };
                 } else .{ .mem = .{
                     .base = if (base_str.len > 0)
@@ -179615,7 +179616,7 @@ fn airAsm(self: *CodeGen, inst: Air.Inst.Index) !void {
                 } };
             } else if (Label.isValid(.reference, op_str)) {
                 const anon = std.ascii.isDigit(op_str[0]);
-                const label_gop = try labels.getOrPut(self.gpa, op_str[0..if (anon) 1 else op_str.len]);
+                const label_gop = try labels.getOrPut(gpa, op_str[0..if (anon) 1 else op_str.len]);
                 if (anon and (op_str[1] == 'b' or op_str[1] == 'B') and !label_gop.found_existing)
                     return self.fail("undefined label: '{s}'", .{op_str});
                 if (!label_gop.found_existing) label_gop.value_ptr.* = .{};
@@ -179624,7 +179625,7 @@ fn airAsm(self: *CodeGen, inst: Air.Inst.Index) !void {
                     op_str[1] == 'f' or op_str[1] == 'F'
                 else
                     !label_gop.found_existing or pending_relocs.items.len > 0)
-                    try pending_relocs.append(self.gpa, @intCast(self.mir_instructions.len));
+                    try pending_relocs.append(gpa, @intCast(self.mir_instructions.len));
                 op.* = .{ .inst = label_gop.value_ptr.target };
             } else return self.fail("invalid operand: '{s}'", .{op_str});
             ops_len += 1;

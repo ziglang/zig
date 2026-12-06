@@ -1243,8 +1243,9 @@ pub fn resolveSymbols(self: *Elf) !void {
 
     {
         // Dedup groups.
-        var table = std.StringHashMap(Ref).init(self.base.comp.gpa);
-        defer table.deinit();
+        const gpa = self.base.comp.gpa;
+        var table: std.StringHashMap(Ref) = .empty;
+        defer table.deinit(gpa);
 
         for (self.objects.items) |index| {
             try self.file(index).?.object.resolveGroups(self, &table);

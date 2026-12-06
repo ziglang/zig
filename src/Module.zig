@@ -23,7 +23,7 @@ fully_qualified_name: []const u8,
 /// not necessarily the same between all modules. Handling of `@import` in
 /// the rest of the compiler must detect these special names and use the
 /// correct module instead of consulting `deps`.
-deps: Deps = .{},
+deps: Deps = .empty,
 
 resolved_target: ResolvedTarget,
 llvm_cpu_features: ?[:0]const u8,

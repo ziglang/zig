@@ -1352,7 +1352,7 @@ fn analyzeInstSwitchBr(
             var case_live_sets = try gpa.alloc(std.AutoHashMapUnmanaged(Air.Inst.Index, void), ncases + 1); // +1 for else
             defer gpa.free(case_live_sets);
 
-            @memset(case_live_sets, .{});
+            @memset(case_live_sets, .empty);
             defer for (case_live_sets) |*live_set| live_set.deinit(gpa);
 
             var case_it = switch_br.iterateCases();
@@ -1373,7 +1373,7 @@ fn analyzeInstSwitchBr(
             defer for (mirrored_deaths) |*md| md.deinit(gpa);
 
             {
-                var all_alive: DeathSet = .{};
+                var all_alive: DeathSet = .empty;
                 defer all_alive.deinit(gpa);
 
                 for (case_live_sets) |*live_set| {

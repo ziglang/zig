@@ -1,7 +1,7 @@
 pt: Zcu.PerThread,
 air_instructions: std.MultiArrayList(Air.Inst),
 air_extra: std.ArrayList(u32),
-air_loop_switch_brs: std.hash_map.AutoHashMapUnmanaged(Air.Inst.Index, LoopBrData),
+air_loop_switch_brs: std.hash_map.Auto(Air.Inst.Index, LoopBrData),
 features: if (switch (dev.env) {
     .bootstrap => @import("../codegen/c.zig").legalizeFeatures(undefined),
     else => null,
