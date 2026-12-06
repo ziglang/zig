@@ -109,7 +109,7 @@ pub fn cmdTargets(
                 try cpu_obj.field("name", native_target.cpu.model.name, .{});
 
                 {
-                    var features = try native_obj.beginTupleField("features", .{});
+                    var features = try cpu_obj.beginTupleField("features", .{});
                     for (native_target.cpu.arch.allFeaturesList(), 0..) |feature, i_usize| {
                         const index = @as(Target.Cpu.Feature.Set.Index, @intCast(i_usize));
                         if (native_target.cpu.features.isEnabled(index)) {
