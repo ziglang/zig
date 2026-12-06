@@ -313,14 +313,10 @@ fn linkAsArchive(lld: *Lld, arena: Allocator) link.Error!void {
         },
     };
 
-    try object_files.ensureUnusedCapacity(arena, comp.c_objects.items.len +
-        comp.win32_resources.items.len + 2);
+    try object_files.ensureUnusedCapacity(arena, comp.c_objects.items.len + 2);
 
     for (comp.c_objects.items) |c_object| {
         object_files.appendAssumeCapacity(try c_object.status.success.object_path.toStringZ(arena));
-    }
-    for (comp.win32_resources.items) |win32_resource| {
-        object_files.appendAssumeCapacity(try arena.dupeSentinel(u8, win32_resource.status.success.res_path, 0));
     }
     if (zcu_obj_path) |p| object_files.appendAssumeCapacity(try p.toStringZ(arena));
     if (compiler_rt_path) |p| object_files.appendAssumeCapacity(try p.toStringZ(arena));
@@ -561,10 +557,6 @@ fn coffLink(lld: *Lld, arena: Allocator) !void {
 
         for (comp.c_objects.items) |c_object| {
             try argv.append(gpa, try c_object.status.success.object_path.toString(arena));
-        }
-
-        for (comp.win32_resources.items) |win32_resource| {
-            try argv.append(gpa, win32_resource.status.success.res_path);
         }
 
         if (zcu_obj_path) |p| {

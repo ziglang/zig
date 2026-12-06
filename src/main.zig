@@ -894,8 +894,6 @@ const CliModule = struct {
 
     c_source_files_start: usize,
     c_source_files_end: usize,
-    rc_source_files_start: usize,
-    rc_source_files_end: usize,
 
     const Dep = struct {
         key: []const u8,
@@ -1029,8 +1027,6 @@ fn buildOutputType(
 
     // Tracks the position in c_source_files which have already their owner populated.
     var c_source_files_owner_index: usize = 0;
-    // Tracks the position in rc_source_files which have already their owner populated.
-    var rc_source_files_owner_index: usize = 0;
 
     // null means replace with the test executable binary
     var test_exec_args: std.ArrayList(?[]const u8) = .empty;
@@ -1085,7 +1081,6 @@ fn buildOutputType(
         .link_inputs = .empty,
 
         .c_source_files = .empty,
-        .rc_source_files = .empty,
 
         .llvm_m_args = .empty,
         .cc_mmcu = null,
@@ -1176,7 +1171,6 @@ fn buildOutputType(
                             &dynamic_linker,
                             &deps,
                             &c_source_files_owner_index,
-                            &rc_source_files_owner_index,
                             &cssan,
                         );
                     } else if (mem.eql(u8, arg, "--error-limit")) {
@@ -1902,13 +1896,8 @@ fn buildOutputType(
                         });
                     },
                     .rc => {
-                        dev.check(.win32_resource);
-                        try create_module.rc_source_files.append(arena, .{
-                            // Populated after module creation.
-                            .owner = undefined,
-                            .src_path = arg,
-                            .extra_flags = try arena.dupe([]const u8, extra_rcflags.items),
-                        });
+                        std.log.info("windows resource compilers such as resinator convert rc files into usable res objects", .{});
+                        fatal("rc files not supported directly by zig compiler", .{});
                     },
                     .zig => {
                         if (root_src_file) |other| {
@@ -2037,11 +2026,8 @@ fn buildOutputType(
                             linker_module_definition_file = it.only_arg;
                         },
                         .rc => {
-                            try create_module.rc_source_files.append(arena, .{
-                                // Populated after module creation.
-                                .owner = undefined,
-                                .src_path = it.only_arg,
-                            });
+                            std.log.info("windows resource compilers such as resinator convert rc files into usable res objects", .{});
+                            fatal("rc files not supported directly by zig compiler", .{});
                         },
                         .zig => {
                             if (root_src_file) |other| {
@@ -3195,9 +3181,6 @@ fn buildOutputType(
             if (emit_bin == .yes)
                 break :b emit_bin.yes;
 
-            if (create_module.rc_source_files.items.len >= 1)
-                break :b create_module.rc_source_files.items[0].src_path;
-
             if (arg_mode == .run)
                 fatal("`zig run` expects at least one positional argument", .{});
 
@@ -3246,15 +3229,12 @@ fn buildOutputType(
             .resolved = null,
             .c_source_files_start = c_source_files_owner_index,
             .c_source_files_end = create_module.c_source_files.items.len,
-            .rc_source_files_start = rc_source_files_owner_index,
-            .rc_source_files_end = create_module.rc_source_files.items.len,
         });
         cssan.reset();
         mod_opts = .{};
         target_arch_os_abi = null;
         target_mcpu = null;
         c_source_files_owner_index = create_module.c_source_files.items.len;
-        rc_source_files_owner_index = create_module.rc_source_files.items.len;
     }
 
     if (!create_module.opts.have_zcu and create_module.opts.is_test) {
@@ -3264,12 +3244,6 @@ fn buildOutputType(
     if (c_source_files_owner_index != create_module.c_source_files.items.len) {
         fatal("C source file {q} has no parent module", .{
             create_module.c_source_files.items[c_source_files_owner_index].src_path,
-        });
-    }
-
-    if (rc_source_files_owner_index != create_module.rc_source_files.items.len) {
-        fatal("resource file {q} has no parent module", .{
-            create_module.rc_source_files.items[rc_source_files_owner_index].src_path,
         });
     }
 
@@ -3382,9 +3356,6 @@ fn buildOutputType(
         if (manifest_file != null) {
             fatal("manifest file is not allowed unless the target object format is coff (Windows/UEFI)", .{});
         }
-        if (create_module.rc_source_files.items.len != 0) {
-            fatal("rc files are not allowed unless the target object format is coff (Windows/UEFI)", .{});
-        }
         if (contains_res_file) {
             fatal("res files are not allowed unless the target object format is coff (Windows/UEFI)", .{});
         }
@@ -3393,7 +3364,6 @@ fn buildOutputType(
     if (create_module.resolved_options.output_mode == .Obj and target.ofmt == .coff) {
         const total_obj_count = create_module.c_source_files.items.len +
             @intFromBool(root_src_file != null) +
-            create_module.rc_source_files.items.len +
             link.countObjectInputs(create_module.link_inputs.items);
         if (total_obj_count > 1) {
             fatal("{s} does not support linking multiple objects into one", .{@tagName(target.ofmt)});
@@ -3659,7 +3629,6 @@ fn buildOutputType(
         .rpath_list = create_module.rpath_list.items,
         .symbol_wrap_set = symbol_wrap_set,
         .c_source_files = create_module.c_source_files.items,
-        .rc_source_files = create_module.rc_source_files.items,
         .manifest_file = manifest_file,
         .rc_includes = rc_includes,
         .mingw_unicode_entry_point = mingw_unicode_entry_point,
@@ -3872,7 +3841,6 @@ fn buildOutputType(
             // Skip passing `-ofmt`, we want the default for the target, not `.c` anymore.
 
             var prev_has_cflags = false;
-            var prev_has_rcflags = false;
             {
                 if (dirs.zig_lib.path) |zig_lib_path| {
                     try test_exec_args.appendSlice(arena, &.{ "-cflags", "-I", zig_lib_path, "--" });
@@ -3898,17 +3866,6 @@ fn buildOutputType(
                     if (c_source_file.ext) |ext| try test_exec_args.appendSlice(arena, &.{ "-x", ext.toLang() });
                     try test_exec_args.append(arena, c_source_file.src_path);
                     if (c_source_file.ext) |_| try test_exec_args.appendSlice(arena, &.{ "-x", "none" });
-                }
-                for (create_module.rc_source_files.items[mod.rc_source_files_start..mod.rc_source_files_end]) |rc_source_file| {
-                    const rcflags_len = rc_source_file.extra_flags.len;
-                    if (prev_has_rcflags or rcflags_len > 0) {
-                        try test_exec_args.ensureUnusedCapacity(arena, 1 + rcflags_len + 1);
-                        test_exec_args.appendAssumeCapacity("-rcflags");
-                        for (rc_source_file.extra_flags) |extra_flag| test_exec_args.appendAssumeCapacity(extra_flag);
-                        test_exec_args.appendAssumeCapacity("--");
-                    }
-                    prev_has_rcflags = rcflags_len > 0;
-                    try test_exec_args.append(arena, rc_source_file.src_path);
                 }
                 if (mod.target_arch_os_abi) |triple| try test_exec_args.appendSlice(arena, &.{ "-target", triple });
                 if (mod.target_mcpu) |mcpu| try test_exec_args.appendSlice(arena, &.{ "-mcpu", mcpu });
@@ -3983,7 +3940,6 @@ const CreateModule = struct {
     link_inputs: std.ArrayList(link.Input),
 
     c_source_files: std.ArrayList(Compilation.CSourceFile),
-    rc_source_files: std.ArrayList(Compilation.RcSourceFile),
 
     /// e.g. -m3dnow or -mno-outline-atomics. They correspond to std.Target llvm cpu feature names.
     /// This array is populated by zig cc frontend and then has to be converted to zig-style
@@ -4356,8 +4312,6 @@ fn createModule(
     cli_mod.resolved = mod;
 
     for (create_module.c_source_files.items[cli_mod.c_source_files_start..cli_mod.c_source_files_end]) |*item| item.owner = mod;
-
-    for (create_module.rc_source_files.items[cli_mod.rc_source_files_start..cli_mod.rc_source_files_end]) |*item| item.owner = mod;
 
     for (cli_mod.deps) |dep| {
         const dep_index = create_module.modules.getIndex(dep.value) orelse
@@ -5107,31 +5061,31 @@ const info_zen =
 
 const info_translate_c =
     \\
-    \\ C translation has moved to an (official) external package.
+    \\C translation has moved to an (official) external package.
     \\
-    \\ Explanation:
-    \\ https://ziglang.org/download/0.17.0/release-notes.html#C-Translation-Moving-to-External-Package
+    \\Explanation:
+    \\https://ziglang.org/download/0.17.0/release-notes.html#C-Translation-Moving-to-External-Package
     \\
-    \\ C translation package:
-    \\ https://codeberg.org/ziglang/translate-c
+    \\C translation package:
+    \\https://codeberg.org/ziglang/translate-c
     \\
-    \\ Please see the README.md for instructions on how to install and use the
-    \\ translate-c command line tool.
+    \\Please see the README.md for instructions on how to install and use the
+    \\translate-c command line tool.
     \\
 ;
 
 const info_rc =
     \\
-    \\ Windows resource compilation has moved to an external package.
+    \\Windows resource compilation has moved to an external package.
     \\
-    \\ Explanation:
-    \\ https://ziglang.org/download/0.17.0/release-notes.html#C-Translation-Moving-to-External-Package
+    \\Explanation:
+    \\https://ziglang.org/download/0.17.0/release-notes.html#C-Translation-Moving-to-External-Package
     \\
-    \\ External package:
-    \\ https://github.com/squeek502/resinator
+    \\External package:
+    \\https://github.com/squeek502/resinator
     \\
-    \\ Please see the README.md for instructions on how to install and use the
-    \\ resinator command line tool.
+    \\Please see the README.md for instructions on how to install and use the
+    \\resinator command line tool.
     \\
 ;
 
@@ -6004,7 +5958,6 @@ fn handleModArg(
     dynamic_linker: *?[]const u8,
     deps: *std.ArrayList(CliModule.Dep),
     c_source_files_owner_index: *usize,
-    rc_source_files_owner_index: *usize,
     cssan: *ClangSearchSanitizer,
 ) !void {
     const gop = try create_module.modules.getOrPut(arena, mod_name);
@@ -6055,8 +6008,6 @@ fn handleModArg(
         .resolved = null,
         .c_source_files_start = c_source_files_owner_index.*,
         .c_source_files_end = create_module.c_source_files.items.len,
-        .rc_source_files_start = rc_source_files_owner_index.*,
-        .rc_source_files_end = create_module.rc_source_files.items.len,
     };
     cssan.reset();
     mod_opts.* = .{};
@@ -6064,7 +6015,6 @@ fn handleModArg(
     target_mcpu.* = null;
     dynamic_linker.* = null;
     c_source_files_owner_index.* = create_module.c_source_files.items.len;
-    rc_source_files_owner_index.* = create_module.rc_source_files.items.len;
 }
 
 fn anyObjectLinkInputs(link_inputs: []const link.UnresolvedInput) bool {

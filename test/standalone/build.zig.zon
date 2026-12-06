@@ -102,9 +102,6 @@
         .load_dynamic_library = .{
             .path = "load_dynamic_library",
         },
-        .windows_resources = .{
-            .path = "windows_resources",
-        },
         .windows_entry_points = .{
             .path = "windows_entry_points",
         },

@@ -13,9 +13,6 @@ lib/std/crypto/codecs/asn1/der/testdata/** binary
 lib/std/tar/testdata/** binary
 lib/std/zip/testdata/** binary
 
-lib/compiler/aro/** linguist-vendored
-lib/compiler/resinator/** linguist-vendored
-lib/compiler/translate-c/** linguist-vendored
 lib/include/** linguist-vendored
 lib/libc/** linguist-vendored
 lib/libcxx/** linguist-vendored

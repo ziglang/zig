@@ -141,7 +141,6 @@ pub const Env = enum {
                 // Avoid dragging networking into zig2.c because it adds dependencies on some
                 // linker symbols that are annoying to satisfy while bootstrapping.
                 .network_listen,
-                .win32_resource,
                 => false,
             },
             .c_source => switch (feature) {
@@ -305,7 +304,6 @@ pub const Feature = enum {
     stdio_listen,
     network_listen,
     build_import_lib,
-    win32_resource,
     make_executable,
     make_writable,
     incremental,

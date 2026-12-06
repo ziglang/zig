@@ -100,11 +100,6 @@ native_system_include_paths: []const []const u8,
 force_undefined_symbols: std.array_hash_map.String(void),
 
 c_objects: std.ArrayList(*CObject) = .empty,
-win32_resources: if (dev.env.supports(.win32_resource)) std.ArrayList(*Win32Resource) else struct {
-    items: [0]*struct {},
-    pub const empty: @This() = .{ .items = .{} };
-    pub fn deinit(_: @This(), _: Allocator) void {}
-} = .empty,
 
 link_diags: link.Diags,
 link_queue: link.Queue = .empty,
@@ -127,30 +122,9 @@ queued_jobs: QueuedJobs,
 /// gets linked with the Compilation.
 c_object_work_queue: std.Deque(*CObject),
 
-/// These jobs are to invoke the RC compiler to create a compiled resource file (.res), which
-/// gets linked with the Compilation.
-win32_resource_work_queue: if (dev.env.supports(.win32_resource)) std.Deque(*Win32Resource) else struct {
-    pub const empty: @This() = .{};
-    pub fn ensureUnusedCapacity(_: @This(), _: Allocator, _: u0) error{}!void {}
-    pub fn popFront(_: @This()) ?noreturn {
-        return null;
-    }
-    pub fn deinit(_: @This(), _: Allocator) void {}
-},
-
 /// The ErrorMsg memory is owned by the `CObject`, using Compilation's general purpose allocator.
 /// This data is accessed by multiple threads and is protected by `mutex`.
 failed_c_objects: std.array_hash_map.Auto(*CObject, *CObject.Diag.Bundle) = .empty,
-
-/// The ErrorBundle memory is owned by the `Win32Resource`, using Compilation's general purpose allocator.
-/// This data is accessed by multiple threads and is protected by `mutex`.
-failed_win32_resources: if (dev.env.supports(.win32_resource)) std.array_hash_map.Auto(*Win32Resource, ErrorBundle) else struct {
-    pub fn values(_: @This()) [0]void {
-        return .{};
-    }
-    pub fn clearRetainingCapacity(_: @This()) void {}
-    pub fn deinit(_: @This(), _: Allocator) void {}
-} = .{},
 
 /// Miscellaneous things that can fail.
 misc_failures: std.array_hash_map.Auto(MiscTask, MiscError) = .empty,
@@ -175,7 +149,6 @@ alloc_failure_occurred: bool = false,
 last_update_was_cache_hit: bool = false,
 
 c_source_files: []const CSourceFile,
-rc_source_files: []const RcSourceFile,
 global_cc_argv: []const []const u8,
 cache_parent: *Cache,
 /// Populated when a sub-Compilation is created during the `update` of its parent.
@@ -826,13 +799,6 @@ pub const CSourceFile = struct {
     ext: ?FileExt = null,
 };
 
-/// For passing to resinator.
-pub const RcSourceFile = struct {
-    owner: *Module,
-    src_path: []const u8,
-    extra_flags: []const []const u8 = &.{},
-};
-
 pub const CObject = struct {
     /// Relative to cwd. Owned by arena.
     src: CSourceFile,
@@ -1147,53 +1113,6 @@ pub const CObject = struct {
     }
 };
 
-pub const Win32Resource = struct {
-    /// Relative to cwd. Owned by arena.
-    src: union(enum) {
-        rc: RcSourceFile,
-        manifest: []const u8,
-    },
-    status: union(enum) {
-        new,
-        success: struct {
-            /// The outputted result. Owned by gpa.
-            res_path: []u8,
-            /// This is a file system lock on the cache hash manifest representing this
-            /// object. It prevents other invocations of the Zig compiler from interfering
-            /// with this object until released.
-            lock: Cache.Lock,
-        },
-        /// There will be a corresponding ErrorMsg in Compilation.failed_win32_resources.
-        failure,
-        /// A transient failure happened when trying to compile the resource file; it may
-        /// succeed if we try again. There may be a corresponding ErrorMsg in
-        /// Compilation.failed_win32_resources. If there is not, the failure is out of memory.
-        failure_retryable,
-    },
-
-    /// Returns true if there was failure.
-    pub fn clearStatus(self: *Win32Resource, gpa: Allocator, io: Io) bool {
-        switch (self.status) {
-            .new => return false,
-            .failure, .failure_retryable => {
-                self.status = .new;
-                return true;
-            },
-            .success => |*success| {
-                gpa.free(success.res_path);
-                success.lock.release(io);
-                self.status = .new;
-                return false;
-            },
-        }
-    }
-
-    pub fn destroy(self: *Win32Resource, gpa: Allocator, io: Io) void {
-        _ = self.clearStatus(gpa, io);
-        gpa.destroy(self);
-    }
-};
-
 pub const MiscTask = enum {
     open_output,
     write_builtin_zig,
@@ -1485,7 +1404,6 @@ pub const CreateOptions = struct {
     rpath_list: []const []const u8 = &[0][]const u8{},
     symbol_wrap_set: std.array_hash_map.String(void) = .empty,
     c_source_files: []const CSourceFile = &.{},
-    rc_source_files: []const RcSourceFile = &.{},
     manifest_file: ?[]const u8 = null,
     rc_includes: std.zig.RcIncludes = .any,
     link_inputs: []const link.Input = &.{},
@@ -2129,9 +2047,7 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
             .config = options.config,
             .dirs = options.dirs,
             .c_object_work_queue = .empty,
-            .win32_resource_work_queue = .empty,
             .c_source_files = options.c_source_files,
-            .rc_source_files = options.rc_source_files,
             .cache_parent = cache,
             .self_exe_path = options.self_exe_path,
             .libc_include_dir_list = libc_dirs.libc_include_dir_list,
@@ -2368,35 +2284,6 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
         comp.c_objects.appendAssumeCapacity(c_object);
     }
 
-    // Add a `Win32Resource` for each `rc_source_files` and one for `manifest_file`.
-    const win32_resource_count =
-        options.rc_source_files.len + @intFromBool(options.manifest_file != null);
-    if (win32_resource_count > 0) {
-        dev.check(.win32_resource);
-        try comp.win32_resources.ensureTotalCapacity(gpa, win32_resource_count);
-        for (options.rc_source_files) |rc_source_file| {
-            const win32_resource = try gpa.create(Win32Resource);
-            errdefer gpa.destroy(win32_resource);
-
-            win32_resource.* = .{
-                .status = .{ .new = {} },
-                .src = .{ .rc = rc_source_file },
-            };
-            comp.win32_resources.appendAssumeCapacity(win32_resource);
-        }
-
-        if (options.manifest_file) |manifest_path| {
-            const win32_resource = try gpa.create(Win32Resource);
-            errdefer gpa.destroy(win32_resource);
-
-            win32_resource.* = .{
-                .status = .{ .new = {} },
-                .src = .{ .manifest = manifest_path },
-            };
-            comp.win32_resources.appendAssumeCapacity(win32_resource);
-        }
-    }
-
     if (comp.emit_bin != null) {
         if (!comp.skip_linker_dependencies) {
             // If we need to build libc for the target, add work items for it.
@@ -2562,7 +2449,6 @@ pub fn destroy(comp: *Compilation) void {
     comp.cache_use.deinit(io);
 
     comp.c_object_work_queue.deinit(gpa);
-    comp.win32_resource_work_queue.deinit(gpa);
 
     for (comp.windows_libs.keys()) |windows_lib| gpa.free(windows_lib);
     comp.windows_libs.deinit(gpa);
@@ -2611,16 +2497,6 @@ pub fn destroy(comp: *Compilation) void {
         bundle.destroy(gpa);
     }
     comp.failed_c_objects.deinit(gpa);
-
-    for (comp.win32_resources.items) |win32_resource| {
-        win32_resource.destroy(gpa, io);
-    }
-    comp.win32_resources.deinit(gpa);
-
-    for (comp.failed_win32_resources.values()) |*bundle| {
-        bundle.deinit(gpa);
-    }
-    comp.failed_win32_resources.deinit(gpa);
 
     if (comp.time_report) |*tr| tr.deinit(gpa);
 
@@ -2748,8 +2624,6 @@ fn reset(comp: *Compilation, arena: std.mem.Allocator) Allocator.Error!void {
     }
     for (comp.failed_c_objects.values()) |bundle| bundle.destroy(comp.gpa);
     comp.failed_c_objects.clearRetainingCapacity();
-    for (comp.failed_win32_resources.values()) |*bundle| bundle.deinit(comp.gpa);
-    comp.failed_win32_resources.clearRetainingCapacity();
 }
 
 fn cleanupAfterUpdate(comp: *Compilation, tmp_dir_rand_int: u64) void {
@@ -2951,19 +2825,6 @@ pub fn update(comp: *Compilation, main_progress_node: std.Progress.Node) UpdateE
             path.root_dir.path orelse ".",
             path.sub_path,
         }));
-    }
-
-    // For compiling Win32 resources, we rely on the cache hash system to avoid duplicating work.
-    // Add a Job for each Win32 resource file.
-    try comp.win32_resource_work_queue.ensureUnusedCapacity(gpa, comp.win32_resources.items.len);
-    for (comp.win32_resources.items) |win32_resource| {
-        comp.win32_resource_work_queue.pushBackAssumeCapacity(win32_resource);
-        switch (win32_resource.src) {
-            .rc => |f| {
-                try comp.appendFileSystemInput(try .fromUnresolved(arena, &comp.dirs, &.{f.src_path}));
-            },
-            .manifest => {},
-        }
     }
 
     if (comp.zcu) |zcu| {
@@ -3458,18 +3319,6 @@ fn addNonIncrementalStuffToCacheManifest(comp: *Compilation, man: *Cache.Manifes
         man.hash.addListOfBytes(c_object.src.extra_flags);
     }
 
-    for (comp.win32_resources.items) |win32_resource| {
-        switch (win32_resource.src) {
-            .rc => |rc_src| {
-                _ = try man.addInputPath(.initCwd(rc_src.src_path), .{});
-                man.hash.addListOfBytes(rc_src.extra_flags);
-            },
-            .manifest => |manifest_path| {
-                _ = try man.addInputPath(.initCwd(manifest_path), .{});
-            },
-        }
-    }
-
     man.hash.add(comp.config.use_llvm);
     man.hash.add(comp.config.use_lib_llvm);
     man.hash.add(comp.config.use_lld);
@@ -3925,10 +3774,6 @@ pub fn getAllErrorsAlloc(comp: *Compilation) Allocator.Error!ErrorBundle {
 
     for (comp.failed_c_objects.values()) |diag_bundle| {
         try diag_bundle.addToErrorBundle(io, &bundle);
-    }
-
-    for (comp.failed_win32_resources.values()) |error_bundle| {
-        try bundle.addBundleAsRoots(error_bundle);
     }
 
     for (comp.link_diags.lld.items) |lld_error| {
@@ -4704,12 +4549,6 @@ fn dispatchPrelinkWork(comp: *Compilation, main_progress_node: std.Progress.Node
         });
     }
 
-    while (comp.win32_resource_work_queue.popFront()) |win32_resource| {
-        prelink_group.async(io, workerUpdateWin32Resource, .{
-            comp, win32_resource, main_progress_node,
-        });
-    }
-
     while (comp.windows_libs_num_done < comp.windows_libs.count()) {
         prelink_group.async(io, buildMingwImportLib, .{
             comp,
@@ -5079,14 +4918,6 @@ pub fn obtainCObjectCacheManifest(
     return man;
 }
 
-pub fn obtainWin32ResourceCacheManifest(comp: *const Compilation) Cache.Manifest {
-    var man = comp.cache_parent.obtain();
-
-    man.hash.add(comp.rc_includes);
-
-    return man;
-}
-
 fn workerUpdateCObject(
     comp: *Compilation,
     c_object: *CObject,
@@ -5101,23 +4932,6 @@ fn workerUpdateCObject(
         },
         error.Canceled => |e| return e,
         error.AlreadyReported => return,
-    };
-}
-
-fn workerUpdateWin32Resource(
-    comp: *Compilation,
-    win32_resource: *Win32Resource,
-    progress_node: std.Progress.Node,
-) void {
-    comp.updateWin32Resource(win32_resource, progress_node) catch |err| switch (err) {
-        error.AlreadyReported => return,
-        else => {
-            comp.reportRetryableWin32ResourceError(win32_resource, err) catch |oom| switch (oom) {
-                // Swallowing this error is OK because it's implied to be OOM when
-                // there is a missing failed_win32_resources error message.
-                error.OutOfMemory => {},
-            };
-        },
     };
 }
 
@@ -5350,39 +5164,6 @@ fn buildLibZigC(comp: *Compilation, prog_node: std.Progress.Node) void {
         error.AlreadyReported => return,
         else => comp.lockAndSetMiscFailure(.libzigc, "unable to build libzigc: {s}", .{@errorName(err)}),
     };
-}
-
-fn reportRetryableWin32ResourceError(
-    comp: *Compilation,
-    win32_resource: *Win32Resource,
-    err: anyerror,
-) error{OutOfMemory}!void {
-    const io = comp.io;
-
-    win32_resource.status = .failure_retryable;
-
-    var bundle: ErrorBundle.Wip = try .init(comp.gpa);
-    errdefer bundle.deinit();
-    try bundle.addRootErrorMessage(.{
-        .msg = try bundle.printString("{s}", .{@errorName(err)}),
-        .src_loc = try bundle.addSourceLocation(.{
-            .src_path = try bundle.addString(switch (win32_resource.src) {
-                .rc => |rc_src| rc_src.src_path,
-                .manifest => |manifest_src| manifest_src,
-            }),
-            .line = 0,
-            .column = 0,
-            .span_start = 0,
-            .span_main = 0,
-            .span_end = 0,
-        }),
-    });
-    const finished_bundle = try bundle.toOwnedBundle("");
-    {
-        comp.mutex.lockUncancelable(io);
-        defer comp.mutex.unlock(io);
-        try comp.failed_win32_resources.putNoClobber(comp.gpa, win32_resource, finished_bundle);
-    }
 }
 
 fn updateCObject(
@@ -5833,362 +5614,6 @@ fn updateCObject(
     };
 
     try comp.queuePrelinkTasks(&.{.{ .load_object = c_object.status.success.object_path }});
-}
-
-fn updateWin32Resource(comp: *Compilation, win32_resource: *Win32Resource, win32_resource_prog_node: std.Progress.Node) !void {
-    if (!std.process.can_spawn) {
-        return comp.failWin32Resource(win32_resource, "{s} does not support spawning a child process", .{@tagName(builtin.os.tag)});
-    }
-
-    const self_exe_path = comp.self_exe_path orelse
-        return comp.failWin32Resource(win32_resource, "unable to find self exe path", .{});
-
-    const tracy_trace = trace(@src());
-    defer tracy_trace.end();
-
-    const src_path = switch (win32_resource.src) {
-        .rc => |rc_src| rc_src.src_path,
-        .manifest => |src_path| src_path,
-    };
-    const src_basename = fs.path.basename(src_path);
-
-    log.debug("updating win32 resource: {s}", .{src_path});
-
-    const io = comp.io;
-
-    var arena_allocator = std.heap.ArenaAllocator.init(comp.gpa);
-    defer arena_allocator.deinit();
-    const arena = arena_allocator.allocator();
-
-    if (win32_resource.clearStatus(comp.gpa, io)) {
-        // There was previous failure.
-        comp.mutex.lockUncancelable(io);
-        defer comp.mutex.unlock(io);
-        // If the failure was OOM, there will not be an entry here, so we do
-        // not assert discard.
-        _ = comp.failed_win32_resources.swapRemove(win32_resource);
-    }
-
-    const child_progress_node = win32_resource_prog_node.start(src_basename, 0);
-    defer child_progress_node.end();
-
-    var man = comp.obtainWin32ResourceCacheManifest();
-    defer man.deinit();
-
-    // For .manifest files, we ultimately just want to generate a .res with
-    // the XML data as a RT_MANIFEST resource. This means we can skip preprocessing,
-    // include paths, CLI options, etc.
-    if (win32_resource.src == .manifest) {
-        _ = try man.addInputPath(.initCwd(src_path), .{});
-
-        const rc_basename = try arena.print("{s}.rc", .{src_basename});
-        const res_basename = try arena.print("{s}.res", .{src_basename});
-
-        var diag: Cache.Manifest.CheckDiagnostic = undefined;
-        const status = man.check(&diag, child_progress_node) catch |err| switch (err) {
-            error.OutOfMemory, error.Canceled => |e| return e,
-            error.CacheCheckFailed => return comp.failWin32Resource(win32_resource, "checking cache failed: {f}", .{
-                diag.fmt(&man),
-            }),
-        };
-        log.debug("win32 resource cache {f}", .{status.fmt(&man)});
-        const digest = if (status == .hit) man.hitDigestHex() else miss: {
-            // The digest only depends on the .manifest file, so we can
-            // get the digest now and write the .res directly to the cache
-            const digest = man.missDigestHex();
-
-            const o_sub_path = try fs.path.join(arena, &.{ "o", &digest });
-            var o_dir = try comp.dirs.local_cache.handle.createDirPathOpen(io, o_sub_path, .{});
-            defer o_dir.close(io);
-
-            const in_rc_path = try comp.dirs.local_cache.join(comp.gpa, &.{
-                o_sub_path, rc_basename,
-            });
-            const out_res_path = try comp.dirs.local_cache.join(comp.gpa, &.{
-                o_sub_path, res_basename,
-            });
-
-            // In .rc files, a " within a quoted string is escaped as ""
-            const fmtRcEscape = struct {
-                fn formatRcEscape(bytes: []const u8, writer: *Writer) Writer.Error!void {
-                    for (bytes) |byte| switch (byte) {
-                        '"' => try writer.writeAll("\"\""),
-                        '\\' => try writer.writeAll("\\\\"),
-                        else => try writer.writeByte(byte),
-                    };
-                }
-
-                pub fn fmtRcEscape(bytes: []const u8) std.fmt.Alt([]const u8, formatRcEscape) {
-                    return .{ .data = bytes };
-                }
-            }.fmtRcEscape;
-
-            // https://learn.microsoft.com/en-us/windows/win32/sbscs/using-side-by-side-assemblies-as-a-resource
-            // WinUser.h defines:
-            // CREATEPROCESS_MANIFEST_RESOURCE_ID to 1, which is the default
-            // ISOLATIONAWARE_MANIFEST_RESOURCE_ID to 2, which must be used for .dlls
-            const resource_id: u32 = if (comp.config.output_mode == .Lib and comp.config.link_mode == .dynamic) 2 else 1;
-
-            // 24 is RT_MANIFEST
-            const resource_type = 24;
-
-            const input = try arena.print("{d} {d} \"{f}\"", .{
-                resource_id, resource_type, fmtRcEscape(src_path),
-            });
-
-            try o_dir.writeFile(io, .{ .sub_path = rc_basename, .data = input });
-
-            var argv: std.ArrayList([]const u8) = .empty;
-            defer argv.deinit(comp.gpa);
-
-            try argv.appendSlice(comp.gpa, &.{
-                self_exe_path,
-                "rc",
-                "--zig-integration",
-                "/:target",
-                @tagName(comp.getTarget().cpu.arch),
-                "/:no-preprocess",
-                "/x", // ignore INCLUDE environment variable
-                "/c65001", // UTF-8 codepage
-                "/:auto-includes",
-                "none",
-            });
-            try argv.appendSlice(comp.gpa, &.{ "--", in_rc_path, out_res_path });
-
-            try spawnZigRc(comp, win32_resource, arena, argv.items, child_progress_node);
-
-            break :miss digest;
-        };
-
-        if (man.have_exclusive_lock) {
-            man.finalize() catch |err|
-                log.warn("failed to write cache manifest when compiling {q}: {t}", .{ src_path, err });
-        }
-
-        win32_resource.status = .{
-            .success = .{
-                .res_path = try comp.dirs.local_cache.join(comp.gpa, &.{
-                    "o", &digest, res_basename,
-                }),
-                .lock = man.toOwnedLock(),
-            },
-        };
-        return;
-    }
-
-    // We now know that we're compiling an .rc file
-    const rc_src = win32_resource.src.rc;
-
-    _ = try man.addInputPath(.initCwd(rc_src.src_path), .{});
-    man.hash.addListOfBytes(rc_src.extra_flags);
-
-    const rc_basename_noext = src_basename[0 .. src_basename.len - fs.path.extension(src_basename).len];
-
-    var diagnostic: Cache.Manifest.CheckDiagnostic = undefined;
-    const status = man.check(&diagnostic, child_progress_node) catch |err| switch (err) {
-        error.OutOfMemory, error.Canceled => |e| return e,
-        error.CacheCheckFailed => return comp.failWin32Resource(win32_resource, "checking cache failed: {f}", .{
-            diagnostic.fmt(&man),
-        }),
-    };
-    log.debug("win32 resource cache {f}", .{status.fmt(&man)});
-    const digest = if (status == .hit) man.hitDigestHex() else miss: {
-        var zig_cache_tmp_dir = try comp.dirs.local_cache.handle.createDirPathOpen(io, "tmp", .{});
-        defer zig_cache_tmp_dir.close(io);
-
-        const res_filename = try arena.print("{s}.res", .{rc_basename_noext});
-
-        // We can't know the digest until we do the compilation,
-        // so we need a temporary filename.
-        const out_res_path = try comp.tmpFilePath(arena, res_filename);
-
-        var argv: std.ArrayList([]const u8) = .empty;
-        defer argv.deinit(comp.gpa);
-
-        const depfile_filename = try arena.print("{s}.d.json", .{rc_basename_noext});
-        const out_dep_path = try comp.tmpFilePath(arena, depfile_filename);
-        try argv.appendSlice(comp.gpa, &.{
-            self_exe_path,
-            "rc",
-            "--zig-integration",
-            "/:target",
-            @tagName(comp.getTarget().cpu.arch),
-            "/:depfile",
-            out_dep_path,
-            "/:depfile-fmt",
-            "json",
-            "/x", // ignore INCLUDE environment variable
-            "/:auto-includes",
-            @tagName(comp.rc_includes),
-        });
-        // While these defines are not normally present when calling rc.exe directly,
-        // them being defined matches the behavior of how MSVC calls rc.exe which is the more
-        // relevant behavior in this case.
-        switch (rc_src.owner.optimize_mode) {
-            .debug, .safe => {},
-            .fast, .small => try argv.append(comp.gpa, "-DNDEBUG"),
-        }
-        try argv.appendSlice(comp.gpa, rc_src.extra_flags);
-        try argv.appendSlice(comp.gpa, &.{ "--", rc_src.src_path, out_res_path });
-
-        try spawnZigRc(comp, win32_resource, arena, argv.items, child_progress_node);
-
-        // Read depfile and update cache manifest
-        {
-            const dep_basename = fs.path.basename(out_dep_path);
-            const dep_file_contents = try zig_cache_tmp_dir.readFileAlloc(io, dep_basename, arena, .limited(50 * 1024 * 1024));
-            defer arena.free(dep_file_contents);
-
-            const value = try std.json.parseFromSliceLeaky(std.json.Value, arena, dep_file_contents, .{});
-            if (value != .array) {
-                return comp.failWin32Resource(win32_resource, "depfile from zig rc has unexpected format", .{});
-            }
-
-            for (value.array.items) |element| {
-                if (element != .string) {
-                    return comp.failWin32Resource(win32_resource, "depfile from zig rc has unexpected format", .{});
-                }
-                const dep_file_path = element.string;
-                try man.addDiscoveredPath(.{ .discovered_path = .{ .unresolved = .initCwd(dep_file_path) } });
-                switch (comp.cache_use) {
-                    .whole => |whole| if (whole.cache_manifest) |whole_cache_manifest| {
-                        try whole.cache_manifest_mutex.lock(io);
-                        defer whole.cache_manifest_mutex.unlock(io);
-                        try whole_cache_manifest.addDiscoveredPath(.{
-                            .discovered_path = .{ .unresolved = .initCwd(dep_file_path) },
-                        });
-                    },
-                    .incremental, .none => {},
-                }
-            }
-        }
-
-        // Rename into place.
-        const digest = man.missDigestHex();
-        const o_sub_path = try fs.path.join(arena, &[_][]const u8{ "o", &digest });
-        var o_dir = try comp.dirs.local_cache.handle.createDirPathOpen(io, o_sub_path, .{});
-        defer o_dir.close(io);
-        const tmp_basename = fs.path.basename(out_res_path);
-        try Io.Dir.rename(zig_cache_tmp_dir, tmp_basename, o_dir, res_filename, io);
-        break :miss digest;
-    };
-
-    if (man.have_exclusive_lock) {
-        // Write the updated manifest. This is a no-op if the manifest is not dirty. Note that it is
-        // possible we had a hit and the manifest is dirty, for example if the file mtime changed but
-        // the contents were the same, we hit the cache but the manifest is dirty and we need to update
-        // it to prevent doing a full file content comparison the next time around.
-        man.finalize() catch |err| {
-            log.warn("failed to write cache manifest when compiling {q}: {t}", .{ rc_src.src_path, err });
-        };
-    }
-
-    const res_basename = try arena.print("{s}.res", .{rc_basename_noext});
-
-    win32_resource.status = .{
-        .success = .{
-            .res_path = try comp.dirs.local_cache.join(comp.gpa, &[_][]const u8{
-                "o", &digest, res_basename,
-            }),
-            .lock = man.toOwnedLock(),
-        },
-    };
-}
-
-fn spawnZigRc(
-    comp: *Compilation,
-    win32_resource: *Win32Resource,
-    arena: Allocator,
-    argv: []const []const u8,
-    child_progress_node: std.Progress.Node,
-) !void {
-    const io = comp.io;
-    const gpa = comp.gpa;
-    var node_name: std.ArrayList(u8) = .empty;
-    defer node_name.deinit(arena);
-
-    var child = std.process.spawn(io, .{
-        .argv = argv,
-        .stdin = .ignore,
-        .stdout = .pipe,
-        .stderr = .pipe,
-        .progress_node = child_progress_node,
-    }) catch |err| return comp.failWin32Resource(win32_resource, "unable to spawn {s} rc: {t}", .{
-        argv[0], err,
-    });
-    defer child.kill(io);
-
-    var multi_reader_buffer: Io.File.MultiReader.Buffer(2) = undefined;
-    var multi_reader: Io.File.MultiReader = undefined;
-    multi_reader.init(gpa, io, multi_reader_buffer.toStreams(), &.{ child.stdout.?, child.stderr.? });
-    defer multi_reader.deinit();
-
-    const stdout = multi_reader.reader(0);
-
-    var eos_err: error{EndOfStream}!void = {};
-
-    var client: std.zig.Client = .{
-        .in = stdout,
-        .out = undefined,
-    };
-
-    while (true) {
-        const header = client.receiveMessageWithMultiReader(&multi_reader, .none) catch |err| switch (err) {
-            error.Timeout => unreachable,
-            error.EndOfStream => |e| {
-                if (client.in.bufferedLen() == 0) break;
-                // Better to report the crash with stderr below, but we set
-                // this in case the child exits successfully while violating
-                // this protocol.
-                eos_err = e;
-                break;
-            },
-            else => |e| return e,
-        };
-        const body = client.in.take(header.bytes_len) catch unreachable;
-
-        switch (header.tag) {
-            // We expect exactly one ErrorBundle, and if any error_bundle header is
-            // sent then it's a fatal error.
-            .error_bundle => {
-                const error_bundle = try std.zig.Server.allocErrorBundle(gpa, body);
-                return comp.failWin32ResourceWithOwnedBundle(win32_resource, error_bundle);
-            },
-            else => {}, // ignore other messages
-        }
-    }
-
-    try multi_reader.fillRemaining(.none);
-
-    // Just in case there's a failure that didn't send an ErrorBundle (e.g. an error return trace)
-    const term = child.wait(io) catch |err| {
-        return comp.failWin32Resource(win32_resource, "unable to wait for {s} rc: {t}", .{ argv[0], err });
-    };
-
-    const stderr = multi_reader.reader(1).buffered();
-
-    switch (term) {
-        .exited => |code| {
-            if (code != 0) {
-                log.err("zig rc failed with stderr:\n{s}", .{stderr});
-                return comp.failWin32Resource(win32_resource, "zig rc exited with code {d}", .{code});
-            }
-        },
-        .signal => |sig| {
-            log.err("zig rc signaled {t} with stderr:\n{s}", .{ sig, stderr });
-            return comp.failWin32Resource(win32_resource, "zig rc terminated unexpectedly", .{});
-        },
-        .stopped => |sig| {
-            log.err("zig rc stopped {t} with stderr:\n{s}", .{ sig, stderr });
-            return comp.failWin32Resource(win32_resource, "zig rc terminated unexpectedly", .{});
-        },
-        .unknown => {
-            log.err("zig rc terminated with stderr:\n{s}", .{stderr});
-            return comp.failWin32Resource(win32_resource, "zig rc terminated unexpectedly", .{});
-        },
-    }
-
-    try eos_err;
 }
 
 pub fn tmpFilePath(comp: Compilation, ally: Allocator, suffix: []const u8) error{OutOfMemory}![]const u8 {
@@ -6912,44 +6337,6 @@ fn failCObjWithOwnedDiagBundle(
         comp.failed_c_objects.putAssumeCapacityNoClobber(c_object, diag_bundle);
     }
     c_object.status = .failure;
-    return error.AlreadyReported;
-}
-
-fn failWin32Resource(comp: *Compilation, win32_resource: *Win32Resource, comptime format: []const u8, args: anytype) error{ OutOfMemory, AlreadyReported } {
-    @branchHint(.cold);
-    var bundle: ErrorBundle.Wip = try .init(comp.gpa);
-    errdefer bundle.deinit();
-    try bundle.addRootErrorMessage(.{
-        .msg = try bundle.printString(format, args),
-        .src_loc = try bundle.addSourceLocation(.{
-            .src_path = try bundle.addString(switch (win32_resource.src) {
-                .rc => |rc_src| rc_src.src_path,
-                .manifest => |manifest_src| manifest_src,
-            }),
-            .line = 0,
-            .column = 0,
-            .span_start = 0,
-            .span_main = 0,
-            .span_end = 0,
-        }),
-    });
-    const finished_bundle = try bundle.toOwnedBundle("");
-    return comp.failWin32ResourceWithOwnedBundle(win32_resource, finished_bundle);
-}
-
-fn failWin32ResourceWithOwnedBundle(
-    comp: *Compilation,
-    win32_resource: *Win32Resource,
-    err_bundle: ErrorBundle,
-) error{ OutOfMemory, AlreadyReported } {
-    @branchHint(.cold);
-    {
-        const io = comp.io;
-        comp.mutex.lockUncancelable(io);
-        defer comp.mutex.unlock(io);
-        try comp.failed_win32_resources.putNoClobber(comp.gpa, win32_resource, err_bundle);
-    }
-    win32_resource.status = .failure;
     return error.AlreadyReported;
 }
 
