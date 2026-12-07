@@ -24,23 +24,23 @@
 const exp_f128 = @This();
 
 const std = @import("std");
-const math = std.math;
+const float = std.math.float;
 
 pub fn exp(x: f128) f128 {
-    if (!math.isFinite(x)) {
-        if (math.isNan(x)) {
-            if (math.isSignalNan(x)) math.raiseInvalid();
-            return math.nan(f128);
+    if (!float.isFinite(x)) {
+        if (float.isNan(x)) {
+            if (float.isSignalNan(x)) float.raiseInvalid();
+            return float.nan(f128);
         }
-        return if (math.signbit(x)) 0 else x;
+        return if (float.signbit(x)) 0 else x;
     }
     if (@abs(x) > 12000) {
-        if (math.signbit(x)) {
-            math.raiseUnderflow();
+        if (float.signbit(x)) {
+            float.raiseUnderflow();
             return 0;
         } else {
-            math.raiseOverflow();
-            return math.inf(f128);
+            float.raiseOverflow();
+            return float.inf(f128);
         }
     }
 
@@ -92,23 +92,23 @@ fn expPoly(r_hi: f128, r_lo: f128) f128 {
 
 /// Computes 2^x
 pub fn exp2(x: f128) f128 {
-    if (!math.isFinite(x)) {
-        if (math.isNan(x)) {
-            if (math.isSignalNan(x)) math.raiseInvalid();
-            return math.nan(f128);
+    if (!float.isFinite(x)) {
+        if (float.isNan(x)) {
+            if (float.isSignalNan(x)) float.raiseInvalid();
+            return float.nan(f128);
         }
-        return if (math.signbit(x)) 0 else x;
+        return if (float.signbit(x)) 0 else x;
     }
     if (@abs(x) > 17000) {
-        if (math.signbit(x)) {
-            math.raiseUnderflow();
+        if (float.signbit(x)) {
+            float.raiseUnderflow();
             return 0;
         } else {
-            math.raiseOverflow();
-            return math.inf(f128);
+            float.raiseOverflow();
+            return float.inf(f128);
         }
     }
-    if (@abs(x) < 0x1p-114 * math.log2e)
+    if (@abs(x) < 0x1p-114 * std.math.log2e)
         return 1 + x;
 
     return proc1(cfg_2, x);
@@ -201,7 +201,7 @@ fn expFinalize(pr: f128, j: usize, m: i32) f128 {
 
     const x = sj_hi + (sj_lo + sj * pr);
 
-    return math.ldexp(x, m);
+    return std.math.ldexp(x, m);
 }
 
 const expect = std.testing.expect;
@@ -210,12 +210,12 @@ const expectEqual = std.testing.expectEqual;
 test "expq() special" {
     try expectEqual(exp(0.0), 1.0);
     try expectEqual(exp(-0.0), 1.0);
-    try expectEqual(exp(1.0), math.e);
-    try expectEqual(exp(math.ln2), 2.0);
-    try expect(math.isPositiveInf(exp(math.inf(f128))));
-    try expect(math.isPositiveZero(exp(-math.inf(f128))));
-    try expect(math.isNan(exp(math.nan(f128))));
-    try expect(math.isNan(exp(math.snan(f128))));
+    try expectEqual(exp(1.0), std.math.e);
+    try expectEqual(exp(std.math.ln2), 2.0);
+    try expect(float.isPositiveInf(exp(float.inf(f128))));
+    try expect(float.isPositiveZero(exp(-float.inf(f128))));
+    try expect(float.isNan(exp(float.nan(f128))));
+    try expect(float.isNan(exp(float.snan(f128))));
 }
 
 test "expq() sanity" {
@@ -245,8 +245,8 @@ test "expq() boundary" {
     // largest value before the result is infinite
     try expectEqual(exp(0x1.62e42fefa39ef35793c7673007e5p13), 0x1.ffffffffffffffffffffffffc4a8p16383);
     // first value that gives inf
-    try expect(math.isPositiveInf(exp(0x1.62e42fefa39ef35793c7673007e6p13)));
-    try expect(math.isPositiveInf(exp(math.floatMax(f128))));
+    try expect(float.isPositiveInf(exp(0x1.62e42fefa39ef35793c7673007e6p13)));
+    try expect(float.isPositiveInf(exp(float.max(f128))));
     try expectEqual(exp(0x1p-16494), 1.0);
     try expectEqual(exp(-0x1p-16494), 1.0);
     try expectEqual(exp(0x1p-16382), 1.0);
@@ -262,16 +262,16 @@ test "exp2q() special" {
     try expectEqual(exp2(-0.0), 1.0);
     try expectEqual(exp2(1.0), 2.0);
     try expectEqual(exp2(-1.0), 0.5);
-    try expectEqual(exp2(math.inf(f128)), math.inf(f128));
-    try expect(math.isPositiveZero(exp2(-math.inf(f128))));
-    try expect(math.isNan(exp2(math.nan(f128))));
-    try expect(math.isNan(exp2(math.snan(f128))));
+    try expectEqual(exp2(float.inf(f128)), float.inf(f128));
+    try expect(float.isPositiveZero(exp2(-float.inf(f128))));
+    try expect(float.isNan(exp2(float.nan(f128))));
+    try expect(float.isNan(exp2(float.snan(f128))));
 }
 
 test "exp2q() boundary" {
     try expectEqual(exp2(0x1.ffffffffffffffffffffffffffffp13), 0x1.ffffffffffffffffffffffffd3a3p16383);
-    try expect(math.isPositiveInf(exp2(0x1p14)));
-    try expect(math.isPositiveInf(exp2(math.floatMax(f128))));
+    try expect(float.isPositiveInf(exp2(0x1p14)));
+    try expect(float.isPositiveInf(exp2(float.max(f128))));
     try expectEqual(exp2(-0x1.01bcp14), 0);
     try expectEqual(exp2(-0x1.01bbffffffffffffffffffffffffp14), 0x1p-16494);
     try expectEqual(exp2(-0x1.fff0000000000000000000000001p13), 0x1.ffffffffffffffffffffffffd3a4p-16383);

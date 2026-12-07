@@ -1,66 +1,170 @@
 const builtin = @import("builtin");
 const std = @import("std.zig");
-const float = @import("math/float.zig");
 const assert = std.debug.assert;
 const mem = std.mem;
 const testing = std.testing;
 const Alignment = std.mem.Alignment;
 
+pub const float = @import("math/float.zig");
+pub const big = @import("math/big.zig");
+
+pub const complex = @import("math/complex.zig");
+pub const Complex = complex.Complex;
+
+pub const frexp = @import("math/frexp.zig").frexp;
+pub const Frexp = @import("math/frexp.zig").Frexp;
+
+pub const Modf = @import("math/modf.zig").Modf;
+pub const modf = @import("math/modf.zig").modf;
+
+pub const acos = @import("math/acos.zig").acos;
+pub const acosh = @import("math/acosh.zig").acosh;
+pub const asin = @import("math/asin.zig").asin;
+pub const asinh = @import("math/asinh.zig").asinh;
+pub const atan = @import("math/atan.zig").atan;
+pub const atan2 = @import("math/atan2.zig").atan2;
+pub const atanh = @import("math/atanh.zig").atanh;
+pub const cbrt = @import("math/cbrt.zig").cbrt;
+pub const cosh = @import("math/cosh.zig").cosh;
+pub const expm1 = @import("math/expm1.zig").expm1;
+pub const gamma = @import("math/gamma.zig").gamma;
+pub const gcd = @import("math/gcd.zig").gcd;
+pub const hypot = @import("math/hypot.zig").hypot;
+pub const ilogb = @import("math/ilogb.zig").ilogb;
+pub const lcm = @import("math/lcm.zig").lcm;
+pub const ldexp = @import("math/ldexp.zig").ldexp;
+pub const lgamma = @import("math/gamma.zig").lgamma;
+pub const log1p = @import("math/log1p.zig").log1p;
+pub const pow = @import("math/pow.zig").pow;
+pub const powi = @import("math/powi.zig").powi;
+pub const sinh = @import("math/sinh.zig").sinh;
+pub const tanh = @import("math/tanh.zig").tanh;
+
 /// Euler's number (e)
 pub const e = 2.71828182845904523536028747135266249775724709369995;
-
 /// Archimedes' constant (π)
 pub const pi = 3.14159265358979323846264338327950288419716939937510;
-
 /// Phi or Golden ratio constant (Φ) = (1 + sqrt(5))/2
 pub const phi = 1.6180339887498948482045868343656381177203091798057628621;
-
 /// Circle constant (τ)
 pub const tau = 2 * pi;
 
-/// log2(e)
-pub const log2e = 1.442695040888963407359924681001892137;
+/// Deprecated
+pub const log2e = @log2(e);
+/// Deprecated
+pub const log10e = @log10(e);
+/// Deprecated
+pub const ln2 = @log(2.0);
+/// Deprecated
+pub const ln10 = @log(10.0);
+/// Deprecated
+pub const two_sqrtpi = 2.0 / @sqrt(pi);
+/// Deprecated
+pub const sqrt2 = @sqrt(2.0);
+/// Deprecated
+pub const sqrt1_2 = 1.0 / @sqrt(2.0);
+/// Deprecated, users are encouraged to make their own wrapper types for degrees/radians.
+pub const rad_per_deg = pi / 180.0;
+/// Deprecated, users are encouraged to make their own wrapper types for degrees/radians.
+pub const deg_per_rad = 180.0 / pi;
 
-/// log10(e)
-pub const log10e = 0.434294481903251827651128918916605082;
-
-/// ln(2)
-pub const ln2 = 0.693147180559945309417232121458176568;
-
-/// ln(10)
-pub const ln10 = 2.302585092994045684017991454684364208;
-
-/// 2/sqrt(π)
-pub const two_sqrtpi = 1.128379167095512573896158903121545172;
-
-/// sqrt(2)
-pub const sqrt2 = 1.414213562373095048801688724209698079;
-
-/// 1/sqrt(2)
-pub const sqrt1_2 = 0.707106781186547524400844362104849039;
-
-/// pi/180.0
-pub const rad_per_deg = 0.0174532925199432957692369076848861271344287188854172545609719144;
-
-/// 180.0/pi
-pub const deg_per_rad = 57.295779513082320876798154814105170332405472466564321549160243861;
-
-pub const Sign = enum(u1) { positive, negative };
-pub const FloatRepr = float.FloatRepr;
-pub const floatExponentBits = float.floatExponentBits;
-pub const floatMantissaBits = float.floatMantissaBits;
-pub const floatFractionalBits = float.floatFractionalBits;
-pub const floatExponentMin = float.floatExponentMin;
-pub const floatExponentMax = float.floatExponentMax;
-pub const floatTrueMin = float.floatTrueMin;
-pub const floatMin = float.floatMin;
-pub const floatMax = float.floatMax;
-pub const floatEps = float.floatEps;
-pub const floatEpsAt = float.floatEpsAt;
-pub const inf = float.inf;
-pub const long_double = float.long_double;
-pub const nan = float.nan;
+/// Deprecated
+pub const FloatRepr = float.Repr;
+/// Deprecated
+pub const floatExponentBits = float.exponentBits;
+/// Deprecated
+pub const floatMantissaBits = float.mantissaBits;
+/// Deprecated
+pub const floatFractionalBits = float.fractionalBits;
+/// Deprecated
+pub const floatExponentMin = float.exponentMin;
+/// Deprecated
+pub const floatExponentMax = float.exponentMax;
+/// Deprecated
+pub const floatTrueMin = float.trueMin;
+/// Deprecated
+pub const floatMin = float.min;
+/// Deprecated
+pub const floatMax = float.max;
+/// Deprecated
+pub const floatEps = float.epsilon;
+/// Deprecated
+pub const floatEpsAt = float.epsilonAt;
+/// Deprecated
+pub const isNan = float.isNan;
+/// Deprecated
+pub const isSignalNan = float.isSignalNan;
+/// Deprecated
+pub const isInf = float.isInf;
+/// Deprecated
+pub const isPositiveInf = float.isPositiveInf;
+/// Deprecated
+pub const isNegativeInf = float.isNegativeInf;
+/// Deprecated
+pub const isFinite = float.isFinite;
+/// Deprecated
+pub const isPositiveZero = float.isPositiveZero;
+/// Deprecated
+pub const isNegativeZero = float.isNegativeZero;
+/// Deprecated
+pub const isNormal = float.isNormal;
+/// Deprecated
+pub const F80 = float.F80;
+/// Deprecated
+pub const scalbn = float.scalbn;
+/// Deprecated
+pub const Sign = float.Sign;
+/// Deprecated
 pub const snan = float.snan;
+
+/// Returns a value representing infinite for the provided `Type`.
+///
+/// If `Type` has no infinite representation, a compile error occurs.
+pub inline fn inf(comptime Type: type) Type {
+    return switch (Type) {
+        else => float.inf(Type),
+        comptime_float => float.inf(f128),
+    };
+}
+
+test inf {
+    const inf_u16: u16 = 0x7C00;
+    const inf_u32: u32 = 0x7F800000;
+    const inf_u64: u64 = 0x7FF0000000000000;
+    const inf_u80: u80 = 0x7FFF8000000000000000;
+    const inf_u128: u128 = 0x7FFF0000000000000000000000000000;
+    try testing.expectEqual(inf_u16, @as(u16, @bitCast(inf(f16))));
+    try testing.expectEqual(inf_u32, @as(u32, @bitCast(inf(f32))));
+    try testing.expectEqual(inf_u64, @as(u64, @bitCast(inf(f64))));
+    try testing.expectEqual(inf_u80, @as(u80, @bitCast(inf(f80))));
+    try testing.expectEqual(inf_u128, @as(u128, @bitCast(inf(f128))));
+}
+
+/// Returns a value representing the concept of "invalid".
+///
+/// If `Type` has no "invalid" representation, a compile error occurs.
+///
+/// For floating-point types, this constructs a quiet NaN representation. "Quiet" means that it does
+/// not trap when used.
+pub inline fn nan(comptime Type: type) Type {
+    return switch (Type) {
+        else => float.nan(Type),
+        comptime_float => float.nan(f128),
+    };
+}
+
+test nan {
+    const qnan_u16: u16 = 0x7E00;
+    const qnan_u32: u32 = 0x7FC00000;
+    const qnan_u64: u64 = 0x7FF8000000000000;
+    const qnan_u80: u80 = 0x7FFFC000000000000000;
+    const qnan_u128: u128 = 0x7FFF8000000000000000000000000000;
+    try testing.expectEqual(qnan_u16, @as(u16, @bitCast(nan(f16))));
+    try testing.expectEqual(qnan_u32, @as(u32, @bitCast(nan(f32))));
+    try testing.expectEqual(qnan_u64, @as(u64, @bitCast(nan(f64))));
+    try testing.expectEqual(qnan_u80, @as(u80, @bitCast(nan(f80))));
+    try testing.expectEqual(qnan_u128, @as(u128, @bitCast(nan(f128))));
+}
 
 /// Performs an approximate comparison of two floating point values `x` and `y`.
 /// Returns true if the absolute difference between them is less or equal than
@@ -68,7 +172,7 @@ pub const snan = float.snan;
 ///
 /// The `tolerance` parameter is the absolute tolerance used when determining if
 /// the two numbers are close enough; a good value for this parameter is a small
-/// multiple of `floatEps(T)`.
+/// multiple of `float.epsilon(T)`.
 ///
 /// Note that this function is recommended for comparing small numbers
 /// around zero; using `approxEqRel` is suggested otherwise.
@@ -95,7 +199,7 @@ pub fn approxEqAbs(comptime T: type, x: T, y: T, tolerance: T) bool {
 ///
 /// The `tolerance` parameter is the relative tolerance used when determining if
 /// the two numbers are close enough; a good value for this parameter is usually
-/// `sqrt(floatEps(T))`, meaning that the two numbers are considered equal if at
+/// `sqrt(float.epsilon(T))`, meaning that the two numbers are considered equal if at
 /// least half of the digits are equal.
 ///
 /// Note that for comparisons of small numbers around zero this function won't
@@ -118,7 +222,7 @@ pub fn approxEqRel(comptime T: type, x: T, y: T, tolerance: T) bool {
 
 test approxEqAbs {
     inline for ([_]type{ f16, f32, f64, f128 }) |T| {
-        const eps_value = comptime floatEps(T);
+        const eps_value = comptime float.epsilon(T);
         const min_value = comptime floatMin(T);
 
         try testing.expect(approxEqAbs(T, 0.0, 0.0, eps_value));
@@ -148,7 +252,7 @@ test approxEqAbs {
 
 test approxEqRel {
     inline for ([_]type{ f16, f32, f64, f128 }) |T| {
-        const eps_value = comptime floatEps(T);
+        const eps_value = comptime float.epsilon(T);
         const sqrt_eps_value = comptime sqrt(eps_value);
         const nan_value = comptime nan(T);
         const inf_value = comptime inf(T);
@@ -176,72 +280,6 @@ test approxEqRel {
         try testing.expect(!approxEqRel(comptime_float, 1.0, 0.0, sqrt_eps_value));
     }
 }
-
-pub fn raiseInvalid() void {
-    // Raise INVALID fpu exception
-}
-
-pub fn raiseUnderflow() void {
-    // Raise UNDERFLOW fpu exception
-}
-
-pub fn raiseOverflow() void {
-    // Raise OVERFLOW fpu exception
-}
-
-pub fn raiseInexact() void {
-    // Raise INEXACT fpu exception
-}
-
-pub fn raiseDivByZero() void {
-    // Raise INEXACT fpu exception
-}
-
-pub const isNan = @import("math/isnan.zig").isNan;
-pub const isSignalNan = @import("math/isnan.zig").isSignalNan;
-pub const frexp = @import("math/frexp.zig").frexp;
-pub const Frexp = @import("math/frexp.zig").Frexp;
-pub const modf = @import("math/modf.zig").modf;
-pub const Modf = @import("math/modf.zig").Modf;
-pub const copysign = @import("math/copysign.zig").copysign;
-pub const isFinite = @import("math/isfinite.zig").isFinite;
-pub const isInf = @import("math/isinf.zig").isInf;
-pub const isPositiveInf = @import("math/isinf.zig").isPositiveInf;
-pub const isNegativeInf = @import("math/isinf.zig").isNegativeInf;
-pub const isPositiveZero = @import("math/iszero.zig").isPositiveZero;
-pub const isNegativeZero = @import("math/iszero.zig").isNegativeZero;
-pub const isNormal = @import("math/isnormal.zig").isNormal;
-pub const nextAfter = @import("math/nextafter.zig").nextAfter;
-pub const signbit = @import("math/signbit.zig").signbit;
-pub const scalbn = @import("math/scalbn.zig").scalbn;
-pub const ldexp = @import("math/ldexp.zig").ldexp;
-pub const pow = @import("math/pow.zig").pow;
-pub const powi = @import("math/powi.zig").powi;
-pub const sqrt = @import("math/sqrt.zig").sqrt;
-pub const cbrt = @import("math/cbrt.zig").cbrt;
-pub const acos = @import("math/acos.zig").acos;
-pub const asin = @import("math/asin.zig").asin;
-pub const atan = @import("math/atan.zig").atan;
-pub const atan2 = @import("math/atan2.zig").atan2;
-pub const hypot = @import("math/hypot.zig").hypot;
-pub const expm1 = @import("math/expm1.zig").expm1;
-pub const ilogb = @import("math/ilogb.zig").ilogb;
-pub const log = @import("math/log.zig").log;
-pub const log2 = @import("math/log2.zig").log2;
-pub const log10 = @import("math/log10.zig").log10;
-pub const log10_int = @import("math/log10.zig").log10_int;
-pub const log_int = @import("math/log_int.zig").log_int;
-pub const log1p = @import("math/log1p.zig").log1p;
-pub const asinh = @import("math/asinh.zig").asinh;
-pub const acosh = @import("math/acosh.zig").acosh;
-pub const atanh = @import("math/atanh.zig").atanh;
-pub const sinh = @import("math/sinh.zig").sinh;
-pub const cosh = @import("math/cosh.zig").cosh;
-pub const tanh = @import("math/tanh.zig").tanh;
-pub const gcd = @import("math/gcd.zig").gcd;
-pub const lcm = @import("math/lcm.zig").lcm;
-pub const gamma = @import("math/gamma.zig").gamma;
-pub const lgamma = @import("math/gamma.zig").lgamma;
 
 /// Sine trigonometric function on a floating point number.
 /// Uses a dedicated hardware instruction when available.
@@ -340,74 +378,6 @@ pub inline fn exp(value: anytype) @TypeOf(value) {
 /// This is the same as calling the builtin @exp2
 pub inline fn exp2(value: anytype) @TypeOf(value) {
     return @exp2(value);
-}
-
-pub const complex = @import("math/complex.zig");
-pub const Complex = complex.Complex;
-
-pub const big = @import("math/big.zig");
-
-test {
-    _ = floatExponentBits;
-    _ = floatMantissaBits;
-    _ = floatFractionalBits;
-    _ = floatExponentMin;
-    _ = floatExponentMax;
-    _ = floatTrueMin;
-    _ = floatMin;
-    _ = floatMax;
-    _ = floatEps;
-    _ = inf;
-    _ = nan;
-    _ = snan;
-    _ = isNan;
-    _ = isSignalNan;
-    _ = frexp;
-    _ = Frexp;
-    _ = modf;
-    _ = Modf;
-    _ = copysign;
-    _ = isFinite;
-    _ = isInf;
-    _ = isPositiveInf;
-    _ = isNegativeInf;
-    _ = isNormal;
-    _ = nextAfter;
-    _ = signbit;
-    _ = scalbn;
-    _ = ldexp;
-    _ = pow;
-    _ = powi;
-    _ = sqrt;
-    _ = cbrt;
-    _ = acos;
-    _ = asin;
-    _ = atan;
-    _ = atan2;
-    _ = hypot;
-    _ = expm1;
-    _ = ilogb;
-    _ = log;
-    _ = log2;
-    _ = log10;
-    _ = log10_int;
-    _ = log_int;
-    _ = log1p;
-    _ = asinh;
-    _ = acosh;
-    _ = atanh;
-    _ = sinh;
-    _ = cosh;
-    _ = tanh;
-    _ = gcd;
-    _ = lcm;
-    _ = gamma;
-    _ = lgamma;
-
-    _ = complex;
-    _ = Complex;
-
-    _ = big;
 }
 
 /// Given two types, returns the smallest one which is capable of holding the
@@ -537,23 +507,23 @@ pub fn clamp(val: anytype, lower: anytype, upper: anytype) @TypeOf(val, lower, u
 }
 test clamp {
     // Within range
-    try testing.expect(std.math.clamp(@as(i32, -1), @as(i32, -4), @as(i32, 7)) == -1);
+    try testing.expect(clamp(@as(i32, -1), @as(i32, -4), @as(i32, 7)) == -1);
     // Below
-    try testing.expect(std.math.clamp(@as(i32, -5), @as(i32, -4), @as(i32, 7)) == -4);
+    try testing.expect(clamp(@as(i32, -5), @as(i32, -4), @as(i32, 7)) == -4);
     // Above
-    try testing.expect(std.math.clamp(@as(i32, 8), @as(i32, -4), @as(i32, 7)) == 7);
+    try testing.expect(clamp(@as(i32, 8), @as(i32, -4), @as(i32, 7)) == 7);
 
     // Floating point
-    try testing.expect(std.math.clamp(@as(f32, 1.1), @as(f32, 0.0), @as(f32, 1.0)) == 1.0);
-    try testing.expect(std.math.clamp(@as(f32, -127.5), @as(f32, -200), @as(f32, -100)) == -127.5);
+    try testing.expect(clamp(@as(f32, 1.1), @as(f32, 0.0), @as(f32, 1.0)) == 1.0);
+    try testing.expect(clamp(@as(f32, -127.5), @as(f32, -200), @as(f32, -100)) == -127.5);
 
     // Vector
-    try testing.expect(@reduce(.And, std.math.clamp(@as(@Vector(3, f32), .{ 1.4, 15.23, 28.3 }), @as(@Vector(3, f32), .{ 9.8, 13.2, 15.6 }), @as(@Vector(3, f32), .{ 15.2, 22.8, 26.3 })) == @as(@Vector(3, f32), .{ 9.8, 15.23, 26.3 })));
+    try testing.expect(@reduce(.And, clamp(@as(@Vector(3, f32), .{ 1.4, 15.23, 28.3 }), @as(@Vector(3, f32), .{ 9.8, 13.2, 15.6 }), @as(@Vector(3, f32), .{ 15.2, 22.8, 26.3 })) == @as(@Vector(3, f32), .{ 9.8, 15.23, 26.3 })));
 
     // Mix of comptime and non-comptime
     var i: i32 = 1;
     _ = &i;
-    try testing.expect(std.math.clamp(i, 0, 1) == 1);
+    try testing.expect(clamp(i, 0, 1) == 1);
 }
 
 /// Returns the product of a and b. Returns an error on overflow.
@@ -1211,7 +1181,7 @@ pub fn ceilPowerOfTwoPromote(comptime T: type, value: T) @Int(@typeInfo(T).int.s
     comptime assert(@typeInfo(T).int.signedness == .unsigned);
     assert(value != 0);
     const PromotedType = @Int(@typeInfo(T).int.signedness, @typeInfo(T).int.bits + 1);
-    const ShiftType = std.math.Log2Int(PromotedType);
+    const ShiftType = Log2Int(PromotedType);
     return @as(PromotedType, 1) << @as(ShiftType, @intCast(@typeInfo(T).int.bits - @clz(value - 1)));
 }
 
@@ -1744,24 +1714,6 @@ pub fn comptimeMod(num: anytype, comptime denom: comptime_int) IntFittingRange(0
     return @as(IntFittingRange(0, denom - 1), @intCast(@mod(num, denom)));
 }
 
-pub const F80 = struct {
-    fraction: u64,
-    exp: u16,
-
-    pub fn toFloat(self: F80) f80 {
-        const int = (@as(u80, self.exp) << 64) | self.fraction;
-        return @as(f80, @bitCast(int));
-    }
-
-    pub fn fromFloat(x: f80) F80 {
-        const int = @as(u80, @bitCast(x));
-        return .{
-            .fraction = @as(u64, @truncate(int)),
-            .exp = @as(u16, @truncate(int >> 64)),
-        };
-    }
-};
-
 fn SignOf(T: type) type {
     return switch (@typeInfo(T)) {
         .comptime_int, .comptime_float => comptime_int,
@@ -1900,4 +1852,659 @@ test signExtend {
 
     try testing.expectEqual(5, signExtend(i32, @as(i8, 5)));
     try testing.expectEqual(-123, signExtend(i16, @as(i8, -123)));
+}
+
+/// Returns a value with the magnitude of `magnitude` and the sign of `sign_to_copy`.
+///
+/// TODO sign_to_copy should also be anytype
+pub fn copysign(magnitude: anytype, sign_to_copy: @TypeOf(magnitude)) @TypeOf(magnitude) {
+    const T = @TypeOf(magnitude);
+    const TBits = @Int(.unsigned, @typeInfo(T).float.bits);
+    const sign_bit_mask = @as(TBits, 1) << (@bitSizeOf(T) - 1);
+    const mag = @as(TBits, @bitCast(magnitude)) & ~sign_bit_mask;
+    const sgn = @as(TBits, @bitCast(sign_to_copy)) & sign_bit_mask;
+    return @as(T, @bitCast(mag | sgn));
+}
+
+test copysign {
+    inline for ([_]type{ f16, f32, f64, f80, f128 }) |T| {
+        try testing.expect(copysign(@as(T, 1.0), @as(T, 1.0)) == 1.0);
+        try testing.expect(copysign(@as(T, 2.0), @as(T, -2.0)) == -2.0);
+        try testing.expect(copysign(@as(T, -3.0), @as(T, 3.0)) == 3.0);
+        try testing.expect(copysign(@as(T, -4.0), @as(T, -4.0)) == -4.0);
+        try testing.expect(copysign(@as(T, 5.0), @as(T, -500.0)) == -5.0);
+        try testing.expect(copysign(inf(T), @as(T, -0.0)) == -inf(T));
+        try testing.expect(copysign(@as(T, 6.0), -nan(T)) == -6.0);
+    }
+}
+
+/// Returns the logarithm of x for the provided base.
+pub fn log(comptime T: type, base: T, x: T) T {
+    if (base == 2) {
+        return log2(x);
+    } else if (base == 10) {
+        return log10(x);
+    } else if ((@typeInfo(T) == .float or @typeInfo(T) == .comptime_float) and base == e) {
+        return @log(x);
+    }
+
+    const float_base = lossyCast(f64, base);
+    switch (@typeInfo(T)) {
+        .comptime_float => {
+            return @as(comptime_float, @log(@as(f64, x)) / @log(float_base));
+        },
+
+        .comptime_int => {
+            return @as(comptime_int, log_int(comptime_int, base, x));
+        },
+
+        .int => |IntType| switch (IntType.signedness) {
+            .signed => @compileError("log not implemented for signed integers"),
+            .unsigned => return @as(T, log_int(T, base, x)),
+        },
+
+        .float => {
+            switch (T) {
+                f32 => return @as(f32, @floatCast(@log(@as(f64, x)) / @log(float_base))),
+                f64 => return @log(x) / @log(float_base),
+                else => @compileError("log not implemented for " ++ @typeName(T)),
+            }
+        },
+
+        else => {
+            @compileError("log expects integer or float, found '" ++ @typeName(T) ++ "'");
+        },
+    }
+}
+
+test "log integer" {
+    try testing.expect(log(u8, 2, 0x1) == 0);
+    try testing.expect(log(u8, 2, 0x2) == 1);
+    try testing.expect(log(u16, 2, 0x72) == 6);
+    try testing.expect(log(u32, 2, 0xFFFFFF) == 23);
+    try testing.expect(log(u64, 2, 0x7FF0123456789ABC) == 62);
+}
+
+test "log float" {
+    const epsilon = 0.000001;
+
+    try testing.expect(approxEqAbs(f32, log(f32, 6, 0.23947), -0.797723, epsilon));
+    try testing.expect(approxEqAbs(f32, log(f32, 89, 0.23947), -0.318432, epsilon));
+    try testing.expect(approxEqAbs(f64, log(f64, 123897, 12389216414), 1.981724596, epsilon));
+}
+
+test "log float_special" {
+    try testing.expect(log(f32, 2, 0.2301974) == log2(@as(f32, 0.2301974)));
+    try testing.expect(log(f32, 10, 0.2301974) == log10(@as(f32, 0.2301974)));
+
+    try testing.expect(log(f64, 2, 213.23019799993) == log2(@as(f64, 213.23019799993)));
+    try testing.expect(log(f64, 10, 213.23019799993) == log10(@as(f64, 213.23019799993)));
+}
+
+/// Returns the base-2 logarithm of x.
+///
+/// Special Cases:
+///  - log2(+inf)  = +inf
+///  - log2(0)     = -inf
+///  - log2(x)     = nan if x < 0
+///  - log2(nan)   = nan
+pub fn log2(x: anytype) @TypeOf(x) {
+    const T = @TypeOf(x);
+    return switch (@typeInfo(T)) {
+        .comptime_float, .float => @log2(x),
+        .comptime_int => comptime {
+            std.debug.assert(x > 0);
+            var x_shifted = x;
+            // First, calculate floorPowerOfTwo(x)
+            var shift_amt = 1;
+            while (x_shifted >> (shift_amt << 1) != 0) shift_amt <<= 1;
+
+            // Answer is in the range [shift_amt, 2 * shift_amt - 1]
+            // We can find it in O(log(N)) using binary search.
+            var result = 0;
+            while (shift_amt != 0) : (shift_amt >>= 1) {
+                if (x_shifted >> shift_amt != 0) {
+                    x_shifted >>= shift_amt;
+                    result += shift_amt;
+                }
+            }
+            return result;
+        },
+        .int => |int_info| log2_int(switch (int_info.signedness) {
+            .signed => @Int(.unsigned, int_info.bits -| 1),
+            .unsigned => T,
+        }, @intCast(x)),
+        else => @compileError("log2 not implemented for " ++ @typeName(T)),
+    };
+}
+
+test log2 {
+    // https://github.com/ziglang/zig/issues/13703
+    if (builtin.cpu.arch == .aarch64 and builtin.os.tag == .windows) return error.SkipZigTest;
+
+    try testing.expect(log2(@as(f32, 0.2)) == @log2(0.2));
+    try testing.expect(log2(@as(f64, 0.2)) == @log2(0.2));
+    comptime {
+        try testing.expect(log2(1) == 0);
+        try testing.expect(log2(15) == 3);
+        try testing.expect(log2(16) == 4);
+        try testing.expect(log2(1 << 4073) == 4073);
+    }
+}
+
+/// Returns the square root of x.
+///
+/// Special Cases:
+///  - sqrt(+inf)  = +inf
+///  - sqrt(+-0)   = +-0
+///  - sqrt(x)     = nan if x < 0
+///  - sqrt(nan)   = nan
+///
+/// TODO all this logic should be implemented directly in the @sqrt builtin function.
+pub fn sqrt(x: anytype) Sqrt(@TypeOf(x)) {
+    const T = @TypeOf(x);
+    switch (@typeInfo(T)) {
+        .float, .comptime_float => return @sqrt(x),
+        .comptime_int => comptime {
+            if (x > maxInt(u128)) {
+                @compileError("sqrt not implemented for comptime_int greater than 128 bits");
+            }
+            if (x < 0) {
+                @compileError("sqrt on negative number");
+            }
+            return @as(T, sqrt_int(u128, x));
+        },
+        .int => |IntType| switch (IntType.signedness) {
+            .signed => @compileError("sqrt not implemented for signed integers"),
+            .unsigned => return sqrt_int(T, x),
+        },
+        else => @compileError("sqrt not implemented for " ++ @typeName(T)),
+    }
+}
+
+fn sqrt_int(comptime T: type, value: T) Sqrt(T) {
+    if (@typeInfo(T).int.bits <= 2) {
+        return if (value == 0) 0 else 1; // shortcut for small number of bits to simplify general case
+    } else {
+        const bits = @typeInfo(T).int.bits;
+        const max = maxInt(T);
+        const minustwo = (@as(T, 2) ^ max) + 1; // unsigned int cannot represent -2
+        var op = value;
+        var res: T = 0;
+        var one: T = 1 << ((bits - 1) & minustwo); // highest power of four that fits into T
+
+        // "one" starts at the highest power of four <= than the argument.
+        while (one > op) {
+            one >>= 2;
+        }
+
+        while (one != 0) {
+            const c = op >= res + one;
+            if (c) op -= res + one;
+            res >>= 1;
+            if (c) res += one;
+            one >>= 2;
+        }
+
+        return @as(Sqrt(T), @intCast(res));
+    }
+}
+
+test sqrt_int {
+    try testing.expect(sqrt_int(u32, 3) == 1);
+    try testing.expect(sqrt_int(u32, 4) == 2);
+    try testing.expect(sqrt_int(u32, 5) == 2);
+    try testing.expect(sqrt_int(u32, 8) == 2);
+    try testing.expect(sqrt_int(u32, 9) == 3);
+    try testing.expect(sqrt_int(u32, 10) == 3);
+
+    try testing.expect(sqrt_int(u0, 0) == 0);
+    try testing.expect(sqrt_int(u1, 1) == 1);
+    try testing.expect(sqrt_int(u2, 3) == 1);
+    try testing.expect(sqrt_int(u3, 4) == 2);
+    try testing.expect(sqrt_int(u4, 8) == 2);
+    try testing.expect(sqrt_int(u4, 9) == 3);
+}
+
+/// Returns the return type `sqrt` will return given an operand of type `T`.
+pub fn Sqrt(comptime T: type) type {
+    return switch (@typeInfo(T)) {
+        .int => |int| @Int(.unsigned, (int.bits + 1) / 2),
+        else => T,
+    };
+}
+
+/// Returns the next representable value after `x` in the direction of `y`.
+///
+/// Special cases:
+///
+/// - If `x == y`, `y` is returned.
+/// - For floats, if either `x` or `y` is a NaN, a NaN is returned.
+/// - For floats, if `x == 0.0` and `@abs(y) > 0.0`, the smallest subnormal number with the sign of
+///   `y` is returned.
+///
+pub fn nextAfter(comptime T: type, x: T, y: T) T {
+    return switch (@typeInfo(T)) {
+        .int, .comptime_int => nextAfterInt(T, x, y),
+        .float => float.nextAfter(T, x, y),
+        else => @compileError("expected int or non-comptime float, found '" ++ @typeName(T) ++ "'"),
+    };
+}
+
+fn nextAfterInt(comptime T: type, x: T, y: T) T {
+    comptime assert(@typeInfo(T) == .int or @typeInfo(T) == .comptime_int);
+    return if (@typeInfo(T) == .int and @bitSizeOf(T) < 2)
+        // Special case for `u0`, `i1`, and `u1`.
+        y
+    else if (y > x)
+        x + 1
+    else if (y < x)
+        x - 1
+    else
+        y;
+}
+
+test "int" {
+    try testing.expect(nextAfter(u0, 0, 0) == 0);
+    try testing.expect(nextAfter(i1, 0, 0) == 0);
+    try testing.expect(nextAfter(i1, 0, -1) == -1);
+    try testing.expect(nextAfter(i1, -1, -1) == -1);
+    try testing.expect(nextAfter(i1, -1, 0) == 0);
+    try testing.expect(nextAfter(u1, 0, 0) == 0);
+    try testing.expect(nextAfter(u1, 0, 1) == 1);
+    try testing.expect(nextAfter(u1, 1, 1) == 1);
+    try testing.expect(nextAfter(u1, 1, 0) == 0);
+    inline for (.{ i8, i16, i32, i64, i128, i333 }) |T| {
+        try testing.expect(nextAfter(T, 3, 7) == 4);
+        try testing.expect(nextAfter(T, 3, -7) == 2);
+        try testing.expect(nextAfter(T, -3, -7) == -4);
+        try testing.expect(nextAfter(T, -3, 7) == -2);
+        try testing.expect(nextAfter(T, 5, 5) == 5);
+        try testing.expect(nextAfter(T, -5, -5) == -5);
+        try testing.expect(nextAfter(T, 0, 0) == 0);
+        try testing.expect(nextAfter(T, minInt(T), minInt(T)) == minInt(T));
+        try testing.expect(nextAfter(T, maxInt(T), maxInt(T)) == maxInt(T));
+    }
+    inline for (.{ u8, u16, u32, u64, u128, u333 }) |T| {
+        try testing.expect(nextAfter(T, 3, 7) == 4);
+        try testing.expect(nextAfter(T, 7, 3) == 6);
+        try testing.expect(nextAfter(T, 5, 5) == 5);
+        try testing.expect(nextAfter(T, 0, 0) == 0);
+        try testing.expect(nextAfter(T, minInt(T), minInt(T)) == minInt(T));
+        try testing.expect(nextAfter(T, maxInt(T), maxInt(T)) == maxInt(T));
+    }
+    comptime {
+        try testing.expect(nextAfter(comptime_int, 3, 7) == 4);
+        try testing.expect(nextAfter(comptime_int, 3, -7) == 2);
+        try testing.expect(nextAfter(comptime_int, -3, -7) == -4);
+        try testing.expect(nextAfter(comptime_int, -3, 7) == -2);
+        try testing.expect(nextAfter(comptime_int, 5, 5) == 5);
+        try testing.expect(nextAfter(comptime_int, -5, -5) == -5);
+        try testing.expect(nextAfter(comptime_int, 0, 0) == 0);
+        try testing.expect(nextAfter(comptime_int, maxInt(u512), maxInt(u512)) == maxInt(u512));
+    }
+}
+
+/// Returns the base-10 logarithm of x.
+///
+/// Special Cases:
+///  - log10(+inf)  = +inf
+///  - log10(0)     = -inf
+///  - log10(x)     = nan if x < 0
+///  - log10(nan)   = nan
+pub fn log10(x: anytype) @TypeOf(x) {
+    const T = @TypeOf(x);
+    switch (@typeInfo(T)) {
+        .comptime_float => {
+            return @as(comptime_float, @log10(x));
+        },
+        .float => return @log10(x),
+        .comptime_int => {
+            const Int = @Int(
+                if (x < 0) .signed else .unsigned,
+                // We let log10_int check if x is 0, for a nicer error message.
+                @max(16, if (x == 0) 0 else 1 + log2(x)),
+            );
+            return @as(comptime_int, log10_int(@as(Int, x)));
+        },
+        .int => |IntType| switch (IntType.signedness) {
+            .signed => @compileError("log10 not implemented for signed integers"),
+            .unsigned => return log10_int(x),
+        },
+        else => @compileError("log10 not implemented for " ++ @typeName(T)),
+    }
+}
+
+/// Return the log base 10 of integer value x, rounding down to the nearest integer.
+///
+/// TODO make @log builtin support integers directly
+pub fn log10_int(x: anytype) Log2Int(@TypeOf(x)) {
+    // Based on Rust, which is licensed under the MIT license.
+    // https://github.com/rust-lang/rust/blob/f63ccaf25f74151a5d8ce057904cd944074b01d2/LICENSE-MIT
+    //
+    // https://github.com/rust-lang/rust/blob/f63ccaf25f74151a5d8ce057904cd944074b01d2/library/core/src/num/int_log10.rs
+    const T = @TypeOf(x);
+    const OutT = Log2Int(T);
+    if (@typeInfo(T) != .int or @typeInfo(T).int.signedness != .unsigned)
+        @compileError("log10_int requires an unsigned integer, found " ++ @typeName(T));
+
+    std.debug.assert(x != 0);
+
+    const bit_size = @typeInfo(T).int.bits;
+
+    if (bit_size <= 8) {
+        return @as(OutT, @intCast(log10_int_u8(x)));
+    } else if (bit_size <= 16) {
+        return @as(OutT, @intCast(less_than_5(x)));
+    }
+
+    var val = x;
+    var l: u32 = 0;
+
+    inline for (0..11) |i| {
+        const num_digits = (1 << (11 - i)) * 5;
+        // Unnecessary branches should be removed by the compiler
+        if (bit_size > num_digits * @log2(10.0) and val >= pow10(num_digits)) {
+            val /= pow10(num_digits);
+            l += num_digits;
+        }
+    }
+
+    if (val >= pow10(5)) {
+        val /= pow10(5);
+        l += 5;
+    }
+
+    return @as(OutT, @intCast(l + less_than_5(@as(u32, @intCast(val)))));
+}
+
+fn pow10(comptime y: comptime_int) comptime_int {
+    if (y == 0) return 1;
+
+    var squaring = 0;
+    var s = 1;
+
+    while (s <= y) : (s <<= 1) {
+        squaring += 1;
+    }
+
+    squaring -= 1;
+
+    var result = 10;
+
+    for (0..squaring) |_| {
+        result *= result;
+    }
+
+    const rest_exp = y - (1 << squaring);
+
+    return result * pow10(rest_exp);
+}
+
+inline fn log10_int_u8(x: u8) u32 {
+    // For better performance, avoid branches by assembling the solution
+    // in the bits above the low 8 bits.
+
+    // Adding c1 to val gives 10 in the top bits for val < 10, 11 for val >= 10
+    const C1: u32 = 0b11_00000000 - 10; // 758
+    // Adding c2 to val gives 01 in the top bits for val < 100, 10 for val >= 100
+    const C2: u32 = 0b10_00000000 - 100; // 412
+
+    // Value of top bits:
+    //            +c1  +c2  1&2
+    //     0..=9   10   01   00 = 0
+    //   10..=99   11   01   01 = 1
+    // 100..=255   11   10   10 = 2
+    return ((x + C1) & (x + C2)) >> 8;
+}
+
+inline fn less_than_5(x: u32) u32 {
+    // Similar to log10u8, when adding one of these constants to val,
+    // we get two possible bit patterns above the low 17 bits,
+    // depending on whether val is below or above the threshold.
+    const C1: u32 = 0b011_00000000000000000 - 10; // 393206
+    const C2: u32 = 0b100_00000000000000000 - 100; // 524188
+    const C3: u32 = 0b111_00000000000000000 - 1000; // 916504
+    const C4: u32 = 0b100_00000000000000000 - 10000; // 514288
+
+    // Value of top bits:
+    //                +c1  +c2  1&2  +c3  +c4  3&4   ^
+    //         0..=9  010  011  010  110  011  010  000 = 0
+    //       10..=99  011  011  011  110  011  010  001 = 1
+    //     100..=999  011  100  000  110  011  010  010 = 2
+    //   1000..=9999  011  100  000  111  011  011  011 = 3
+    // 10000..=99999  011  100  000  111  100  100  100 = 4
+    return (((x + C1) & (x + C2)) ^ ((x + C3) & (x + C4))) >> 17;
+}
+
+test log10_int {
+    inline for (
+        .{ u8, u16, u32, u64, u128, u256, u512 },
+        .{ 2, 4, 9, 19, 38, 77, 154 },
+    ) |T, max_exponent| {
+        for (0..max_exponent + 1) |exponent_usize| {
+            const exponent: Log2Int(T) = @intCast(exponent_usize);
+            const power_of_ten = try powi(T, 10, exponent);
+
+            if (exponent > 0) {
+                try testing.expectEqual(exponent - 1, log10_int(power_of_ten - 9));
+                try testing.expectEqual(exponent - 1, log10_int(power_of_ten - 1));
+            }
+            try testing.expectEqual(exponent, log10_int(power_of_ten));
+            try testing.expectEqual(exponent, log10_int(power_of_ten + 1));
+            try testing.expectEqual(exponent, log10_int(power_of_ten + 8));
+        }
+        try testing.expectEqual(max_exponent, log10_int(@as(T, maxInt(T))));
+    }
+}
+
+test "log10 with comptime types" {
+    try testing.expectEqual(0, log10(2));
+    try testing.expectEqual(2.0, log10(100.0));
+    try testing.expectEqual(2, log10(123));
+    try testing.expectEqual(3.0, log10(1000.0));
+}
+
+/// Returns the logarithm of `x` for the provided `base`, rounding down to the nearest integer.
+/// Asserts that `base > 1` and `x > 0`.
+///
+/// TODO implement this in @log builtin instead
+pub fn log_int(comptime T: type, base: T, x: T) Log2Int(T) {
+    const valid = switch (@typeInfo(T)) {
+        .comptime_int => true,
+        .int => |IntType| IntType.signedness == .unsigned,
+        else => false,
+    };
+    if (!valid) @compileError("log_int requires an unsigned integer, found " ++ @typeName(T));
+
+    assert(base > 1 and x > 0);
+    if (base == 2) return log2_int(T, x);
+
+    // Let's denote by [y] the integer part of y.
+
+    // Throughout the iteration the following invariant is preserved:
+    //     power = base ^ exponent
+
+    // Safety and termination.
+    //
+    // We never overflow inside the loop because when we enter the loop we have
+    //     power <= [maxInt(T) / base]
+    // therefore
+    //     power * base <= maxInt(T)
+    // is a valid multiplication for type `T` and
+    //     exponent + 1 <= log(base, maxInt(T)) <= log2(maxInt(T)) <= maxInt(Log2Int(T))
+    // is a valid addition for type `Log2Int(T)`.
+    //
+    // This implies also termination because power is strictly increasing,
+    // hence it must eventually surpass [x / base] < maxInt(T) and we then exit the loop.
+
+    var exponent: Log2Int(T) = 0;
+    var power: T = 1;
+    while (power <= x / base) {
+        power *= base;
+        exponent += 1;
+    }
+
+    // If we never entered the loop we must have
+    //     [x / base] < 1
+    // hence
+    //     x <= [x / base] * base < base
+    // thus the result is 0. We can then return exponent, which is still 0.
+    //
+    // Otherwise, if we entered the loop at least once,
+    // when we exit the loop we have that power is exactly divisible by base and
+    //     power / base <= [x / base] < power
+    // hence
+    //     power <= [x / base] * base <= x < power * base
+    // This means that
+    //     base^exponent <= x < base^(exponent+1)
+    // hence the result is exponent.
+
+    return exponent;
+}
+
+test "log_int" {
+    @setEvalBranchQuota(2000);
+    // Test all unsigned integers with 2, 3, ..., 64 bits.
+    // We cannot test 0 or 1 bits since base must be > 1.
+    inline for (2..64 + 1) |bits| {
+        const T = @Int(.unsigned, @intCast(bits));
+
+        // for base = 2, 3, ..., min(maxInt(T),1024)
+        var base: T = 1;
+        while (base < maxInt(T) and base <= 1024) {
+            base += 1;
+
+            // test that `log_int(T, base, 1) == 0`
+            try testing.expectEqual(@as(Log2Int(T), 0), log_int(T, base, 1));
+
+            // For powers `pow = base^exp > 1` that fit inside T,
+            // test that `log_int` correctly detects the jump in the logarithm
+            // from `log(pow-1) == exp-1` to `log(pow) == exp`.
+            var exponent: Log2Int(T) = 0;
+            var power: T = 1;
+            while (power <= maxInt(T) / base) {
+                exponent += 1;
+                power *= base;
+
+                try testing.expectEqual(exponent - 1, log_int(T, base, power - 1));
+                try testing.expectEqual(exponent, log_int(T, base, power));
+            }
+        }
+    }
+}
+
+test "log_int vs log2" {
+    const types = [_]type{ u2, u3, u4, u8, u16 };
+    inline for (types) |T| {
+        var n: T = 0;
+        while (n < maxInt(T)) {
+            n += 1;
+            const special = log2_int(T, n);
+            const general = log_int(T, 2, n);
+            try testing.expectEqual(special, general);
+        }
+    }
+}
+
+test "log_int vs log10" {
+    const types = [_]type{ u4, u5, u6, u8, u16 };
+    inline for (types) |T| {
+        var n: T = 0;
+        while (n < maxInt(T)) {
+            n += 1;
+            const special = log10_int(n);
+            const general = log_int(T, 10, n);
+            try testing.expectEqual(special, general);
+        }
+    }
+}
+
+test "log_int at comptime" {
+    const x = 59049; // 9 ** 5;
+    comptime {
+        if (log_int(comptime_int, 9, x) != 5) {
+            @compileError("log(9, 59049) should be 5");
+        }
+    }
+}
+
+/// Returns whether x is negative.
+///
+/// If the type of x is capable of representing the concept of "negative zero", that value is
+/// considered negative.
+pub fn signbit(x: anytype) bool {
+    return switch (@typeInfo(@TypeOf(x))) {
+        .int, .comptime_int => x < 0,
+        .float => float.signbit(x),
+        .comptime_float => float.signbit(@as(f128, x)),
+        else => comptime unreachable,
+    };
+}
+
+test signbit {
+    try testInts(u0);
+    try testInts(i1);
+    try testInts(u1);
+    try testInts(i2);
+    try testInts(u2);
+
+    try testFloats(f16);
+    try testFloats(f32);
+    try testFloats(f64);
+    try testFloats(f80);
+    try testFloats(f128);
+    try testFloats(c_longdouble);
+    try testFloats(comptime_float);
+}
+
+fn testInts(comptime Type: type) !void {
+    try testing.expect((minInt(Type) < 0) == signbit(@as(Type, minInt(Type))));
+    try testing.expect(!signbit(@as(Type, 0)));
+    try testing.expect(!signbit(@as(Type, maxInt(Type))));
+}
+
+fn testFloats(comptime Type: type) !void {
+    try testing.expect(!signbit(@as(Type, 0.0)));
+    try testing.expect(!signbit(@as(Type, 1.0)));
+    try testing.expect(signbit(@as(Type, -2.0)));
+    try testing.expect(signbit(@as(Type, -0.0)));
+    try testing.expect(!signbit(inf(Type)));
+    try testing.expect(signbit(-inf(Type)));
+    try testing.expect(!signbit(nan(Type)));
+    try testing.expect(signbit(-nan(Type)));
+}
+
+test {
+    _ = float;
+    _ = big;
+
+    _ = complex;
+    _ = Complex;
+
+    _ = acos;
+    _ = acosh;
+    _ = asin;
+    _ = asinh;
+    _ = atan2;
+    _ = atan;
+    _ = atanh;
+    _ = cbrt;
+    _ = cosh;
+    _ = expm1;
+    _ = frexp;
+    _ = gamma;
+    _ = gcd;
+    _ = hypot;
+    _ = ilogb;
+    _ = lcm;
+    _ = ldexp;
+    _ = lgamma;
+    _ = log10;
+    _ = log1p;
+    _ = modf;
+    _ = pow;
+    _ = powi;
+    _ = sinh;
+    _ = tanh;
 }

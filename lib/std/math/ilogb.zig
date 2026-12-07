@@ -43,7 +43,7 @@ fn ilogbX(comptime T: type, x: T) i32 {
 
     if (e == 0) {
         if (u == 0) {
-            math.raiseInvalid();
+            math.float.raiseInvalid();
             return fp_ilogb0;
         }
 
@@ -53,7 +53,7 @@ fn ilogbX(comptime T: type, x: T) i32 {
     }
 
     if (e == maxExponent) {
-        math.raiseInvalid();
+        math.float.raiseInvalid();
         if (u > @as(Z, @bitCast(math.inf(T)))) {
             return fp_ilogbnan; // u is a NaN
         } else return maxInt(i32);

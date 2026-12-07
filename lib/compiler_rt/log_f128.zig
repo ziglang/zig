@@ -9,34 +9,10 @@
 const log_f128 = @This();
 
 const std = @import("std");
-const math = std.math;
+const float = std.math.float;
 
 pub const log2size = 7;
 pub const size = 1 << log2size;
-
-/// Filter out special cases for log in bases {e,2,10}.
-///
-/// If x is finite and positive, returns null.
-/// Returns the appropriate NaN or inf otherwise.
-pub fn specialCases(x: f128) ?f128 {
-    if (!math.isFinite(x)) {
-        if (math.isNan(x)) {
-            if (math.isSignalNan(x)) math.raiseInvalid();
-            return math.nan(f128);
-        }
-        if (math.isPositiveInf(x)) return x;
-    }
-    if (x <= 0.0) {
-        if (x >= 0.0) {
-            math.raiseDivByZero();
-            return -math.inf(f128);
-        }
-        math.raiseInvalid();
-        return math.nan(f128);
-    }
-
-    return null;
-}
 
 pub const Proc1 = struct {
     pub const Poly = struct {
@@ -57,10 +33,10 @@ pub fn proc1(comptime p: Proc1, x: f128) f128 {
     const y = ym.significand;
     const m = ym.exponent;
 
-    const F0 = @round(math.ldexp(y, log2size));
+    const F0 = @round(std.math.ldexp(y, log2size));
     const j0: usize = @intFromFloat(F0);
     const j = j0 - size;
-    const F = math.ldexp(F0, -log2size);
+    const F = std.math.ldexp(F0, -log2size);
     const f = y - F;
 
     const u = (f + f) / (y + F);
@@ -150,8 +126,8 @@ pub fn proc2(comptime p: Proc2, x: f128) f128 {
 
 /// Returns (f, k) such that x = f * 2^k and f in [1,2).
 /// Asserts that x is finite and positive.
-pub fn frexp2(x: f128) math.Frexp(f128) {
-    std.debug.assert(math.isFinite(x));
+pub fn frexp2(x: f128) std.math.Frexp(f128) {
+    std.debug.assert(float.isFinite(x));
     std.debug.assert(x > 0.0);
 
     const bits: u128 = @bitCast(x);

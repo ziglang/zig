@@ -276,14 +276,6 @@ set(ZIG_STAGE2_SOURCES
     lib/std/math/big.zig
     lib/std/math/big/int.zig
     lib/std/math/float.zig
-    lib/std/math/frexp.zig
-    lib/std/math/isinf.zig
-    lib/std/math/isnan.zig
-    lib/std/math/log.zig
-    lib/std/math/log10.zig
-    lib/std/math/log2.zig
-    lib/std/math/signbit.zig
-    lib/std/math/sqrt.zig
     lib/std/mem.zig
     lib/std/mem/Allocator.zig
     lib/std/meta.zig

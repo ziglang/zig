@@ -4,10 +4,8 @@
 // https://git.musl-libc.org/cgit/musl/tree/src/math/expmf.c
 // https://git.musl-libc.org/cgit/musl/tree/src/math/expm.c
 
-// TODO: Updated recently.
-
 const std = @import("../std.zig");
-const math = std.math;
+const float = std.math.float;
 const mem = std.mem;
 const expect = std.testing.expect;
 const expectEqual = std.testing.expectEqual;
@@ -29,8 +27,8 @@ pub fn expm1(x: anytype) @TypeOf(x) {
 }
 
 fn expm1_32(x_: f32) f32 {
-    if (math.isNan(x_))
-        return math.nan(f32);
+    if (float.isNan(x_))
+        return float.nan(f32);
 
     const o_threshold: f32 = 8.8721679688e+01;
     const ln2_hi: f32 = 6.9313812256e-01;
@@ -45,7 +43,7 @@ fn expm1_32(x_: f32) f32 {
     const sign = ux >> 31;
 
     // TODO: Shouldn't need this check explicitly.
-    if (math.isNegativeInf(x)) {
+    if (float.isNegativeInf(x)) {
         return -1.0;
     }
 
@@ -157,8 +155,8 @@ fn expm1_32(x_: f32) f32 {
 }
 
 fn expm1_64(x_: f64) f64 {
-    if (math.isNan(x_))
-        return math.nan(f64);
+    if (float.isNan(x_))
+        return float.nan(f64);
 
     const o_threshold: f64 = 7.09782712893383973096e+02;
     const ln2_hi: f64 = 6.93147180369123816490e-01;
@@ -175,7 +173,7 @@ fn expm1_64(x_: f64) f64 {
     const hx = @as(u32, @intCast(ux >> 32)) & 0x7FFFFFFF;
     const sign = ux >> 63;
 
-    if (math.isNegativeInf(x)) {
+    if (float.isNegativeInf(x)) {
         return -1.0;
     }
 
@@ -190,8 +188,8 @@ fn expm1_64(x_: f64) f64 {
             return -1;
         }
         if (x > o_threshold) {
-            math.raiseOverflow();
-            return math.inf(f64);
+            float.raiseOverflow();
+            return float.inf(f64);
         }
     }
 
@@ -288,13 +286,13 @@ fn expm1_64(x_: f64) f64 {
 }
 
 test "expm1_32() special" {
-    try expect(math.isPositiveZero(expm1_32(0.0)));
-    try expect(math.isNegativeZero(expm1_32(-0.0)));
-    try expectEqual(expm1_32(math.ln2), 1.0);
-    try expectEqual(expm1_32(math.inf(f32)), math.inf(f32));
-    try expectEqual(expm1_32(-math.inf(f32)), -1.0);
-    try expect(math.isNan(expm1_32(math.nan(f32))));
-    try expect(math.isNan(expm1_32(math.snan(f32))));
+    try expect(float.isPositiveZero(expm1_32(0.0)));
+    try expect(float.isNegativeZero(expm1_32(-0.0)));
+    try expectEqual(expm1_32(std.math.ln2), 1.0);
+    try expectEqual(expm1_32(float.inf(f32)), float.inf(f32));
+    try expectEqual(expm1_32(-float.inf(f32)), -1.0);
+    try expect(float.isNan(expm1_32(float.nan(f32))));
+    try expect(float.isNan(expm1_32(float.snan(f32))));
 }
 
 test "expm1_32() sanity" {
@@ -313,8 +311,8 @@ test "expm1_32() sanity" {
 test "expm1_32() boundary" {
     // TODO: The last value before inf is actually 0x1.62e300p+6 -> 0x1.ff681ep+127
     // try expectEqual(expm1_32(0x1.62e42ep+6), 0x1.ffff08p+127); // Last value before result is inf
-    try expectEqual(expm1_32(0x1.62e430p+6), math.inf(f32)); // First value that gives inf
-    try expectEqual(expm1_32(0x1.fffffep+127), math.inf(f32)); // Max input value
+    try expectEqual(expm1_32(0x1.62e430p+6), float.inf(f32)); // First value that gives inf
+    try expectEqual(expm1_32(0x1.fffffep+127), float.inf(f32)); // Max input value
     try expectEqual(expm1_32(0x1p-149), 0x1p-149); // Min positive input value
     try expectEqual(expm1_32(-0x1p-149), -0x1p-149); // Min negative input value
     try expectEqual(expm1_32(0x1p-126), 0x1p-126); // First positive subnormal input
@@ -326,13 +324,13 @@ test "expm1_32() boundary" {
 }
 
 test "expm1_64() special" {
-    try expect(math.isPositiveZero(expm1_64(0.0)));
-    try expect(math.isNegativeZero(expm1_64(-0.0)));
-    try expectEqual(expm1_64(math.ln2), 1.0);
-    try expectEqual(expm1_64(math.inf(f64)), math.inf(f64));
-    try expectEqual(expm1_64(-math.inf(f64)), -1.0);
-    try expect(math.isNan(expm1_64(math.nan(f64))));
-    try expect(math.isNan(expm1_64(math.snan(f64))));
+    try expect(float.isPositiveZero(expm1_64(0.0)));
+    try expect(float.isNegativeZero(expm1_64(-0.0)));
+    try expectEqual(expm1_64(std.math.ln2), 1.0);
+    try expectEqual(expm1_64(float.inf(f64)), float.inf(f64));
+    try expectEqual(expm1_64(-float.inf(f64)), -1.0);
+    try expect(float.isNan(expm1_64(float.nan(f64))));
+    try expect(float.isNan(expm1_64(float.snan(f64))));
 }
 
 test "expm1_64() sanity" {
@@ -350,8 +348,8 @@ test "expm1_64() sanity" {
 
 test "expm1_64() boundary" {
     try expectEqual(expm1_64(0x1.62e42fefa39efp+9), 0x1.fffffffffff2ap+1023); // Last value before result is inf
-    try expectEqual(expm1_64(0x1.62e42fefa39f0p+9), math.inf(f64)); // First value that gives inf
-    try expectEqual(expm1_64(0x1.fffffffffffffp+1023), math.inf(f64)); // Max input value
+    try expectEqual(expm1_64(0x1.62e42fefa39f0p+9), float.inf(f64)); // First value that gives inf
+    try expectEqual(expm1_64(0x1.fffffffffffffp+1023), float.inf(f64)); // Max input value
     try expectEqual(expm1_64(0x1p-1074), 0x1p-1074); // Min positive input value
     try expectEqual(expm1_64(-0x1p-1074), -0x1p-1074); // Min negative input value
     try expectEqual(expm1_64(0x1p-1022), 0x1p-1022); // First positive subnormal input

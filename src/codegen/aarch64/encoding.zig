@@ -10745,7 +10745,7 @@ pub const Instruction = bitpack union {
                 pub const Imm8 = bitpack struct(u8) {
                     mantissa: u4,
                     exponent: i3,
-                    sign: std.math.Sign,
+                    sign: std.math.float.Sign,
 
                     pub const Modified = bitpack struct(u8) { imm5: u5, imm3: u3 };
 
@@ -10758,7 +10758,7 @@ pub const Instruction = bitpack union {
                     }
 
                     pub fn decode(imm8: Imm8) f16 {
-                        const Normalized = std.math.FloatRepr(f16).Normalized;
+                        const Normalized = std.math.float.Repr(f16).Normalized;
                         return Normalized.reconstruct(.{
                             .fraction = @as(Normalized.Fraction, imm8.mantissa) << 6,
                             .exponent = @as(Normalized.Exponent, imm8.exponent) + 1,
@@ -13606,7 +13606,7 @@ pub const Instruction = bitpack union {
     pub fn fmov(d: Register, form: union(enum) { immediate: f16, register: Register }) Instruction {
         switch (form) {
             .immediate => |immediate| {
-                const repr: std.math.FloatRepr(f16) = @bitCast(immediate);
+                const repr: std.math.float.Repr(f16) = @bitCast(immediate);
                 const imm: DataProcessingVector.FloatImmediate.Fmov.Imm8 = .{
                     .mantissa = @intCast(@shrExact(repr.mantissa, 6)),
                     .exponent = @intCast(repr.exponent.unbias() - 1),

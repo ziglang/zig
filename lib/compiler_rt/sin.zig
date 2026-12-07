@@ -7,7 +7,6 @@
 
 const std = @import("std");
 const math = std.math;
-const ld = math.long_double;
 const mem = std.mem;
 const expect = std.testing.expect;
 const expectApproxEqAbs = std.testing.expectApproxEqAbs;
@@ -34,15 +33,14 @@ comptime {
 fn __sinh(x: compiler_rt.f16.Abi) callconv(.c) compiler_rt.f16.Abi {
     return compiler_rt.f16.toAbi(sin_f16(compiler_rt.f16.fromAbi(x)));
 }
-pub fn sin_f16(x: f16) f16 {
-    // TODO: more efficient implementation
+fn sin_f16(x: f16) f16 {
     return @floatCast(sin_f32(x));
 }
 
 fn sinf(x: compiler_rt.f32.Abi) callconv(.c) compiler_rt.f32.Abi {
     return compiler_rt.f32.toAbi(sin_f32(compiler_rt.f32.fromAbi(x)));
 }
-pub fn sin_f32(x: f32) f32 {
+fn sin_f32(x: f32) f32 {
     // Small multiples of pi/2 rounded to double precision.
     const s1pio2: f64 = 1.0 * math.pi / 2.0; // 0x3FF921FB, 0x54442D18
     const s2pio2: f64 = 2.0 * math.pi / 2.0; // 0x400921FB, 0x54442D18
@@ -106,7 +104,7 @@ pub fn sin_f32(x: f32) f32 {
 fn sin(x: compiler_rt.f64.Abi) callconv(.c) compiler_rt.f64.Abi {
     return compiler_rt.f64.toAbi(sin_f64(compiler_rt.f64.fromAbi(x)));
 }
-pub fn sin_f64(x: f64) f64 {
+fn sin_f64(x: f64) f64 {
     var ix = @as(u64, @bitCast(x)) >> 32;
     ix &= 0x7fffffff;
 
@@ -144,8 +142,8 @@ pub fn sin_f64(x: f64) f64 {
 fn __sinx(x: compiler_rt.f80.Abi) callconv(.c) compiler_rt.f80.Abi {
     return compiler_rt.f80.toAbi(sin_f80(compiler_rt.f80.fromAbi(x)));
 }
-pub fn sin_f80(x: f80) f80 {
-    const se = ld.signExponent(x) & 0x7fff;
+fn sin_f80(x: f80) f80 {
+    const se = @as(u16, @intCast((@as(u80, @bitCast(x))) >> 64)) & 0x7fff;
     if (se == 0x7fff) {
         return x - x;
     }
@@ -174,8 +172,8 @@ pub fn sin_f80(x: f80) f80 {
 fn sinq(x: compiler_rt.f128.Abi) callconv(.c) compiler_rt.f128.Abi {
     return compiler_rt.f128.toAbi(sin_f128(compiler_rt.f128.fromAbi(x)));
 }
-pub fn sin_f128(x: f128) f128 {
-    const se = ld.signExponent(x) & 0x7fff;
+fn sin_f128(x: f128) f128 {
+    const se = @as(u16, @intCast((@as(u128, @bitCast(x))) >> 112)) & 0x7fff;
     if (se == 0x7fff) {
         return x - x;
     }
@@ -201,7 +199,7 @@ pub fn sin_f128(x: f128) f128 {
     };
 }
 
-pub fn sinl(x: c_longdouble) callconv(.c) c_longdouble {
+fn sinl(x: c_longdouble) callconv(.c) c_longdouble {
     switch (@typeInfo(c_longdouble).float.bits) {
         64 => return sin_f64(x),
         80 => return sin_f80(x),
