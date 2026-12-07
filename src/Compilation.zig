@@ -160,7 +160,6 @@ self_exe_path: ?[]const u8,
 dirs: std.zig.Directories,
 libc_include_dir_list: []const []const u8,
 libc_framework_dir_list: []const []const u8,
-rc_includes: std.zig.RcIncludes,
 mingw_unicode_entry_point: bool,
 
 /// Populated when we build the libc++ static library. A Job to build this is placed in the queue
@@ -1405,7 +1404,6 @@ pub const CreateOptions = struct {
     symbol_wrap_set: std.array_hash_map.String(void) = .empty,
     c_source_files: []const CSourceFile = &.{},
     manifest_file: ?[]const u8 = null,
-    rc_includes: std.zig.RcIncludes = .any,
     link_inputs: []const link.Input = &.{},
     windows_lib_names: []const []const u8 = &.{},
     /// This means that if the output mode is an executable it will be a
@@ -2052,7 +2050,6 @@ pub fn create(gpa: Allocator, arena: Allocator, io: Io, diag: *CreateDiagnostic,
             .self_exe_path = options.self_exe_path,
             .libc_include_dir_list = libc_dirs.libc_include_dir_list,
             .libc_framework_dir_list = libc_dirs.libc_framework_dir_list,
-            .rc_includes = options.rc_includes,
             .mingw_unicode_entry_point = options.mingw_unicode_entry_point,
             .clang_passthrough_mode = options.clang_passthrough_mode,
             .clang_preprocessor_mode = options.clang_preprocessor_mode,
@@ -3337,7 +3334,6 @@ fn addNonIncrementalStuffToCacheManifest(comp: *Compilation, man: *Cache.Manifes
     man.hash.add(comp.compiler_rt_strat);
     man.hash.add(comp.ubsan_rt_strat);
     man.hash.add(comp.zigc_strat);
-    man.hash.add(comp.rc_includes);
     man.hash.addListOfBytes(comp.force_undefined_symbols.keys());
     man.hash.add(comp.framework_dirs.len);
     for (comp.framework_dirs) |framework_dir| {
@@ -6358,8 +6354,10 @@ pub const FileExt = enum {
     static_library,
     zig,
     def,
+    /// Deprecated; to be removed in 0.19.0.
     rc,
     res,
+    /// Deprecated; to be removed in 0.19.0.
     manifest,
     unknown,
 

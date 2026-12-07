@@ -63,9 +63,6 @@ pub const LinkObject = union(enum) {
     assembly_file: LazyPath,
     c_source_file: *CSourceFile,
     c_source_files: *CSourceFiles,
-    /// Deprecated. This functionality will be moved to an external package:
-    /// https://codeberg.org/ziglang/rc
-    win32_resource_file: *RcSourceFile,
 };
 
 pub const SystemLib = struct {
@@ -130,34 +127,9 @@ pub const CSourceFile = struct {
     }
 };
 
-/// Deprecated. This functionality will be moved to an external package:
+/// Deprecated. This functionality has moved to an external package:
 /// https://codeberg.org/ziglang/rc
-pub const RcSourceFile = struct {
-    file: LazyPath,
-    /// Any option that rc.exe accepts will work here, with the exception of:
-    /// - `/fo`: The output filename is set by the build system
-    /// - `/p`: Only running the preprocessor is not supported in this context
-    /// - `/:no-preprocess` (non-standard option): Not supported in this context
-    /// - Any MUI-related option
-    /// https://learn.microsoft.com/en-us/windows/win32/menurc/using-rc-the-rc-command-line-
-    ///
-    /// Implicitly defined options:
-    ///  /x (ignore the INCLUDE environment variable)
-    ///  /D_DEBUG or /DNDEBUG depending on the optimization mode
-    flags: []const []const u8 = &.{},
-    /// Include paths that may or may not exist yet and therefore need to be
-    /// specified as a LazyPath. Each path will be appended to the flags
-    /// as `/I <resolved path>`.
-    include_paths: []const LazyPath = &.{},
-
-    pub fn dupe(file: RcSourceFile, graph: *const std.Build.Graph) RcSourceFile {
-        return .{
-            .file = file.file.dupe(graph.arena),
-            .flags = graph.dupeStrings(file.flags),
-            .include_paths = LazyPath.dupeList(file.include_paths, graph),
-        };
-    }
-};
+pub const RcSourceFile = @compileError("resource compilation has moved to an external package: https://codeberg.org/ziglang/rc");
 
 pub const IncludeDir = union(enum) {
     path: LazyPath,
@@ -420,24 +392,9 @@ pub fn addCSourceFile(m: *Module, source: CSourceFile) void {
     m.link_objects.append(arena, .{ .c_source_file = c_source_file }) catch @panic("OOM");
 }
 
-/// Deprecated. This functionality will be moved to an external package:
+/// Deprecated. This functionality has moved to an external package:
 /// https://codeberg.org/ziglang/rc
-///
-/// Resource files must have the extension `.rc`.
-/// Can be called regardless of target. The .rc file will be ignored
-/// if the target object format does not support embedded resources.
-pub fn addWin32ResourceFile(m: *Module, source: RcSourceFile) void {
-    const graph = m.owner.graph;
-    const arena = graph.arena;
-    const target = m.requireKnownTarget();
-    // Only the PE/COFF format has a Resource Table, so for any other target
-    // the resource file is ignored.
-    if (target.ofmt != .coff) return;
-
-    const rc_source_file = arena.create(RcSourceFile) catch @panic("OOM");
-    rc_source_file.* = source.dupe(graph);
-    m.link_objects.append(arena, .{ .win32_resource_file = rc_source_file }) catch @panic("OOM");
-}
+pub const addWin32ResourceFile = @compileError("resource compilation has moved to an external package: https://codeberg.org/ziglang/rc");
 
 pub fn addAssemblyFile(m: *Module, source: LazyPath) void {
     const graph = m.owner.graph;

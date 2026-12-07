@@ -64,23 +64,6 @@ installed_headers: std.ArrayList(HeaderInstallation),
 /// created otherwise.
 installed_headers_include_tree: ?*Step.WriteFile = null,
 
-/// Deprecated. This functionality will be moved to an external package:
-/// https://codeberg.org/ziglang/rc
-///
-/// Behavior of automatic detection of include directories when compiling .rc files.
-///  any: Use MSVC if available, fall back to MinGW.
-///  msvc: Use MSVC include paths (must be present on the system).
-///  gnu: Use MinGW include paths (distributed with Zig).
-///  none: Do not use any autodetected include paths.
-rc_includes: std.zig.RcIncludes = .any,
-
-/// Deprecated. This functionality will be moved to an external package:
-/// https://codeberg.org/ziglang/rc
-///
-/// (Windows) .manifest file to embed in the compilation
-/// Set via options; intended to be read-only after that.
-win32_manifest: ?LazyPath = null,
-
 /// (Windows) .def file to embed in the compilation (dll)
 /// Set via options; intended to be read-only after that.
 win32_module_definition: ?LazyPath = null,
@@ -287,15 +270,6 @@ pub const Options = struct {
     use_llvm: ?bool = null,
     use_lld: ?bool = null,
     zig_lib_dir: ?LazyPath = null,
-    /// Deprecated. This functionality will be moved to an external package:
-    /// https://codeberg.org/ziglang/rc
-    ///
-    /// Embed a `.manifest` file in the compilation if the object format supports it.
-    /// https://learn.microsoft.com/en-us/windows/win32/sbscs/manifest-files-reference
-    /// Manifest files must have the extension `.manifest`.
-    /// Can be set regardless of target. The `.manifest` file will be ignored
-    /// if the target object format does not support embedded manifests.
-    win32_manifest: ?LazyPath = null,
     /// Win32 module definition file.
     win32_module_definition: ?LazyPath = null,
     /// (Darwin) Path to entitlements file
@@ -454,10 +428,6 @@ pub fn create(owner: *std.Build, options: Options) *Compile {
     // Only the PE/COFF format has a Resource Table which is where the manifest
     // gets embedded, so for any other target the manifest file is just ignored.
     if (target.ofmt == .coff) {
-        if (options.win32_manifest) |lp| {
-            compile.win32_manifest = lp.dupe(arena);
-            lp.addStepDependencies(&compile.step);
-        }
         if (compile.kind == .lib and compile.linkage != null and compile.linkage.? == .dynamic) {
             // Building a Win32 DLL, check for win32 .def file.
             if (options.win32_module_definition) |lp| {

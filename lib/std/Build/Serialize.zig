@@ -195,10 +195,8 @@ pub fn write(root_package: *std.Build.Package, wc: *Configuration.Wip, writer: *
                                 .server => .server,
                             } else .default,
                             .wasi_exec_model = .init(c.wasi_exec_model),
-                            .win32_manifest = c.win32_manifest != null,
                             .win32_module_definition = c.win32_module_definition != null,
                             .zig_lib_dir = c.zig_lib_dir != null,
-                            .rc_includes = c.rc_includes,
                             .image_base = c.image_base != null,
                             .build_id = .init(c.build_id),
                             .entry = switch (c.entry) {
@@ -248,7 +246,6 @@ pub fn write(root_package: *std.Build.Package, wc: *Configuration.Wip, writer: *
                         .version_script = .{ .value = try s.addOptionalLazyPath(c.version_script) },
                         .zig_lib_dir = .{ .value = try s.addOptionalLazyPath(c.zig_lib_dir) },
                         .libc_file = .{ .value = try s.addOptionalLazyPath(c.libc_file) },
-                        .win32_manifest = .{ .value = try s.addOptionalLazyPath(c.win32_manifest) },
                         .win32_module_definition = .{ .value = try s.addOptionalLazyPath(c.win32_module_definition) },
                         .entitlements = .{ .value = try s.addOptionalLazyPath(c.entitlements) },
                         .version = .{ .value = try s.addOptionalSemVer(c.version) },
@@ -875,21 +872,6 @@ fn addCSourceFiles(s: *Serialize, csf: *const std.Build.Module.CSourceFiles) !Co
     });
 }
 
-fn addRcSourceFile(s: *Serialize, rsf: *const std.Build.Module.RcSourceFile) !Configuration.RcSourceFile.Index {
-    const wc = s.wc;
-    const include_paths = try initLazyPathList(s, rsf.include_paths);
-    const args = try initStringList(s, rsf.flags);
-    return try wc.addExtra(Configuration.RcSourceFile, .{
-        .flags = .{
-            .args_len = @intCast(args.len),
-            .include_paths = include_paths.len != 0,
-        },
-        .file = try addLazyPath(s, rsf.file),
-        .include_paths = .{ .slice = include_paths },
-        .args = .{ .slice = args },
-    });
-}
-
 fn addEnvironMap(s: *Serialize, opt_map: ?*std.process.Environ.Map) !?Configuration.EnvironMap.Index {
     const wc = s.wc;
     const map = opt_map orelse return null;
@@ -1223,7 +1205,6 @@ fn addModule(s: *Serialize, m: *std.Build.Module) !Configuration.Module.Index {
         .assembly_file => |lp| .{ .assembly_file = try addLazyPath(s, lp) },
         .c_source_file => |csf| .{ .c_source_file = try addCSourceFile(s, csf) },
         .c_source_files => |csf| .{ .c_source_files = try addCSourceFiles(s, csf) },
-        .win32_resource_file => |wrf| .{ .win32_resource_file = try addRcSourceFile(s, wrf) },
     };
 
     const frameworks = try arena.alloc(Configuration.Module.Framework, m.frameworks.entries.len);
@@ -1369,10 +1350,6 @@ fn createModuleDependenciesForStep(step: *Step) Allocator.Error!void {
             .system_lib => {},
             .c_source_file => |source| source.file.addStepDependencies(step),
             .c_source_files => |source_files| source_files.root.addStepDependencies(step),
-            .win32_resource_file => |rc_source| {
-                rc_source.file.addStepDependencies(step);
-                for (rc_source.include_paths) |lp| lp.addStepDependencies(step);
-            },
         };
     }
 }

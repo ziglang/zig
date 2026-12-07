@@ -836,7 +836,6 @@ pub const Step = extern struct {
         version_script: Storage.FlagOptional(.flags4, .version_script, LazyPath.Index),
         zig_lib_dir: Storage.FlagOptional(.flags3, .zig_lib_dir, LazyPath.Index),
         libc_file: Storage.FlagOptional(.flags4, .libc_file, LazyPath.Index),
-        win32_manifest: Storage.FlagOptional(.flags3, .win32_manifest, LazyPath.Index),
         win32_module_definition: Storage.FlagOptional(.flags3, .win32_module_definition, LazyPath.Index),
         entitlements: Storage.FlagOptional(.flags4, .entitlements, LazyPath.Index),
         version: Storage.FlagOptional(.flags3, .version, String), // semantic version string
@@ -1113,17 +1112,15 @@ pub const Step = extern struct {
             global_base: bool,
             test_runner: TestRunner.Tag,
             wasi_exec_model: WasiExecModel,
-            win32_manifest: bool,
             win32_module_definition: bool,
             zig_lib_dir: bool,
-            rc_includes: std.zig.RcIncludes,
             image_base: bool,
             build_id: BuildId,
             entry: Entry,
             lto: Lto,
             subsystem: Subsystem,
             legalize_all: bool,
-            _: u1 = 0,
+            _: u4 = 0,
         };
 
         pub const Flags4 = bitpack struct(u32) {
@@ -1903,7 +1900,6 @@ pub const Module = struct {
         assembly_file: LazyPath.Index,
         c_source_file: CSourceFile.Index,
         c_source_files: CSourceFiles.Index,
-        win32_resource_file: RcSourceFile.Index,
     };
 
     pub const Framework = extern struct {
@@ -2197,21 +2193,6 @@ pub const CSourceFile = struct {
         /// C compiler CLI flags.
         args_len: u29,
         lang: OptionalCSourceLanguage,
-    };
-};
-
-pub const RcSourceFile = struct {
-    flags: Flags,
-    file: LazyPath.Index,
-    args: Storage.FlagList(.flags, .args_len, String),
-    include_paths: Storage.FlagLengthPrefixedList(.flags, .include_paths, LazyPath.Index),
-
-    pub const Index = IndexType(@This());
-
-    pub const Flags = bitpack struct(u32) {
-        /// C compiler CLI flags.
-        args_len: u31,
-        include_paths: bool,
     };
 };
 

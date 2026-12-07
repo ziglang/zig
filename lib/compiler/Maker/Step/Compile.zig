@@ -235,7 +235,6 @@ fn lowerZigArgs(
         var module_graph: ModuleGraph = .empty;
 
         var prev_has_cflags = false;
-        var prev_has_rcflags = false;
         var prev_search_strategy: Configuration.SystemLib.SearchStrategy = .paths_first;
         var prev_preferred_link_mode: std.builtin.LinkMode = .dynamic;
         // Track the number of positional arguments so that a nice error can be
@@ -482,34 +481,6 @@ fn lowerZigArgs(
 
                         total_linker_objects += c_source_files.sub_paths.slice.len;
                     },
-
-                    .win32_resource_file => |rc_source_file_index| l: {
-                        if (!my_responsibility) break :l;
-
-                        const rc_source_file = rc_source_file_index.get(conf);
-
-                        if (rc_source_file.args.slice.len == 0 and rc_source_file.include_paths.slice.len == 0) {
-                            if (prev_has_rcflags) {
-                                (try zig_args.addManyAsArray(gpa, 2)).* = .{ "-rcflags", "--" };
-                                prev_has_rcflags = false;
-                            }
-                        } else {
-                            try zig_args.ensureUnusedCapacity(gpa, 1 + rc_source_file.args.slice.len);
-                            zig_args.appendAssumeCapacity("-rcflags");
-                            for (rc_source_file.args.slice) |arg| {
-                                zig_args.appendAssumeCapacity(arg.slice(conf));
-                            }
-                            try zig_args.ensureUnusedCapacity(gpa, 1 + 2 * rc_source_file.include_paths.slice.len);
-                            for (rc_source_file.include_paths.slice) |include_path| {
-                                zig_args.appendAssumeCapacity("/I");
-                                zig_args.appendAssumeCapacity(try maker.resolveLazyPathIndexAbs(arena, include_path, compile_index));
-                            }
-                            zig_args.appendAssumeCapacity("--");
-                            prev_has_rcflags = true;
-                        }
-                        try zig_args.append(gpa, try maker.resolveLazyPathIndexAbs(arena, rc_source_file.file, compile_index));
-                        total_linker_objects += 1;
-                    },
                 };
 
                 // We need to emit the --mod argument here so that the above link objects
@@ -587,10 +558,6 @@ fn lowerZigArgs(
         if (is_linking_libcpp) zig_args.appendAssumeCapacity("-lc++");
         if (is_linking_libc) zig_args.appendAssumeCapacity("-lc");
         try addFlag(gpa, zig_args, "PIC", pic);
-    }
-
-    if (conf_comp.win32_manifest.value) |manifest_file| {
-        try zig_args.append(gpa, try maker.resolveLazyPathIndexAbs(arena, manifest_file, compile_index));
     }
 
     if (conf_comp.win32_module_definition.value) |module_file| {
@@ -812,10 +779,6 @@ fn lowerZigArgs(
             else => |e| return step.fail(maker, "unable to access {s}/include directory: {t}", .{ search_prefix, e }),
         }
     }
-
-    if (conf_comp.flags3.rc_includes != .any) (try zig_args.addManyAsArray(gpa, 2)).* = .{
-        "-rcincludes", @tagName(conf_comp.flags3.rc_includes),
-    };
 
     try addFlag(gpa, zig_args, "each-lib-rpath", conf_comp.flags2.each_lib_rpath.toBool());
 
@@ -1121,7 +1084,7 @@ fn matchCompileError(actual: []const u8, expected: []const u8) bool {
 
 fn moduleNeedsCliArg(mod: *const Configuration.Module, conf: *const Configuration) bool {
     return for (0..mod.link_objects.len) |i| switch (mod.link_objects.tag(conf.extra, i)) {
-        .c_source_file, .c_source_files, .assembly_file, .win32_resource_file => break true,
+        .c_source_file, .c_source_files, .assembly_file => break true,
         else => continue,
     } else false;
 }

@@ -352,15 +352,6 @@ pub const ExecutableOptions = struct {
     use_llvm: ?bool = null,
     use_lld: ?bool = null,
     zig_lib_dir: ?LazyPath = null,
-    /// Deprecated. This functionality will be moved to an external package:
-    /// https://codeberg.org/ziglang/rc
-    ///
-    /// Embed a `.manifest` file in the compilation if the object format supports it.
-    /// https://learn.microsoft.com/en-us/windows/win32/sbscs/manifest-files-reference
-    /// Manifest files must have the extension `.manifest`.
-    /// Can be set regardless of target. The `.manifest` file will be ignored
-    /// if the target object format does not support embedded manifests.
-    win32_manifest: ?LazyPath = null,
 };
 
 pub fn addExecutable(b: *Build, options: ExecutableOptions) *Step.Compile {
@@ -374,7 +365,6 @@ pub fn addExecutable(b: *Build, options: ExecutableOptions) *Step.Compile {
         .use_llvm = options.use_llvm,
         .use_lld = options.use_lld,
         .zig_lib_dir = options.zig_lib_dir,
-        .win32_manifest = options.win32_manifest,
     });
 }
 
@@ -408,15 +398,6 @@ pub const LibraryOptions = struct {
     use_llvm: ?bool = null,
     use_lld: ?bool = null,
     zig_lib_dir: ?LazyPath = null,
-    /// Deprecated. This functionality will be moved to an external package:
-    /// https://codeberg.org/ziglang/rc
-    ///
-    /// Embed a `.manifest` file in the compilation if the object format supports it.
-    /// https://learn.microsoft.com/en-us/windows/win32/sbscs/manifest-files-reference
-    /// Manifest files must have the extension `.manifest`.
-    /// Can be set regardless of target. The `.manifest` file will be ignored
-    /// if the target object format does not support embedded manifests.
-    win32_manifest: ?LazyPath = null,
     /// Win32 module definition file (.def).
     win32_module_definition: ?LazyPath = null,
 };
@@ -432,7 +413,6 @@ pub fn addLibrary(b: *Build, options: LibraryOptions) *Step.Compile {
         .use_llvm = options.use_llvm,
         .use_lld = options.use_lld,
         .zig_lib_dir = options.zig_lib_dir,
-        .win32_manifest = options.win32_manifest,
         .win32_module_definition = options.win32_module_definition,
     });
 }
