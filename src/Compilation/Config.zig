@@ -69,6 +69,9 @@ rdynamic: bool,
 san_cov_trace_pc_guard: bool,
 function_sections: bool,
 data_sections: bool,
+icf: Icf,
+
+pub const Icf = enum { none, safe, all };
 
 pub const CFrontend = enum { clang, aro };
 
@@ -127,6 +130,7 @@ pub const Options = struct {
     san_cov_trace_pc_guard: bool = false,
     function_sections: ?bool = null,
     data_sections: ?bool = null,
+    icf: ?Icf = null,
 };
 
 pub const ResolveError = error{
@@ -213,6 +217,15 @@ pub fn resolve(options: Options) ResolveError!Config {
 
     const root_optimize_mode = options.root_optimize_mode orelse
         @as(std.lang.Optimize, if (options.any_fuzz) .safe else .debug);
+
+    const icf: Icf = icf: {
+        if (options.icf) |icf| break :icf icf;
+        break :icf switch (root_optimize_mode) {
+            .debug => .none,
+            .fast, .small => .all,
+            .safe => .safe,
+        };
+    };
 
     // Make a decision on whether to use Clang or Aro for translate-c and compiling C files.
     const c_frontend: CFrontend = b: {
@@ -690,6 +703,7 @@ pub fn resolve(options: Options) ResolveError!Config {
         .rdynamic = rdynamic,
         .function_sections = function_sections,
         .data_sections = data_sections,
+        .icf = icf,
     };
 }
 

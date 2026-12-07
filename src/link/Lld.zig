@@ -78,7 +78,6 @@ pub const Elf = struct {
     linker_script: ?Cache.Path,
     version_script: ?Cache.Path,
     sort_section: ?SortSection,
-    icf: ?Icf,
     print_icf_sections: bool,
     print_map: bool,
     nmagic: bool,
@@ -102,7 +101,6 @@ pub const Elf = struct {
     bind_global_refs_locally: bool,
     pub const HashStyle = enum { sysv, gnu, both };
     pub const SortSection = enum { name, alignment };
-    pub const Icf = enum { none, safe, all };
 
     fn init(comp: *Compilation, options: link.File.OpenOptions) !Elf {
         const PtrWidth = enum { p32, p64 };
@@ -134,7 +132,6 @@ pub const Elf = struct {
             .linker_script = options.linker_script,
             .version_script = options.version_script,
             .sort_section = options.sort_section,
-            .icf = options.icf,
             .print_icf_sections = options.print_icf_sections,
             .print_map = options.print_map,
             .nmagic = options.nmagic,
@@ -931,12 +928,14 @@ fn elfLink(lld: *Lld, arena: Allocator) !void {
             try argv.append(gpa, "--print-gc-sections");
         }
 
-        if (elf.icf) |icf| {
-            try argv.append(gpa, switch (icf) {
-                .none => "--icf=none",
-                .safe => "--icf=safe",
-                .all => "--icf=all",
-            });
+        if (!is_obj) {
+            // LLD forbids -r and --icf together.
+            try argv.ensureUnusedCapacity(gpa, 1);
+            switch (comp.config.icf) {
+                .none => {}, // default is known to be none
+                .safe => argv.appendAssumeCapacity("--icf=safe"),
+                .all => argv.appendAssumeCapacity("--icf=all"),
+            }
         }
 
         if (elf.print_icf_sections) {

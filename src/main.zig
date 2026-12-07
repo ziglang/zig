@@ -941,7 +941,7 @@ fn buildOutputType(
     var linker_enable_new_dtags: ?bool = null;
     var disable_c_depfile = false;
     var linker_sort_section: ?link.File.Lld.Elf.SortSection = null;
-    var linker_icf: ?link.File.Lld.Elf.Icf = null;
+    var icf: ?Compilation.Config.Icf = null;
     var linker_gc_sections: ?bool = null;
     var linker_compress_debug_sections: ?std.zig.CompressDebugSections = null;
     var linker_allow_shlib_undefined: ?bool = null;
@@ -2657,9 +2657,9 @@ fn buildOutputType(
                 } else if (mem.eql(u8, arg, "--print-map")) {
                     linker_print_map = true;
                 } else if (mem.eql(u8, arg, "--icf")) {
-                    linker_icf = parseIcf(linker_args_it.nextOrFatal());
-                } else if (mem.cutPrefix(u8, arg, "--icf=")) |mode| {
-                    linker_icf = parseIcf(mode);
+                    icf = parseIcf(linker_args_it.nextOrFatal());
+                } else if (mem.cutPrefix(u8, arg, "--icf=")) |rest| {
+                    icf = parseIcf(rest);
                 } else if (mem.eql(u8, arg, "-n") or mem.eql(u8, arg, "--nmagic")) {
                     linker_nmagic = true;
                 } else if (mem.eql(u8, arg, "--fatal-warnings")) {
@@ -3615,7 +3615,6 @@ fn buildOutputType(
         .disable_c_depfile = disable_c_depfile,
         .soname = resolved_soname,
         .linker_sort_section = linker_sort_section,
-        .linker_icf = linker_icf,
         .linker_gc_sections = linker_gc_sections,
         .linker_repro = linker_repro,
         .linker_allow_shlib_undefined = linker_allow_shlib_undefined,
@@ -5792,8 +5791,8 @@ fn warnAboutForeignBinaries(io: Io, arena: Allocator, opts: struct {
     }
 }
 
-fn parseIcf(arg: []const u8) link.File.Lld.Elf.Icf {
-    return stringToEnum(link.File.Lld.Elf.Icf, arg) orelse
+fn parseIcf(arg: []const u8) Compilation.Config.Icf {
+    return stringToEnum(Compilation.Config.Icf, arg) orelse
         fatal("expected [none|safe|all] after --icf, found {q}", .{arg});
 }
 
