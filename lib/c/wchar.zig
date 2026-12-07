@@ -154,13 +154,13 @@ fn wcsspn(dst: [*:0]const wchar_t, values: [*:0]const wchar_t) callconv(.c) usiz
     return std.mem.findNone(wchar_t, dst_slice, std.mem.span(values)) orelse dst_slice.len;
 }
 
-fn wcscspn(dst: [*:0]const wchar_t, values: [*:0]const wchar_t) callconv(.c) usize {
-    const dst_slice = std.mem.span(dst);
-    return std.mem.findAny(wchar_t, dst_slice, std.mem.span(values)) orelse dst_slice.len;
+fn wcscspn(p: [*:0]const wchar_t, values: [*:0]const wchar_t) callconv(.c) usize {
+    return std.mem.findAnySentinel(wchar_t, 0, @ptrCast(p), @ptrCast(values));
 }
 
-fn wcspbrk(haystack: [*:0]const wchar_t, needle: [*:0]const wchar_t) callconv(.c) ?[*:0]wchar_t {
-    return @constCast(haystack[std.mem.findAny(wchar_t, std.mem.span(haystack), std.mem.span(needle)) orelse return null ..]);
+fn wcspbrk(p: [*:0]const wchar_t, values: [*:0]const wchar_t) callconv(.c) ?[*:0]wchar_t {
+    const index = std.c.wcscspn(p, values);
+    return if (p[index] == 0) null else @constCast(p[index..]);
 }
 
 fn wcstok(noalias maybe_str: ?[*:0]wchar_t, noalias values: [*:0]const wchar_t, noalias state: *?[*:0]wchar_t) callconv(.c) ?[*:0]wchar_t {

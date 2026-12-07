@@ -169,9 +169,8 @@ fn memrchr(ptr: *const anyopaque, signed_large_char: c_int, len: usize) callconv
     return @constCast(bytes[std.mem.findScalarLast(u8, bytes[0..len], char) orelse return null ..]);
 }
 
-fn strcspn(dst: [*:0]const c_char, values: [*:0]const c_char) callconv(.c) usize {
-    const dst_slice = std.mem.span(@as([*:0]const u8, @ptrCast(dst)));
-    return std.mem.findAny(u8, dst_slice, std.mem.span(@as([*:0]const u8, @ptrCast(values)))) orelse dst_slice.len;
+fn strcspn(p: [*:0]const c_char, values: [*:0]const c_char) callconv(.c) usize {
+    return std.mem.findAnySentinel(u8, 0, @ptrCast(p), @ptrCast(values));
 }
 
 fn strspn(dst: [*:0]const c_char, values: [*:0]const c_char) callconv(.c) usize {
@@ -179,8 +178,9 @@ fn strspn(dst: [*:0]const c_char, values: [*:0]const c_char) callconv(.c) usize 
     return std.mem.findNone(u8, dst_slice, std.mem.span(@as([*:0]const u8, @ptrCast(values)))) orelse dst_slice.len;
 }
 
-fn strpbrk(haystack: [*:0]const c_char, needle: [*:0]const c_char) callconv(.c) ?[*:0]c_char {
-    return @constCast(haystack[std.mem.findAny(u8, std.mem.span(@as([*:0]const u8, @ptrCast(haystack))), std.mem.span(@as([*:0]const u8, @ptrCast(needle)))) orelse return null ..]);
+fn strpbrk(p: [*:0]const c_char, values: [*:0]const c_char) callconv(.c) ?[*:0]c_char {
+    const index = std.c.strcspn(p, values);
+    return if (p[index] == 0) null else @constCast(p[index..]);
 }
 
 fn strstr(haystack: [*:0]const c_char, needle: [*:0]const c_char) callconv(.c) ?[*:0]c_char {

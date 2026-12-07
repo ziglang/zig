@@ -11591,6 +11591,7 @@ pub const swab = switch (builtin.abi) {
 
 pub extern "c" fn strlen(s: [*:0]const c_char) usize;
 pub extern "c" fn strcpy(noalias dest: [*]c_char, noalias dest: [*:0]const c_char) [*:0]c_char;
+pub extern "c" fn strcspn(p: [*:0]const c_char, values: [*:0]const c_char) usize;
 pub extern "c" fn strncmp(a: [*:0]const c_char, b: [*:0]const c_char, max: usize) c_int;
 pub extern "c" fn strcasecmp(a: [*:0]const c_char, b: [*:0]const c_char) c_int;
 pub extern "c" fn strncasecmp(a: [*:0]const c_char, b: [*:0]const c_char, max: usize) c_int;
@@ -11601,6 +11602,7 @@ pub const strdup = switch (builtin.abi) {
 pub extern "c" fn strnlen(s: [*]const c_char, n: usize) callconv(.c) usize;
 pub extern "c" fn strndup(s: [*]const c_char, n: usize) ?[*:0]c_char;
 pub extern "c" fn wcsnlen(s: [*:0]const wchar_t, n: usize) callconv(.c) usize;
+pub extern "c" fn wcscspn(p: [*:0]const wchar_t, values: [*:0]const wchar_t) callconv(.c) usize;
 pub const wcsdup = switch (builtin.abi) {
     .msvc => private._wcsdup,
     else => private.wcsdup,
