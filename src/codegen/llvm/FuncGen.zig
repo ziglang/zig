@@ -3790,7 +3790,7 @@ fn airMod(self: *FuncGen, inst: Air.Inst.Index, fast: Builder.FastMathKind) Allo
             break :zero try o.lowerConstRef(zero, inst_ty.abiAlignment(zcu).toLlvm());
         } else try o.builder.zeroInitConst(try o.lowerType(inst_ty, .as_value));
         const ltz = try self.buildFloatCmp(fast, .lt, inst_ty, .{ lhs, zero.toValue() });
-        return self.wip.select(fast, ltz, c, a, "");
+        return self.buildSelect(fast, inst_ty, ltz, c, a);
     }
     if (scalar_ty.isSignedInt(zcu)) {
         const ExpectedContents = [std.math.big.int.calcTwosCompLimbCount(256)]std.math.big.Limb;
@@ -6066,39 +6066,39 @@ fn airSplat(self: *FuncGen, inst: Air.Inst.Index) Allocator.Error!Builder.Value 
     const ty_op = self.air.instructions.items(.data)[@backingInt(inst)].ty_op;
     const result_ty = self.typeOfIndex(inst);
     switch (result_ty.zigTypeTag(zcu)) {
-        .vector => {
+        .vector => if (!isByRef(result_ty, zcu)) {
             const scalar = try self.resolveInst(ty_op.operand);
             return self.wip.splatVector(try o.lowerType(result_ty, .as_value), scalar, "");
         },
-        .array => {
-            assert(isByRef(result_ty, zcu));
-
-            const result_ptr = try self.buildZigAlloca(result_ty, .none);
-            const array_info = result_ty.arrayInfo(zcu);
-            const elem_size = array_info.elem_type.abiSize(zcu);
-            const len_bytes = array_info.len * elem_size;
-            const len_bytes_llvm = try o.builder.intValue(try o.lowerType(.usize, .as_value), len_bytes);
-
-            try self.lowerMemset(
-                result_ptr,
-                result_ty.abiAlignment(zcu),
-                ty_op.operand,
-                array_info.elem_type,
-                len_bytes_llvm,
-                .normal,
-                false,
-            );
-
-            if (array_info.sentinel) |sent_val| {
-                const sent_ptr = try self.ptraddConst(result_ptr, len_bytes);
-                const sent_elem = try self.resolveValue(sent_val);
-                try self.store(sent_ptr, .none, sent_elem.toValue(), array_info.elem_type, .normal);
-            }
-
-            return result_ptr;
-        },
+        .array => assert(isByRef(result_ty, zcu)),
         else => unreachable,
     }
+
+    // A by-ref vector lives in memory as `len` consecutive elements, the same layout as an array,
+    // so it is filled the same way: the splatted scalar is stored into every element.
+    const result_ptr = try self.buildZigAlloca(result_ty, .none);
+    const array_info = result_ty.arrayInfo(zcu);
+    const elem_size = array_info.elem_type.abiSize(zcu);
+    const len_bytes = array_info.len * elem_size;
+    const len_bytes_llvm = try o.builder.intValue(try o.lowerType(.usize, .as_value), len_bytes);
+
+    try self.lowerMemset(
+        result_ptr,
+        result_ty.abiAlignment(zcu),
+        ty_op.operand,
+        array_info.elem_type,
+        len_bytes_llvm,
+        .normal,
+        false,
+    );
+
+    if (array_info.sentinel) |sent_val| {
+        const sent_ptr = try self.ptraddConst(result_ptr, len_bytes);
+        const sent_elem = try self.resolveValue(sent_val);
+        try self.store(sent_ptr, .none, sent_elem.toValue(), array_info.elem_type, .normal);
+    }
+
+    return result_ptr;
 }
 
 fn airSelect(self: *FuncGen, inst: Air.Inst.Index) Allocator.Error!Builder.Value {
@@ -6108,7 +6108,49 @@ fn airSelect(self: *FuncGen, inst: Air.Inst.Index) Allocator.Error!Builder.Value
     const a = try self.resolveInst(extra.lhs);
     const b = try self.resolveInst(extra.rhs);
 
-    return self.wip.select(.normal, pred, a, b, "");
+    return self.buildSelect(.normal, self.typeOfIndex(inst), pred, a, b);
+}
+
+/// Creates a `select` between two values of `ty`.
+///
+/// A by-ref vector is a pointer to its elements in memory, and LLVM's `select` with a vector
+/// condition requires the two values it chooses between to be vectors, so it is selected one
+/// element at a time.
+fn buildSelect(
+    fg: *FuncGen,
+    fast: Builder.FastMathKind,
+    ty: Type,
+    cond: Builder.Value,
+    lhs: Builder.Value,
+    rhs: Builder.Value,
+) Allocator.Error!Builder.Value {
+    const o = fg.object;
+    const zcu = o.zcu;
+
+    if (!isByRef(ty, zcu)) return fg.wip.select(fast, cond, lhs, rhs, "");
+    // A by-ref scalar is a pointer, and LLVM selects between pointers with a scalar condition.
+    if (!ty.isVector(zcu)) return fg.wip.select(fast, cond, lhs, rhs, "");
+
+    const elem_ty = ty.childType(zcu);
+    const elem_size = elem_ty.abiSize(zcu);
+    const result_ptr = try fg.buildZigAlloca(ty, .none);
+
+    // Each element's condition picks one of the two element pointers, which is a scalar select,
+    // and the element it points to is copied into the result.
+    for (0..ty.vectorLen(zcu)) |index| {
+        const index_value = try o.builder.intValue(.i32, index);
+        const offset = index * elem_size;
+
+        const cond_elem = try fg.wip.extractElement(cond, index_value, "select.cond_elem");
+        const lhs_elem_ptr = try fg.ptraddConst(lhs, offset);
+        const rhs_elem_ptr = try fg.ptraddConst(rhs, offset);
+        const elem_ptr = try fg.wip.select(.normal, cond_elem, lhs_elem_ptr, rhs_elem_ptr, "select.elem_ptr");
+
+        const result_elem_ptr = try fg.ptraddConst(result_ptr, offset);
+        try fg.store(result_elem_ptr, .none, elem_ptr, elem_ty, .normal);
+    }
+
+    return result_ptr;
 }
 
 fn airShuffleOne(fg: *FuncGen, inst: Air.Inst.Index) Allocator.Error!Builder.Value {
@@ -6447,9 +6489,13 @@ fn airReduce(fg: *FuncGen, inst: Air.Inst.Index, fast: Builder.FastMathKind) All
     };
     const iterations = operand_ty.vectorLen(zcu);
     const is_by_ref = isByRef(operand_ty, zcu);
+    // The softfloat call takes a by-ref scalar by pointer, so the accumulator starts as a pointer
+    // to the initial constant, whether the elements are then folded in a loop or one by one.
+    const init_value = if (is_by_ref)
+        (try o.lowerConstRef(init, scalar_ty.abiAlignment(zcu).toLlvm())).toValue()
+    else
+        init.toValue();
     if (iterations > 1 and is_by_ref) {
-        const init_ref = try o.lowerConstRef(init, scalar_ty.abiAlignment(zcu).toLlvm());
-
         const entry_block = fg.wip.cursor.block;
         const loop_block = try fg.wip.block(2, "reduce.loop");
         const done_block = try fg.wip.block(1, "reduce.loop");
@@ -6466,14 +6512,14 @@ fn airReduce(fg: *FuncGen, inst: Air.Inst.Index, fast: Builder.FastMathKind) All
 
         const next_index = try fg.wip.bin(.@"add nuw", index.toValue(), try o.builder.intValue(.i32, 1), "reduce.next_index");
         index.finish(&.{ try o.builder.intValue(.i32, 0), next_index }, &.{ entry_block, loop_block }, &fg.wip);
-        result.finish(&.{ init_ref.toValue(), next_result }, &.{ entry_block, loop_block }, &fg.wip);
+        result.finish(&.{ init_value, next_result }, &.{ entry_block, loop_block }, &fg.wip);
         const is_done = try fg.wip.icmp(.eq, next_index, try o.builder.intValue(.i32, iterations), "reduce.is_done");
         _ = try fg.wip.brCond(is_done, done_block, loop_block, .none);
 
         fg.wip.cursor = .{ .block = done_block };
         return next_result;
     }
-    var result = init.toValue();
+    var result = init_value;
     for (0..iterations) |index| {
         const index_value = try o.builder.intValue(.i32, index);
         const rhs_elem = if (is_by_ref) rhs_elem: {

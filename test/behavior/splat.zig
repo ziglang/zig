@@ -121,13 +121,6 @@ test "vector @splat" {
     if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
     if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
     const S = struct {
-        fn testForT(comptime N: comptime_int, v: anytype) !void {
-            const T = @TypeOf(v);
-            var vec: @Vector(N, T) = @splat(v);
-            _ = &vec;
-            const as_array = @as([N]T, vec);
-            for (as_array) |elem| try expect(v == elem);
-        }
         fn doTheTest() !void {
             // Splats with multiple-of-8 bit types that fill a 128bit vector.
             try testForT(16, @as(u8, 0xEE));
@@ -162,6 +155,40 @@ test "vector @splat" {
     };
     try S.doTheTest();
     try comptime S.doTheTest();
+}
+
+test "vector @splat (f80, f128)" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest; // SPIR-V does not have f80 or f128.
+    if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_arm) return error.SkipZigTest; // TODO
+    if (builtin.zig_backend == .stage2_sparc64) return error.SkipZigTest; // TODO
+    if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
+
+    const S = struct {
+        fn doTheTest() !void {
+            try testForT(2, @as(f80, 3.1415));
+            try testForT(2, @as(f128, 3.1415));
+
+            // Same but fill more than 128 bits.
+            try testForT(2 * 2, @as(f80, 3.1415));
+            try testForT(2 * 2, @as(f128, 3.1415));
+
+            // Splats into one-element vectors.
+            try testForT(1, @as(f80, 3.1415));
+            try testForT(1, @as(f128, 3.1415));
+        }
+    };
+
+    try S.doTheTest();
+    try comptime S.doTheTest();
+}
+
+fn testForT(comptime N: comptime_int, v: anytype) !void {
+    const T = @TypeOf(v);
+    var vec: @Vector(N, T) = @splat(v);
+    _ = &vec;
+    const as_array = @as([N]T, vec);
+    for (as_array) |elem| try expect(v == elem);
 }
 
 test "scalar @splat" {

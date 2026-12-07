@@ -25,12 +25,11 @@ fn selectVectors() !void {
     try expect(abc[2] == 999);
     try expect(abc[3] == 1234);
 
-    var x = @Vector(4, bool){ false, false, false, true };
-    var y = @Vector(4, f32){ 0.001, 33.4, 836, -3381.233 };
-    var z = @Vector(4, f32){ 0.0, 312.1, -145.9, 9993.55 };
-    _ = .{ &x, &y, &z };
-    const xyz = @select(f32, x, y, z);
-    try expect(mem.eql(f32, &@as([4]f32, xyz), &[4]f32{ 0.0, 312.1, -145.9, -3381.233 }));
+    try testSelectVectors(f16);
+    try testSelectVectors(f32);
+    try testSelectVectors(f64);
+    try testSelectVectors(f80);
+    try testSelectVectors(f128);
 
     var vec_u0: @Vector(4, u0) = @splat(0);
     var mask_u0 = @Vector(4, bool){ true, false, true, false };
@@ -45,6 +44,15 @@ fn selectVectors() !void {
     const sel_empty_undefined = @select(i32, @Vector(0, bool){}, undefined, undefined);
     comptime if (@as(u0, @bitCast(sel_empty)) != 0) unreachable;
     comptime if (@as(u0, @bitCast(sel_empty_undefined)) != 0) unreachable;
+}
+
+fn testSelectVectors(comptime T: type) !void {
+    var x = @Vector(4, bool){ false, false, false, true };
+    var y = @Vector(4, T){ 0.001, 33.4, 836, -3381.233 };
+    var z = @Vector(4, T){ 0.0, 312.1, -145.9, 9993.55 };
+    _ = .{ &x, &y, &z };
+    const xyz = @select(T, x, y, z);
+    try expect(mem.eql(T, &@as([4]T, xyz), &[4]T{ 0.0, 312.1, -145.9, -3381.233 }));
 }
 
 test "@select arrays" {
@@ -69,24 +77,29 @@ fn selectArrays() !void {
     try expect(abc[2] == 6);
     try expect(abc[3] == 3);
 
-    var x = [4]bool{ false, false, false, true };
-    var y = [4]f32{ 0.001, 33.4, 836, -3381.233 };
-    var z = [4]f32{ 0.0, 312.1, -145.9, 9993.55 };
-    _ = .{ &x, &y, &z };
-    const xyz = @select(f32, x, y, z);
-    try expect(mem.eql(f32, &@as([4]f32, xyz), &[4]f32{ 0.0, 312.1, -145.9, -3381.233 }));
+    try testSelectArrays(f16);
+    try testSelectArrays(f32);
+    try testSelectArrays(f64);
+    try testSelectArrays(f80);
+    try testSelectArrays(f128);
 }
 
-test "@select compare result" {
+fn testSelectArrays(comptime T: type) !void {
+    var x = [4]bool{ false, false, false, true };
+    var y = [4]T{ 0.001, 33.4, 836, -3381.233 };
+    var z = [4]T{ 0.0, 312.1, -145.9, 9993.55 };
+    _ = .{ &x, &y, &z };
+    const xyz = @select(T, x, y, z);
+    try expect(mem.eql(T, &@as([4]T, xyz), &[4]T{ 0.0, 312.1, -145.9, -3381.233 }));
+}
+
+test "@select compare result (f16, f32, f64)" {
     if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
     if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
 
     const S = struct {
-        fn min(comptime V: type, lhs: V, rhs: V) V {
-            return @select(@typeInfo(V).vector.child, lhs < rhs, lhs, rhs);
-        }
-
         fn doTheTest() !void {
+            try expect(@reduce(.And, min(@Vector(4, f16), .{ -1, 2, -3, 4 }, .{ 1, -2, 3, -4 }) == @Vector(4, f16){ -1, -2, -3, -4 }));
             try expect(@reduce(.And, min(@Vector(4, f32), .{ -1, 2, -3, 4 }, .{ 1, -2, 3, -4 }) == @Vector(4, f32){ -1, -2, -3, -4 }));
             try expect(@reduce(.And, min(@Vector(2, f64), .{ -1, 2 }, .{ 1, -2 }) == @Vector(2, f64){ -1, -2 }));
         }
@@ -94,4 +107,24 @@ test "@select compare result" {
 
     try S.doTheTest();
     try comptime S.doTheTest();
+}
+
+test "@select compare result (f80, f128)" {
+    if (builtin.cpu.arch.isSpirv()) return error.SkipZigTest; // SPIR-V does not have f80 or f128.
+    if (builtin.zig_backend == .stage2_aarch64) return error.SkipZigTest;
+    if (builtin.zig_backend == .stage2_riscv64) return error.SkipZigTest;
+
+    const S = struct {
+        fn doTheTest() !void {
+            try expect(@reduce(.And, min(@Vector(2, f80), .{ -1, 2 }, .{ 1, -2 }) == @Vector(2, f80){ -1, -2 }));
+            try expect(@reduce(.And, min(@Vector(2, f128), .{ -1, 2 }, .{ 1, -2 }) == @Vector(2, f128){ -1, -2 }));
+        }
+    };
+
+    try S.doTheTest();
+    try comptime S.doTheTest();
+}
+
+fn min(comptime V: type, lhs: V, rhs: V) V {
+    return @select(@typeInfo(V).vector.child, lhs < rhs, lhs, rhs);
 }
