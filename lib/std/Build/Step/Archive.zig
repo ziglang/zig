@@ -97,7 +97,7 @@ pub fn addDirectoryEntry(a: *Archive, entry_path: []const u8, options: EntryOpti
             .mtime = true,
             .detect_executables = options.detect_executables,
         },
-        .path = addStringPrefixed(wc, a.prefix, entry_path),
+        .path = .init(addStringPrefixed(wc, a.prefix, entry_path)),
         .mtime = options.mtime,
     }) catch @panic("OOM");
 }
@@ -147,7 +147,7 @@ pub fn addFile(a: *Archive, entry_path: []const u8, lazy_path: LazyPath, options
             .mtime = options.mtime != null,
             .detect_executables = options.detect_executables,
         },
-        .path = addStringPrefixed(wc, a.prefix, entry_path),
+        .path = .init(addStringPrefixed(wc, a.prefix, entry_path)),
         .lazy_path = lazy_path,
         .mtime = options.mtime,
     }) catch @panic("OOM");
@@ -175,7 +175,7 @@ pub fn addFileContents(
             .mtime = true,
             .detect_executables = options.detect_executables,
         },
-        .path = addStringPrefixed(wc, a.prefix, entry_path),
+        .path = .init(addStringPrefixed(wc, a.prefix, entry_path)),
         .bytes = wc.addBytes(contents) catch @panic("OOM"),
         .mtime = options.mtime,
     }) catch @panic("OOM");
@@ -196,7 +196,7 @@ pub fn addLink(a: *Archive, entry_path: []const u8, link_contents: []const u8, o
             .mtime = true,
             .detect_executables = options.detect_executables,
         },
-        .path = addStringPrefixed(wc, a.prefix, entry_path),
+        .path = .init(addStringPrefixed(wc, a.prefix, entry_path)),
         .bytes = wc.addBytes(link_contents) catch @panic("OOM"),
         .mtime = options.mtime,
     }) catch @panic("OOM");
