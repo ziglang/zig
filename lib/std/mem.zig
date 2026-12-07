@@ -1196,9 +1196,9 @@ pub const indexOfSentinel = findSentinel;
 ///
 /// https://codeberg.org/ziglang/zig/issues/31630
 pub fn findSentinel(comptime T: type, comptime sentinel: T, p: [*:sentinel]const T) usize {
-    var i: usize = 0;
-    while (p[i] != sentinel) : (i += 1) {}
-    return i;
+    var r = p;
+    while (r[0] != sentinel) : (r += 1) {}
+    return r - p;
 }
 
 /// Returns the index of a particular value in a sentinel-terminated pointer, or the index of the
