@@ -4666,6 +4666,9 @@ pub const AT = struct {
     /// Do not follow symbolic links
     pub const SYMLINK_NOFOLLOW = 0x100;
 
+    /// Check access using effective user and group IDs
+    pub const EACCESS = 0x200;
+
     /// Remove directory instead of unlinking file
     pub const REMOVEDIR = 0x200;
 
