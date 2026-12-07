@@ -451,6 +451,7 @@ pub const File = struct {
         build_id: std.zig.BuildId,
         hash_style: Lld.Elf.HashStyle,
         sort_section: ?Lld.Elf.SortSection,
+        icf: ?Lld.Elf.Icf,
         major_subsystem_version: ?u16,
         minor_subsystem_version: ?u16,
         gc_sections: ?bool,
