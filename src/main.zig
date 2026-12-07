@@ -85,7 +85,6 @@ const normal_usage =
     \\  ast-check        Look for simple compile errors in any set of files
     \\  fmt              Reformat Zig source into canonical form
     \\  reduce           Minimize a bug report
-    \\  translate-c      Convert C code to Zig code
     \\
     \\  ar               Combine object files into static archive
     \\  cc               Use Zig as a drop-in C compiler
@@ -375,18 +374,14 @@ fn mainArgs(
             return buildOutputType(gpa, arena, io, args, .cpp, environ_map);
         },
         .@"translate-c" => {
-            dev.check(.translate_c_command);
-            return buildOutputType(gpa, arena, io, args, .translate_c, environ_map);
+            // Deprecation notice to be removed after 0.18.0 is tagged.
+            dev.check(.zen_command);
+            return Io.File.stderr().writeStreamingAll(io, info_translate_c);
         },
         .rc => {
-            const use_server = cmd_args.len > 0 and std.mem.eql(u8, cmd_args[0], "--zig-integration");
-            return jitCmd(gpa, arena, io, cmd_args, environ_map, .{
-                .cmd_name = "resinator",
-                .root_src_path = "resinator/main.zig",
-                .depend_on_aro = true,
-                .prepend_zig_lib_dir_path = true,
-                .server = use_server,
-            });
+            // Deprecation notice to be removed after 0.18.0 is tagged.
+            dev.check(.zen_command);
+            return Io.File.stderr().writeStreamingAll(io, info_rc);
         },
         .fmt => {
             dev.check(.fmt_command);
@@ -852,7 +847,6 @@ const ArgMode = union(enum) {
     build: std.lang.OutputMode,
     cc,
     cpp,
-    translate_c,
     zig_test,
     zig_test_obj,
     run,
@@ -900,8 +894,6 @@ const CliModule = struct {
 
     c_source_files_start: usize,
     c_source_files_end: usize,
-    rc_source_files_start: usize,
-    rc_source_files_end: usize,
 
     const Dep = struct {
         key: []const u8,
@@ -1035,8 +1027,6 @@ fn buildOutputType(
 
     // Tracks the position in c_source_files which have already their owner populated.
     var c_source_files_owner_index: usize = 0;
-    // Tracks the position in rc_source_files which have already their owner populated.
-    var rc_source_files_owner_index: usize = 0;
 
     // null means replace with the test executable binary
     var test_exec_args: std.ArrayList(?[]const u8) = .empty;
@@ -1067,7 +1057,7 @@ fn buildOutputType(
         .opts = .{
             .is_test = switch (arg_mode) {
                 .zig_test, .zig_test_obj => true,
-                .build, .cc, .cpp, .translate_c, .run => false,
+                .build, .cc, .cpp, .run => false,
             },
             // Populated while parsing CLI args.
             .output_mode = undefined,
@@ -1091,7 +1081,6 @@ fn buildOutputType(
         .link_inputs = .empty,
 
         .c_source_files = .empty,
-        .rc_source_files = .empty,
 
         .llvm_m_args = .empty,
         .cc_mmcu = null,
@@ -1113,14 +1102,10 @@ fn buildOutputType(
     var n_jobs: ?u32 = null;
 
     switch (arg_mode) {
-        .build, .translate_c, .zig_test, .zig_test_obj, .run => {
+        .build, .zig_test, .zig_test_obj, .run => {
             switch (arg_mode) {
                 .build => |m| {
                     create_module.opts.output_mode = m;
-                },
-                .translate_c => {
-                    emit_bin = .no;
-                    create_module.opts.output_mode = .Obj;
                 },
                 .zig_test, .run => {
                     create_module.opts.output_mode = .Exe;
@@ -1186,7 +1171,6 @@ fn buildOutputType(
                             &dynamic_linker,
                             &deps,
                             &c_source_files_owner_index,
-                            &rc_source_files_owner_index,
                             &cssan,
                         );
                     } else if (mem.eql(u8, arg, "--error-limit")) {
@@ -1912,13 +1896,8 @@ fn buildOutputType(
                         });
                     },
                     .rc => {
-                        dev.check(.win32_resource);
-                        try create_module.rc_source_files.append(arena, .{
-                            // Populated after module creation.
-                            .owner = undefined,
-                            .src_path = arg,
-                            .extra_flags = try arena.dupe([]const u8, extra_rcflags.items),
-                        });
+                        std.log.info("windows resource compilers such as resinator convert rc files into usable res objects", .{});
+                        fatal("rc files not supported directly by zig compiler", .{});
                     },
                     .zig => {
                         if (root_src_file) |other| {
@@ -2047,11 +2026,8 @@ fn buildOutputType(
                             linker_module_definition_file = it.only_arg;
                         },
                         .rc => {
-                            try create_module.rc_source_files.append(arena, .{
-                                // Populated after module creation.
-                                .owner = undefined,
-                                .src_path = it.only_arg,
-                            });
+                            std.log.info("windows resource compilers such as resinator convert rc files into usable res objects", .{});
+                            fatal("rc files not supported directly by zig compiler", .{});
                         },
                         .zig => {
                             if (root_src_file) |other| {
@@ -3167,10 +3143,6 @@ fn buildOutputType(
         fatal("--time-report requires --listen", .{});
     }
 
-    if (arg_mode == .translate_c and create_module.c_source_files.items.len != 1) {
-        fatal("translate-c expects exactly 1 source file (found {d})", .{create_module.c_source_files.items.len});
-    }
-
     if (show_builtin and root_src_file == null) {
         // Without this, there will be no main module created and no zig
         // compilation unit, and therefore also no builtin.zig contents
@@ -3209,9 +3181,6 @@ fn buildOutputType(
             if (emit_bin == .yes)
                 break :b emit_bin.yes;
 
-            if (create_module.rc_source_files.items.len >= 1)
-                break :b create_module.rc_source_files.items[0].src_path;
-
             if (arg_mode == .run)
                 fatal("`zig run` expects at least one positional argument", .{});
 
@@ -3245,7 +3214,7 @@ fn buildOutputType(
 
         const name = switch (arg_mode) {
             .zig_test => "test",
-            .build, .cc, .cpp, .translate_c, .zig_test_obj, .run => fs.path.stem(fs.path.basename(src_path)),
+            .build, .cc, .cpp, .zig_test_obj, .run => fs.path.stem(fs.path.basename(src_path)),
         };
 
         try create_module.modules.put(arena, name, .{
@@ -3260,15 +3229,12 @@ fn buildOutputType(
             .resolved = null,
             .c_source_files_start = c_source_files_owner_index,
             .c_source_files_end = create_module.c_source_files.items.len,
-            .rc_source_files_start = rc_source_files_owner_index,
-            .rc_source_files_end = create_module.rc_source_files.items.len,
         });
         cssan.reset();
         mod_opts = .{};
         target_arch_os_abi = null;
         target_mcpu = null;
         c_source_files_owner_index = create_module.c_source_files.items.len;
-        rc_source_files_owner_index = create_module.rc_source_files.items.len;
     }
 
     if (!create_module.opts.have_zcu and create_module.opts.is_test) {
@@ -3278,12 +3244,6 @@ fn buildOutputType(
     if (c_source_files_owner_index != create_module.c_source_files.items.len) {
         fatal("C source file {q} has no parent module", .{
             create_module.c_source_files.items[c_source_files_owner_index].src_path,
-        });
-    }
-
-    if (rc_source_files_owner_index != create_module.rc_source_files.items.len) {
-        fatal("resource file {q} has no parent module", .{
-            create_module.rc_source_files.items[rc_source_files_owner_index].src_path,
         });
     }
 
@@ -3396,9 +3356,6 @@ fn buildOutputType(
         if (manifest_file != null) {
             fatal("manifest file is not allowed unless the target object format is coff (Windows/UEFI)", .{});
         }
-        if (create_module.rc_source_files.items.len != 0) {
-            fatal("rc files are not allowed unless the target object format is coff (Windows/UEFI)", .{});
-        }
         if (contains_res_file) {
             fatal("res files are not allowed unless the target object format is coff (Windows/UEFI)", .{});
         }
@@ -3407,7 +3364,6 @@ fn buildOutputType(
     if (create_module.resolved_options.output_mode == .Obj and target.ofmt == .coff) {
         const total_obj_count = create_module.c_source_files.items.len +
             @intFromBool(root_src_file != null) +
-            create_module.rc_source_files.items.len +
             link.countObjectInputs(create_module.link_inputs.items);
         if (total_obj_count > 1) {
             fatal("{s} does not support linking multiple objects into one", .{@tagName(target.ofmt)});
@@ -3619,7 +3575,7 @@ fn buildOutputType(
     }
 
     const clang_passthrough_mode = switch (arg_mode) {
-        .cc, .cpp, .translate_c => true,
+        .cc, .cpp => true,
         else => false,
     };
 
@@ -3673,7 +3629,6 @@ fn buildOutputType(
         .rpath_list = create_module.rpath_list.items,
         .symbol_wrap_set = symbol_wrap_set,
         .c_source_files = create_module.c_source_files.items,
-        .rc_source_files = create_module.rc_source_files.items,
         .manifest_file = manifest_file,
         .rc_includes = rc_includes,
         .mingw_unicode_entry_point = mingw_unicode_entry_point,
@@ -3819,7 +3774,6 @@ fn buildOutputType(
                 arg_mode,
                 all_args,
                 runtime_args_start,
-                environ_map,
             );
             return cleanExit(io);
         },
@@ -3846,7 +3800,6 @@ fn buildOutputType(
                 arg_mode,
                 all_args,
                 runtime_args_start,
-                environ_map,
             );
             return cleanExit(io);
         },
@@ -3857,10 +3810,6 @@ fn buildOutputType(
             .disable_printing = (color == .off),
         });
         defer root_prog_node.end();
-
-        if (arg_mode == .translate_c) {
-            return cmdTranslateC(comp, arena, null, null, root_prog_node, environ_map);
-        }
 
         updateModule(comp, color, root_prog_node) catch |err| switch (err) {
             error.CompileErrorsReported => {
@@ -3892,7 +3841,6 @@ fn buildOutputType(
             // Skip passing `-ofmt`, we want the default for the target, not `.c` anymore.
 
             var prev_has_cflags = false;
-            var prev_has_rcflags = false;
             {
                 if (dirs.zig_lib.path) |zig_lib_path| {
                     try test_exec_args.appendSlice(arena, &.{ "-cflags", "-I", zig_lib_path, "--" });
@@ -3918,17 +3866,6 @@ fn buildOutputType(
                     if (c_source_file.ext) |ext| try test_exec_args.appendSlice(arena, &.{ "-x", ext.toLang() });
                     try test_exec_args.append(arena, c_source_file.src_path);
                     if (c_source_file.ext) |_| try test_exec_args.appendSlice(arena, &.{ "-x", "none" });
-                }
-                for (create_module.rc_source_files.items[mod.rc_source_files_start..mod.rc_source_files_end]) |rc_source_file| {
-                    const rcflags_len = rc_source_file.extra_flags.len;
-                    if (prev_has_rcflags or rcflags_len > 0) {
-                        try test_exec_args.ensureUnusedCapacity(arena, 1 + rcflags_len + 1);
-                        test_exec_args.appendAssumeCapacity("-rcflags");
-                        for (rc_source_file.extra_flags) |extra_flag| test_exec_args.appendAssumeCapacity(extra_flag);
-                        test_exec_args.appendAssumeCapacity("--");
-                    }
-                    prev_has_rcflags = rcflags_len > 0;
-                    try test_exec_args.append(arena, rc_source_file.src_path);
                 }
                 if (mod.target_arch_os_abi) |triple| try test_exec_args.appendSlice(arena, &.{ "-target", triple });
                 if (mod.target_mcpu) |mcpu| try test_exec_args.appendSlice(arena, &.{ "-mcpu", mcpu });
@@ -4003,7 +3940,6 @@ const CreateModule = struct {
     link_inputs: std.ArrayList(link.Input),
 
     c_source_files: std.ArrayList(Compilation.CSourceFile),
-    rc_source_files: std.ArrayList(Compilation.RcSourceFile),
 
     /// e.g. -m3dnow or -mno-outline-atomics. They correspond to std.Target llvm cpu feature names.
     /// This array is populated by zig cc frontend and then has to be converted to zig-style
@@ -4377,8 +4313,6 @@ fn createModule(
 
     for (create_module.c_source_files.items[cli_mod.c_source_files_start..cli_mod.c_source_files_end]) |*item| item.owner = mod;
 
-    for (create_module.rc_source_files.items[cli_mod.rc_source_files_start..cli_mod.rc_source_files_end]) |*item| item.owner = mod;
-
     for (cli_mod.deps) |dep| {
         const dep_index = create_module.modules.getIndex(dep.value) orelse
             fatal("module {q} depends on non-existent module {q}", .{ name, dep.key });
@@ -4407,7 +4341,6 @@ fn serve(
     arg_mode: ArgMode,
     all_args: []const []const u8,
     runtime_args_start: ?usize,
-    environ_map: *process.Environ.Map,
 ) !void {
     const gpa = comp.gpa;
     const io = comp.io;
@@ -4432,8 +4365,6 @@ fn serve(
     const main_progress_node = std.Progress.start(io, .{});
     defer main_progress_node.end();
 
-    const file_system_inputs = comp.file_system_inputs.?;
-
     const IncrementalDebugServer = if (build_options.enable_debug_extensions and !builtin.single_threaded)
         @import("IncrementalDebugServer.zig")
     else
@@ -4456,29 +4387,6 @@ fn serve(
         switch (hdr.tag) {
             .exit => return cleanExit(io),
             .update => {
-                if (arg_mode == .translate_c) {
-                    var arena_instance = std.heap.ArenaAllocator.init(gpa);
-                    defer arena_instance.deinit();
-                    const arena = arena_instance.allocator();
-                    var output: Compilation.TranslateCResult = undefined;
-                    file_system_inputs.clearRetainingCapacity();
-                    try cmdTranslateC(comp, arena, &output, file_system_inputs, main_progress_node, environ_map);
-                    defer output.deinit(gpa);
-
-                    if (file_system_inputs.items.len != 0) {
-                        try server.serveStringMessage(.file_system_inputs, file_system_inputs.items);
-                    }
-
-                    if (output.errors.errorMessageCount() != 0) {
-                        try server.serveErrorBundle(.error_bundle, output.errors);
-                    } else {
-                        try server.serveEmitDigest(&output.digest, .{
-                            .flags = .{ .cache_hit = output.cache_hit },
-                        });
-                    }
-
-                    continue;
-                }
                 try comp.makeBinFileWritable();
                 try comp.update(main_progress_node);
                 try comp.makeBinFileExecutable();
@@ -4893,108 +4801,6 @@ fn updateModule(comp: *Compilation, color: Color, prog_node: std.Progress.Node) 
     }
 }
 
-fn cmdTranslateC(
-    comp: *Compilation,
-    arena: Allocator,
-    fancy_output: ?*Compilation.TranslateCResult,
-    file_system_inputs: ?*std.ArrayList(u8),
-    prog_node: std.Progress.Node,
-    environ_map: *process.Environ.Map,
-) !void {
-    dev.check(.translate_c_command);
-
-    const io = comp.io;
-
-    assert(comp.c_source_files.len == 1);
-    const c_source_file = comp.c_source_files[0];
-
-    const translated_basename = try arena.print("{s}.zig", .{comp.root_name});
-
-    var man: Cache.Manifest = comp.obtainCObjectCacheManifest(comp.root_mod);
-    man.want_shared_lock = false;
-    defer man.deinit();
-
-    man.hash.add(@as(u16, 0xb945)); // Random number to distinguish translate-c from compiling C objects
-    Compilation.cache_helpers.hashCSource(&man, c_source_file) catch |err|
-        fatal("unable to process {q}: {t}", .{ c_source_file.src_path, err });
-
-    var diag: Cache.Manifest.CheckDiagnostic = undefined;
-    const status = man.check(&diag, prog_node) catch |err| switch (err) {
-        error.OutOfMemory, error.Canceled => |e| return e,
-        error.CacheCheckFailed => fatal("translate-c checking cache failed: {f}", .{diag.fmt(&man)}),
-    };
-    std.log.debug("translate-c cache {f}", .{status.fmt(&man)});
-    const result: Compilation.TranslateCResult = if (status == .hit) .{
-        .digest = man.hitDigest(),
-        .cache_hit = true,
-        .errors = std.zig.ErrorBundle.empty,
-    } else result: {
-        const result = try comp.translateC(
-            arena,
-            &man,
-            Compilation.classifyFileExt(c_source_file.src_path),
-            c_source_file.src_path,
-            translated_basename,
-            comp.root_mod,
-            prog_node,
-            environ_map,
-        );
-
-        if (result.errors.errorMessageCount() != 0) {
-            if (fancy_output) |p| {
-                if (file_system_inputs) |buf| try man.populateFileSystemInputs(buf);
-                p.* = result;
-                return;
-            } else {
-                const color: Color = Color.settingFromEnvironment(environ_map);
-                result.errors.renderToStderr(io, .{}, color) catch {};
-                process.exit(1);
-            }
-        }
-
-        man.finalize() catch |err| warn("failed to write cache manifest: {t}", .{err});
-        break :result result;
-    };
-
-    if (file_system_inputs) |buf| try man.populateFileSystemInputs(buf);
-    if (fancy_output) |p| {
-        p.* = result;
-    } else {
-        const hex_digest = Cache.binToHex(result.digest);
-        const out_zig_path = try fs.path.join(arena, &.{ "o", &hex_digest, translated_basename });
-        const zig_file = comp.dirs.local_cache.handle.openFile(io, out_zig_path, .{}) catch |err| {
-            const path = comp.dirs.local_cache.path orelse ".";
-            fatal("unable to open cached translated zig file '{s}{s}{s}': {t}", .{
-                path, fs.path.sep_str, out_zig_path, err,
-            });
-        };
-        defer zig_file.close(io);
-        var stdout_writer = Io.File.stdout().writer(io, &stdout_buffer);
-        var file_reader = zig_file.reader(io, &.{});
-        _ = try stdout_writer.interface.sendFileAll(&file_reader, .unlimited);
-        try stdout_writer.interface.flush();
-        return cleanExit(io);
-    }
-}
-
-pub fn translateC(
-    gpa: Allocator,
-    arena: Allocator,
-    io: Io,
-    argv: []const []const u8,
-    environ_map: *const process.Environ.Map,
-    prog_node: std.Progress.Node,
-    thread_limit: usize,
-    capture: ?*[]u8,
-) !void {
-    try jitCmdInner(gpa, arena, io, argv, environ_map, prog_node, thread_limit, .{
-        .cmd_name = "translate-c",
-        .root_src_path = "translate-c/main.zig",
-        .depend_on_aro = true,
-        .capture = capture,
-    });
-}
-
 const JitCmdOptions = struct {
     cmd_name: []const u8,
     root_src_path: []const u8,
@@ -5003,7 +4809,6 @@ const JitCmdOptions = struct {
     prepend_global_cache_path: bool = false,
     prepend_zig_exe_path: bool = false,
     prepend_seed: bool = false,
-    depend_on_aro: bool = false,
     capture: ?*[]u8 = null,
     /// Send error bundles via std.zig.Server over stdout
     server: bool = false,
@@ -5131,25 +4936,6 @@ fn jitCmdInner(
             .parent = null,
         });
 
-        if (options.depend_on_aro) {
-            const aro_mod = try Module.create(arena, .{
-                .paths = .{
-                    .root = try .fromRoot(arena, &dirs, .zig_lib, "compiler/aro"),
-                    .root_src_path = "aro.zig",
-                },
-                .fully_qualified_name = "aro",
-                .cc_argv = &.{},
-                .inherited = .{
-                    .resolved_target = resolved_target,
-                    .optimize_mode = optimize_mode,
-                    .strip = strip,
-                },
-                .global = config,
-                .parent = null,
-            });
-            try root_mod.deps.put(arena, "aro", aro_mod);
-        }
-
         var create_diag: Compilation.CreateDiagnostic = undefined;
         const comp = Compilation.create(gpa, arena, io, &create_diag, .{
             .dirs = dirs,
@@ -5270,6 +5056,36 @@ const info_zen =
     \\
     \\Together, we serve the users!
     \\
+    \\
+;
+
+const info_translate_c =
+    \\
+    \\C translation has moved to an (official) external package.
+    \\
+    \\Explanation:
+    \\https://ziglang.org/download/0.17.0/release-notes.html#C-Translation-Moving-to-External-Package
+    \\
+    \\C translation package:
+    \\https://codeberg.org/ziglang/translate-c
+    \\
+    \\Please see the README.md for instructions on how to install and use the
+    \\translate-c command line tool.
+    \\
+;
+
+const info_rc =
+    \\
+    \\Windows resource compilation has moved to an external package.
+    \\
+    \\Explanation:
+    \\https://ziglang.org/download/0.17.0/release-notes.html#C-Translation-Moving-to-External-Package
+    \\
+    \\External package:
+    \\https://github.com/squeek502/resinator
+    \\
+    \\Please see the README.md for instructions on how to install and use the
+    \\resinator command line tool.
     \\
 ;
 
@@ -6142,7 +5958,6 @@ fn handleModArg(
     dynamic_linker: *?[]const u8,
     deps: *std.ArrayList(CliModule.Dep),
     c_source_files_owner_index: *usize,
-    rc_source_files_owner_index: *usize,
     cssan: *ClangSearchSanitizer,
 ) !void {
     const gop = try create_module.modules.getOrPut(arena, mod_name);
@@ -6193,8 +6008,6 @@ fn handleModArg(
         .resolved = null,
         .c_source_files_start = c_source_files_owner_index.*,
         .c_source_files_end = create_module.c_source_files.items.len,
-        .rc_source_files_start = rc_source_files_owner_index.*,
-        .rc_source_files_end = create_module.rc_source_files.items.len,
     };
     cssan.reset();
     mod_opts.* = .{};
@@ -6202,7 +6015,6 @@ fn handleModArg(
     target_mcpu.* = null;
     dynamic_linker.* = null;
     c_source_files_owner_index.* = create_module.c_source_files.items.len;
-    rc_source_files_owner_index.* = create_module.rc_source_files.items.len;
 }
 
 fn anyObjectLinkInputs(link_inputs: []const link.UnresolvedInput) bool {

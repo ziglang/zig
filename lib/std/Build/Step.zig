@@ -58,7 +58,6 @@ pub fn Type(comptime tag: Tag) type {
         .options => Options,
         .run => Run,
         .top_level => TopLevel,
-        .translate_c => TranslateC,
         .update_source_files => UpdateSourceFiles,
         .write_file => WriteFile,
     };
@@ -77,7 +76,6 @@ pub const InstallFile = @import("Step/InstallFile.zig");
 pub const ObjCopy = @import("Step/ObjCopy.zig");
 pub const Options = @import("Step/Options.zig");
 pub const Run = @import("Step/Run.zig");
-pub const TranslateC = @import("Step/TranslateC.zig");
 pub const UpdateSourceFiles = @import("Step/UpdateSourceFiles.zig");
 pub const WriteFile = @import("Step/WriteFile.zig");
 
@@ -155,7 +153,6 @@ test {
     _ = ObjCopy;
     _ = Options;
     _ = Run;
-    _ = TranslateC;
     _ = UpdateSourceFiles;
     _ = WriteFile;
 }

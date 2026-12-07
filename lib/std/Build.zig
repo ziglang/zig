@@ -726,10 +726,6 @@ pub fn addFmt(b: *Build, options: Step.Fmt.Options) *Step.Fmt {
     return Step.Fmt.create(b, options);
 }
 
-pub fn addTranslateC(b: *Build, options: Step.TranslateC.Options) *Step.TranslateC {
-    return Step.TranslateC.create(b, options);
-}
-
 pub fn getInstallStep(b: *Build) *Step {
     return &b.package.install_tls.step;
 }

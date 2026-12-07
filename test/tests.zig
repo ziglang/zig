@@ -4044,7 +4044,6 @@ pub fn addCliTests(b: *std.Build) *Step {
             "libc",
             "objcopy",
             "objdump",
-            "rc",
             "reduce",
             "doc",
         }) |cmd| {

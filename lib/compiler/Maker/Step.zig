@@ -30,7 +30,6 @@ pub const InstallFile = @import("Step/InstallFile.zig");
 pub const ObjCopy = @import("Step/ObjCopy.zig");
 pub const Options = @import("Step/Options.zig");
 pub const Run = @import("Step/Run.zig");
-pub const TranslateC = @import("Step/TranslateC.zig");
 pub const UpdateSourceFiles = @import("Step/UpdateSourceFiles.zig");
 pub const WriteFile = @import("Step/WriteFile.zig");
 
@@ -106,7 +105,6 @@ pub const Extended = union(enum) {
     options: Options,
     run: Run,
     top_level: TopLevel,
-    translate_c: TranslateC,
     update_source_files: UpdateSourceFiles,
     write_file: WriteFile,
 
@@ -126,7 +124,6 @@ pub const Extended = union(enum) {
             .options => .{ .options = .{} },
             .run => .{ .run = .{} },
             .top_level => .{ .top_level = .{} },
-            .translate_c => .{ .translate_c = .{} },
             .update_source_files => .{ .update_source_files = .{} },
             .write_file => .{ .write_file = .{} },
         };
@@ -344,7 +341,6 @@ pub fn deinit(step: *Step, gpa: Allocator, io: Io) void {
         .obj_copy,
         .options,
         .top_level,
-        .translate_c,
         .update_source_files,
         .write_file,
         => {},
@@ -661,7 +657,6 @@ fn zigProcessUpdate(step_index: Configuration.Step.Index, maker: *Maker, zp: *Zi
                 else => unreachable,
                 .compile => |*compile| compile.config =
                     body_r.takeStruct(std.zig.Server.Message.Config, .little) catch unreachable,
-                .translate_c => {},
             },
             .error_bundle => {
                 s.result_error_bundle = try std.zig.Server.allocErrorBundle(gpa, body);
