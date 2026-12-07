@@ -1254,7 +1254,7 @@ pub fn findAnySentinel(comptime T: type, comptime sentinel: T, p: [*:sentinel]co
     if (@bitSizeOf(T) > 12) return findAnySentinelLinear(T, sentinel, p, values);
 
     const Int = @Int(.unsigned, @bitSizeOf(T));
-    const Lookup = std.bit_set.Static(std.math.maxInt(Int));
+    const Lookup = std.bit_set.Static(1 << @bitSizeOf(T));
 
     const lut: Lookup = blk: {
         var lut: Lookup = .empty;
@@ -1279,6 +1279,7 @@ test findAnySentinel {
     try testing.expectEqual(1, findAnySentinel(u8, 0, "foo bar", "oa"));
     try testing.expectEqual(0, findAnySentinel(u8, 0, "foo bar", "fb"));
     try testing.expectEqual(4, findAnySentinel(u8, 0, "foo bar", "bar"));
+    try testing.expectEqual(7, findAnySentinel(u8, 0, "foo bar", "\xFD\xFE\xFF"));
 }
 
 /// Returns the index the first found value not in the provided list in a
@@ -1293,7 +1294,7 @@ pub fn findNoneSentinel(comptime T: type, comptime sentinel: T, p: [*:sentinel]c
     if (@bitSizeOf(T) > 12) return findNoneSentinelLinear(T, sentinel, p, values);
 
     const Int = @Int(.unsigned, @bitSizeOf(T));
-    const Lookup = std.bit_set.Static(std.math.maxInt(Int));
+    const Lookup = std.bit_set.Static(1 << @bitSizeOf(T));
 
     const lut: Lookup = blk: {
         var lut: Lookup = .empty;
@@ -1319,6 +1320,7 @@ test findNoneSentinel {
     try testing.expectEqual(1, findNoneSentinel(u8, 0, "foo bar", "fb"));
     try testing.expectEqual(0, findNoneSentinel(u8, 0, "foo bar", "bar"));
     try testing.expectEqual(0, findNoneSentinel(u8, 0, "foo bar", ""));
+    try testing.expectEqual(0, findNoneSentinel(u8, 0, "foo bar", "\xFD\xFE\xFF"));
 }
 
 test "findSentinel vector paths" {
