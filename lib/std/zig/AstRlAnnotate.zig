@@ -34,7 +34,7 @@ tree: *const Ast,
 /// * @as: the second operand consumes the result location
 /// * const: the init expression consumes the result location
 /// * return: the return expression consumes the result location
-nodes_need_rl: RlNeededSet = .{},
+nodes_need_rl: RlNeededSet = .empty,
 
 pub const RlNeededSet = AutoHashMapUnmanaged(Ast.Node.Index, void);
 
@@ -72,7 +72,7 @@ pub fn annotate(gpa: Allocator, arena: Allocator, tree: Ast) Allocator.Error!RlN
     if (tree.errors.len != 0) {
         // We can't perform analysis on a broken AST. AstGen will not run in
         // this case.
-        return .{};
+        return .empty;
     }
 
     for (tree.containerDeclRoot().ast.members) |member_node| {

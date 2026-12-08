@@ -192,8 +192,8 @@ pub fn main(init: std.process.Init) !void {
         .openbsd => &openbsd_targets,
     };
 
-    var path_table = PathTable.init(arena);
-    var hash_to_contents = HashToContents.init(arena);
+    var path_table: PathTable = .empty;
+    var hash_to_contents: HashToContents = .empty;
     var max_bytes_saved: usize = 0;
     var total_bytes: usize = 0;
 
@@ -297,7 +297,7 @@ pub fn main(init: std.process.Init) !void {
                             hasher.update(rel_path);
                             hasher.update(trimmed);
                             hasher.final(hash);
-                            const gop = try hash_to_contents.getOrPut(hash);
+                            const gop = try hash_to_contents.getOrPut(arena, hash);
                             if (gop.found_existing) {
                                 max_bytes_saved += raw_bytes.len;
                                 gop.value_ptr.hit_count += 1;
@@ -312,7 +312,7 @@ pub fn main(init: std.process.Init) !void {
                                     .is_generic = false,
                                 };
                             }
-                            const path_gop = try path_table.getOrPut(rel_path);
+                            const path_gop = try path_table.getOrPut(arena, rel_path);
                             const target_to_hash = if (path_gop.found_existing) path_gop.value_ptr.* else blk: {
                                 const ptr = try arena.create(TargetToHash);
                                 ptr.* = .empty;

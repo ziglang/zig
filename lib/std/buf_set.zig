@@ -1,32 +1,35 @@
 const std = @import("std.zig");
-const StringHashMap = std.StringHashMap;
 const mem = @import("mem.zig");
 const Allocator = mem.Allocator;
 const testing = std.testing;
 
-/// A BufSet is a set of strings.  The BufSet duplicates
-/// strings internally, and never takes ownership of strings
-/// which are passed to it.
+/// A set of strings. Duplicates strings internally, and never keeps references to strings which are
+/// passed to it.
 pub const BufSet = struct {
     hash_map: BufSetHashMap,
+    allocator: Allocator,
 
-    const BufSetHashMap = StringHashMap(void);
+    const BufSetHashMap = std.hash_map.String(void);
     pub const Iterator = BufSetHashMap.KeyIterator;
 
     /// Create a BufSet using an allocator.  The allocator will
     /// be used internally for both backing allocations and
     /// string duplication.
-    pub fn init(a: Allocator) BufSet {
-        return .{ .hash_map = BufSetHashMap.init(a) };
+    pub fn init(allocator: Allocator) BufSet {
+        return .{
+            .hash_map = .empty,
+            .allocator = allocator,
+        };
     }
 
     /// Free a BufSet along with all stored keys.
     pub fn deinit(self: *BufSet) void {
+        const allocator = self.allocator;
         var it = self.hash_map.keyIterator();
         while (it.next()) |key_ptr| {
-            self.free(key_ptr.*);
+            allocator.free(key_ptr.*);
         }
-        self.hash_map.deinit();
+        self.hash_map.deinit(allocator);
         self.* = undefined;
     }
 
@@ -34,9 +37,10 @@ pub const BufSet = struct {
     /// copied, so the caller may delete or reuse the
     /// passed string immediately.
     pub fn insert(self: *BufSet, value: []const u8) !void {
-        const gop = try self.hash_map.getOrPut(value);
+        const allocator = self.allocator;
+        const gop = try self.hash_map.getOrPut(allocator, value);
         if (!gop.found_existing) {
-            gop.key_ptr.* = self.copy(value) catch |err| {
+            gop.key_ptr.* = allocator.dupe(u8, value) catch |err| {
                 _ = self.hash_map.remove(value);
                 return err;
             };
@@ -50,8 +54,9 @@ pub const BufSet = struct {
 
     /// Remove an item from the set.
     pub fn remove(self: *BufSet, value: []const u8) void {
+        const allocator = self.allocator;
         const kv = self.hash_map.fetchRemove(value) orelse return;
-        self.free(kv.key);
+        allocator.free(kv.key);
     }
 
     /// Returns the number of items stored in the set
@@ -65,21 +70,16 @@ pub const BufSet = struct {
         return self.hash_map.keyIterator();
     }
 
-    /// Get the allocator used by this set
-    pub fn allocator(self: *const BufSet) Allocator {
-        return self.hash_map.allocator;
-    }
-
     /// Creates a copy of this BufSet, using a specified allocator.
-    pub fn cloneWithAllocator(
-        self: *const BufSet,
-        new_allocator: Allocator,
-    ) Allocator.Error!BufSet {
-        const cloned_hashmap = try self.hash_map.cloneWithAllocator(new_allocator);
-        const cloned = BufSet{ .hash_map = cloned_hashmap };
+    pub fn cloneWithAllocator(self: *const BufSet, new_allocator: Allocator) Allocator.Error!BufSet {
+        const cloned_hashmap = try self.hash_map.clone(new_allocator);
+        const cloned: BufSet = .{
+            .hash_map = cloned_hashmap,
+            .allocator = new_allocator,
+        };
         var it = cloned.hash_map.keyIterator();
         while (it.next()) |key_ptr| {
-            key_ptr.* = try cloned.copy(key_ptr.*);
+            key_ptr.* = try new_allocator.dupe(u8, key_ptr.*);
         }
 
         return cloned;
@@ -87,7 +87,7 @@ pub const BufSet = struct {
 
     /// Creates a copy of this BufSet, using the same allocator.
     pub fn clone(self: *const BufSet) Allocator.Error!BufSet {
-        return self.cloneWithAllocator(self.allocator());
+        return self.cloneWithAllocator(self.allocator);
     }
 
     test clone {
@@ -105,16 +105,6 @@ pub const BufSet = struct {
             error.OutOfMemory,
             original.cloneWithAllocator(testing.failing_allocator),
         );
-    }
-
-    fn free(self: *const BufSet, value: []const u8) void {
-        self.hash_map.allocator.free(value);
-    }
-
-    fn copy(self: *const BufSet, value: []const u8) ![]const u8 {
-        const result = try self.hash_map.allocator.alloc(u8, value.len);
-        @memcpy(result, value);
-        return result;
     }
 };
 

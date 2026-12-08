@@ -204,7 +204,7 @@ pub fn run(gpa: Allocator, arena: Allocator, io: Io, args: []const []const u8) !
         .gpa = gpa,
         .arena = arena,
         .io = io,
-        .seen = .init(gpa),
+        .seen = .empty,
         .any_error = false,
         .check_ast = check_ast_flag,
         .force_zon = force_zon,
@@ -214,7 +214,7 @@ pub fn run(gpa: Allocator, arena: Allocator, io: Io, args: []const []const u8) !
         .stats = null,
         .fix_precedence = fix_precedence,
     };
-    defer fmt.seen.deinit();
+    defer fmt.seen.deinit(gpa);
     defer fmt.out_buffer.deinit();
 
     if (enable_stats) {
@@ -247,7 +247,7 @@ pub fn run(gpa: Allocator, arena: Allocator, io: Io, args: []const []const u8) !
             },
             else => |e| return e,
         };
-        try fmt.seen.put(stat.inode, {});
+        try fmt.seen.put(gpa, stat.inode, {});
     }
 
     for (input_files.items) |file_path| {
@@ -325,12 +325,13 @@ fn fmtPathDir(
     parent_sub_path: []const u8,
 ) !void {
     const io = fmt.io;
+    const gpa = fmt.gpa;
 
     var dir = try parent_dir.openDir(io, parent_sub_path, .{ .iterate = true });
     defer dir.close(io);
 
     const stat = try dir.stat(io);
-    if (try fmt.seen.fetchPut(stat.inode, {})) |_| return;
+    if (try fmt.seen.fetchPut(gpa, stat.inode, {})) |_| return;
 
     var dir_it = dir.iterate();
     while (try dir_it.next(io)) |entry| {
@@ -340,8 +341,8 @@ fn fmtPathDir(
 
         const is_zig_or_zon = entry.kind == .file and (mem.endsWith(u8, entry.name, ".zig") or mem.endsWith(u8, entry.name, ".zon"));
         if (is_dir or is_zig_or_zon) {
-            const full_path = try fs.path.join(fmt.gpa, &[_][]const u8{ file_path, entry.name });
-            defer fmt.gpa.free(full_path);
+            const full_path = try fs.path.join(gpa, &[_][]const u8{ file_path, entry.name });
+            defer gpa.free(full_path);
 
             if (is_dir) {
                 try fmtPathDir(fmt, full_path, check_mode, dir, entry.name);
@@ -389,7 +390,7 @@ fn fmtPathFile(
     file_closed = true;
 
     // Add to set after no longer possible to get error.IsDir.
-    if (try fmt.seen.fetchPut(stat.inode, {})) |_| return;
+    if (try fmt.seen.fetchPut(gpa, stat.inode, {})) |_| return;
 
     const mode: std.zig.Ast.Mode = mode: {
         if (fmt.force_zon) break :mode .zon;

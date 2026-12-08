@@ -2022,7 +2022,7 @@ fn instantiatePackage(
         .user_input_options = package_options.*,
         .invalid_user_input = false,
         .default_step = &child_package.install_tls.step,
-        .top_level_steps = .{},
+        .top_level_steps = .empty,
         .dep_prefix = child_dep_prefix,
         .modules = .empty,
         .named_writefiles = .empty,

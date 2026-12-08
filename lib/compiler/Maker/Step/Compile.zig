@@ -1107,8 +1107,8 @@ const CliNamedModules = struct {
         const conf_compile = compile_index.ptr(conf).extended.get(conf.extra).compile;
 
         var result: CliNamedModules = .{
-            .modules = .{},
-            .names = .{},
+            .modules = .empty,
+            .names = .empty,
         };
         const modules = try getModuleList(arena, module_graph, conf_compile.root_module, conf);
         {

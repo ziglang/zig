@@ -3466,8 +3466,8 @@ fn resolveComptimeKnownAllocPtr(sema: *Sema, block: *Block, alloc: Air.Inst.Ref,
     } });
 
     // Maps from pointers into the runtime allocs, to comptime-mutable pointers into the comptime alloc
-    var ptr_mapping = std.AutoHashMap(Air.Inst.Index, InternPool.Index).init(sema.arena);
-    try ptr_mapping.ensureTotalCapacity(@intCast(stores.len));
+    var ptr_mapping: std.AutoHashMap(Air.Inst.Index, InternPool.Index) = .empty;
+    try ptr_mapping.ensureTotalCapacity(sema.arena, @intCast(stores.len));
     ptr_mapping.putAssumeCapacity(alloc_inst, alloc_ptr);
 
     // Whilst constructing our mapping, we will also initialize optional and error union payloads when
@@ -3619,7 +3619,7 @@ fn resolveComptimeKnownAllocPtr(sema: *Sema, block: *Block, alloc: Air.Inst.Ref,
                 break :ptr (try parent_ptr_val.ptrElem(idx, pt)).toIntern();
             },
         };
-        try ptr_mapping.put(air_ptr, new_ptr);
+        try ptr_mapping.put(sema.arena, air_ptr, new_ptr);
     }
 
     // We have a correlation between AIR pointers and decl pointers. Perform all stores at comptime.
@@ -17281,8 +17281,8 @@ fn typeInfoDecls(
     var decl_vals: std.ArrayList(InternPool.Index) = .empty;
     defer decl_vals.deinit(gpa);
 
-    var seen_namespaces = std.AutoHashMap(*Namespace, void).init(gpa);
-    defer seen_namespaces.deinit();
+    var seen_namespaces: std.AutoHashMap(*Namespace, void) = .empty;
+    defer seen_namespaces.deinit(gpa);
 
     try sema.typeInfoNamespaceDecls(opt_namespace, gpa, &decl_vals, &seen_namespaces);
 
@@ -17335,7 +17335,7 @@ fn typeInfoNamespaceDecls(
     };
     const namespace = zcu.namespacePtr(namespace_index);
 
-    const gop = try seen_namespaces.getOrPut(namespace);
+    const gop = try seen_namespaces.getOrPut(gpa, namespace);
     if (gop.found_existing) return;
 
     for (namespace.pub_decls.keys()) |nav| {

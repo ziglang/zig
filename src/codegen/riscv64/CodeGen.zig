@@ -6035,22 +6035,23 @@ fn airBoolOp(func: *Func, inst: Air.Inst.Index) !void {
 }
 
 fn airAsm(func: *Func, inst: Air.Inst.Index) !void {
+    const gpa = func.gpa;
     const unwrapped_asm = func.air.unwrapAsm(inst);
     const outputs = unwrapped_asm.outputs;
     const inputs = unwrapped_asm.inputs;
 
     var result: MCValue = .none;
     var args: std.ArrayList(MCValue) = .empty;
-    try args.ensureTotalCapacity(func.gpa, outputs.len + inputs.len);
+    try args.ensureTotalCapacity(gpa, outputs.len + inputs.len);
     defer {
         for (args.items) |arg| if (arg.getReg()) |reg| func.register_manager.unlockReg(.{
             .tracked_index = RegisterManager.indexOfRegIntoTracked(reg) orelse continue,
         });
-        args.deinit(func.gpa);
+        args.deinit(gpa);
     }
-    var arg_map = std.StringHashMap(u8).init(func.gpa);
-    try arg_map.ensureTotalCapacity(@intCast(outputs.len + inputs.len));
-    defer arg_map.deinit();
+    var arg_map: std.hash_map.String(u8) = .empty;
+    try arg_map.ensureTotalCapacity(gpa, @intCast(outputs.len + inputs.len));
+    defer arg_map.deinit(gpa);
 
     var it = unwrapped_asm.iterateOutputs();
     while (it.next()) |output| {
@@ -6191,8 +6192,8 @@ fn airAsm(func: *Func, inst: Air.Inst.Index) !void {
     var labels: std.StringHashMapUnmanaged(Label) = .empty;
     defer {
         var label_it = labels.valueIterator();
-        while (label_it.next()) |label| label.pending_relocs.deinit(func.gpa);
-        labels.deinit(func.gpa);
+        while (label_it.next()) |label| label.pending_relocs.deinit(gpa);
+        labels.deinit(gpa);
     }
 
     const asm_source = unwrapped_asm.source;
@@ -6207,7 +6208,7 @@ fn airAsm(func: *Func, inst: Air.Inst.Index) !void {
             if (!Label.isValid(.definition, label_name))
                 return func.fail("invalid label: '{s}'", .{label_name});
 
-            const label_gop = try labels.getOrPut(func.gpa, label_name);
+            const label_gop = try labels.getOrPut(gpa, label_name);
             if (!label_gop.found_existing) label_gop.value_ptr.* = .{} else {
                 const anon = std.ascii.isDigit(label_name[0]);
                 if (!anon and label_gop.value_ptr.pending_relocs.items.len == 0)
@@ -6217,7 +6218,7 @@ fn airAsm(func: *Func, inst: Air.Inst.Index) !void {
                 if (anon)
                     label_gop.value_ptr.pending_relocs.clearRetainingCapacity()
                 else
-                    label_gop.value_ptr.pending_relocs.clearAndFree(func.gpa);
+                    label_gop.value_ptr.pending_relocs.clearAndFree(gpa);
             }
             label_gop.value_ptr.target = @intCast(func.mir_instructions.len);
         } else continue;
@@ -6287,7 +6288,7 @@ fn airAsm(func: *Func, inst: Air.Inst.Index) !void {
                 op.* = .{ .reg = addr_reg };
             } else if (Label.isValid(.reference, op_str)) {
                 const anon = std.ascii.isDigit(op_str[0]);
-                const label_gop = try labels.getOrPut(func.gpa, op_str[0..if (anon) 1 else op_str.len]);
+                const label_gop = try labels.getOrPut(gpa, op_str[0..if (anon) 1 else op_str.len]);
                 if (!label_gop.found_existing) label_gop.value_ptr.* = .{};
                 if (anon and (op_str[1] == 'b' or op_str[1] == 'B') and !label_gop.found_existing)
                     return func.fail("undefined label: '{s}'", .{op_str});
@@ -6296,7 +6297,7 @@ fn airAsm(func: *Func, inst: Air.Inst.Index) !void {
                     op_str[1] == 'f' or op_str[1] == 'F'
                 else
                     !label_gop.found_existing or pending_relocs.items.len > 0)
-                    try pending_relocs.append(func.gpa, @intCast(func.mir_instructions.len));
+                    try pending_relocs.append(gpa, @intCast(func.mir_instructions.len));
                 op.* = .{ .inst = label_gop.value_ptr.target };
             } else return func.fail("invalid operand: '{s}'", .{op_str});
         } else if (op_it.next()) |op_str| return func.fail("extra operand: '{s}'", .{op_str});

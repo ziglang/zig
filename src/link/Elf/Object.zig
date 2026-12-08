@@ -1029,9 +1029,10 @@ pub fn convertCommonSymbols(self: *Object, elf_file: *Elf) !void {
 }
 
 pub fn resolveGroups(self: *Object, elf_file: *Elf, table: anytype) !void {
+    const gpa = elf_file.base.comp.gpa;
     for (self.groups.items, 0..) |*g, gi| {
         const signature = g.signature(elf_file);
-        const gop = try table.getOrPut(signature);
+        const gop = try table.getOrPut(gpa, signature);
         if (!gop.found_existing) {
             gop.value_ptr.* = .{ .index = @intCast(gi), .file = self.index };
             continue;

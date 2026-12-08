@@ -9859,7 +9859,7 @@ fn addMap(ip: *InternPool, gpa: Allocator, io: Io, tid: Zcu.PerThread.Id, cap: u
     const unwrapped: MapIndex.Unwrapped = .{ .tid = tid, .index = maps.mutate.len };
     const ptr = try maps.addOne();
     errdefer maps.mutate.len = unwrapped.index;
-    ptr[0].* = .{};
+    ptr[0].* = .empty;
     try ptr[0].ensureTotalCapacity(gpa, cap);
     return unwrapped.wrap(ip);
 }

@@ -2809,7 +2809,7 @@ pub const FunctionAttributes = enum(u32) {
 
         fn getOrPutMap(self: *Wip, allocator: Allocator, index: usize) Allocator.Error!*Map {
             if (index >= self.maps.items.len)
-                try self.maps.appendNTimes(allocator, .{}, index + 1 - self.maps.items.len);
+                try self.maps.appendNTimes(allocator, .empty, index + 1 - self.maps.items.len);
             return &self.maps.items[index];
         }
 
@@ -7714,8 +7714,9 @@ pub const WipFunction = struct {
                         return wip_name.next_name;
                     },
                     _ => {
+                        const allocator = wip_name.builder.gpa;
                         assert(!name.isAnon());
-                        const gop = try wip_name.next_unique_name.getOrPut(name);
+                        const gop = try wip_name.next_unique_name.getOrPut(allocator, name);
                         if (!gop.found_existing) {
                             gop.value_ptr.* = @fromBackingInt(0);
                             return name;
@@ -7728,7 +7729,7 @@ pub const WipFunction = struct {
                                 sep,
                                 gop.value_ptr.fmtRaw(wip_name.builder),
                             });
-                            const unique_gop = try wip_name.next_unique_name.getOrPut(unique_name);
+                            const unique_gop = try wip_name.next_unique_name.getOrPut(allocator, unique_name);
                             if (!unique_gop.found_existing) {
                                 unique_gop.value_ptr.* = @fromBackingInt(0);
                                 return unique_name;
@@ -7738,10 +7739,10 @@ pub const WipFunction = struct {
                 }
             }
         } = .{
-            .next_unique_name = std.AutoHashMap(String, String).init(gpa),
+            .next_unique_name = .empty,
             .builder = self.builder,
         };
-        defer wip_name.next_unique_name.deinit();
+        defer wip_name.next_unique_name.deinit(gpa);
 
         var value_index: u32 = 0;
         for (0..params_len) |param_index| {

@@ -154,8 +154,8 @@ pub const Value = union(enum) {
         } else if (node.cast(Node.Map)) |map| {
             // TODO use ContextAdapted HashMap and do not duplicate keys, intern
             // in a contiguous string buffer.
-            var out_map = std.StringHashMap(Value).init(arena);
-            try out_map.ensureUnusedCapacity(math.cast(u32, map.values.items.len) orelse return error.Overflow);
+            var out_map: std.hash_map.String(Value) = .empty;
+            try out_map.ensureUnusedCapacity(arena, math.cast(u32, map.values.items.len) orelse return error.Overflow);
 
             for (map.values.items) |entry| {
                 const key = try arena.dupe(u8, tree.getRaw(entry.key, entry.key));
@@ -170,7 +170,7 @@ pub const Value = union(enum) {
                 gop.value_ptr.* = value;
             }
 
-            return Value{ .map = out_map };
+            return .{ .map = out_map };
         } else if (node.cast(Node.List)) |list| {
             var out_list: std.ArrayList(Value) = .empty;
             try out_list.ensureUnusedCapacity(arena, list.values.items.len);

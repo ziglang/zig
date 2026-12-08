@@ -54,11 +54,11 @@ arg_layouts: []const Value.Index = &.{},
 
 // Analysis
 /// Definition order of AIR instructions.
-def_order: std.AutoArrayHashMapUnmanaged(Air.Inst.Index, void) = .empty,
+def_order: std.array_hash_map.Auto(Air.Inst.Index, void) = .empty,
 /// Stack of active blocks. Value is undefined during analysis.
-active_blocks: std.AutoArrayHashMapUnmanaged(Air.Inst.Index, Block) = .empty,
+active_blocks: std.array_hash_map.Auto(Air.Inst.Index, Block) = .empty,
 /// Loops. The last entry is Loop.invalid, which is added in `finishAnalysis`.
-loops: std.AutoArrayHashMapUnmanaged(Air.Inst.Index, Loop) = .empty,
+loops: std.array_hash_map.Auto(Air.Inst.Index, Loop) = .empty,
 /// Stack of active loops.
 active_loops: std.ArrayList(Loop.Index) = .empty,
 /// Loop liveness
@@ -79,7 +79,7 @@ loop_outer_live: struct {
     ///       %8 add %2 %5
     /// Only (loop 0, %1), (loop 0, %2), (loop 0, %3), (loop 1, %5) will be recorded, because,
     /// although %2 and %3 are used in loop 1, they are in the outer layer of loop 0, not loop 1.
-    set: std.AutoArrayHashMapUnmanaged(struct { Loop.Index, Air.Inst.Index }, void) = .empty,
+    set: std.array_hash_map.Auto(struct { Loop.Index, Air.Inst.Index }, void) = .empty,
     /// List representation of `loop_live.set`, for faster indexing.
     list: std.ArrayList(Air.Inst.Index) = .empty,
 } = .{},
@@ -5329,7 +5329,7 @@ fn dumpValuesInner(isel: *Select, which: WhichValues) !void {
     defer std.debug.unlockStderr();
     const stderr = &locked_stderr.file_writer.interface;
 
-    var reverse_live_values: std.AutoArrayHashMapUnmanaged(Value.Index, std.ArrayList(Air.Inst.Index)) = .empty;
+    var reverse_live_values: std.array_hash_map.Auto(Value.Index, std.ArrayList(Air.Inst.Index)) = .empty;
     defer {
         for (reverse_live_values.values()) |*list| list.deinit(gpa);
         reverse_live_values.deinit(gpa);
@@ -5358,7 +5358,7 @@ fn dumpValuesInner(isel: *Select, which: WhichValues) !void {
         };
     }
 
-    var roots: std.AutoArrayHashMapUnmanaged(Value.Index, u32) = .empty;
+    var roots: std.array_hash_map.Auto(Value.Index, u32) = .empty;
     defer roots.deinit(gpa);
     {
         try roots.ensureTotalCapacity(gpa, isel.values.items.len);
@@ -5417,7 +5417,7 @@ fn printValueAndParts(isel: *Select, writer: *std.Io.Writer, target_vi: Value.In
     const zcu = isel.pt.zcu;
     const gpa = zcu.gpa;
 
-    var roots: std.AutoArrayHashMapUnmanaged(Value.Index, u32) = .empty;
+    var roots: std.array_hash_map.Auto(Value.Index, u32) = .empty;
     defer roots.deinit(gpa);
 
     var root_vi = target_vi;

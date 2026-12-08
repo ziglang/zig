@@ -7,6 +7,7 @@ const Dir = std.Io.Dir;
 const mem = std.mem;
 const json = std.json;
 const assert = std.debug.assert;
+const Allocator = std.mem.Allocator;
 
 // All references to other features are based on "zig name" as the key.
 
@@ -265,7 +266,7 @@ fn processOneTargetInner(io: Io, job: Job) !void {
     const progress_node = job.root_progress.start(target.zig_name, 3);
     defer progress_node.end();
 
-    var features_table = std.StringHashMap(Feature).init(arena);
+    var features_table: std.hash_map.String(Feature) = .empty;
     var all_features: std.ArrayList(Feature) = .empty;
     var all_models: std.ArrayList(Model) = .empty;
 
@@ -322,7 +323,7 @@ fn processOneTargetInner(io: Io, job: Job) !void {
 
         const collate_progress = progress_node.start("collating LLVM data", 0);
 
-        var model_aliases = std.StringHashMap(std.ArrayList([]const u8)).init(arena); // uses LLVM names
+        var model_aliases: std.hash_map.String(std.ArrayList([]const u8)) = .empty; // uses LLVM names
 
         {
             var it = root_map.iterator();
@@ -336,7 +337,7 @@ fn processOneTargetInner(io: Io, job: Job) !void {
                     const llvm_alias = kv.value_ptr.object.get("Name").?.string;
                     const llvm_name = kv.value_ptr.object.get("Alias").?.string;
 
-                    const gop = try model_aliases.getOrPut(llvm_name);
+                    const gop = try model_aliases.getOrPut(arena, llvm_name);
                     if (!gop.found_existing) gop.value_ptr.* = .empty;
                     try gop.value_ptr.append(arena, llvm_alias);
                 }
@@ -407,7 +408,7 @@ fn processOneTargetInner(io: Io, job: Job) !void {
                         .deps = deps.items,
                         .flatten = flatten,
                     };
-                    try features_table.put(zig_name, feature);
+                    try features_table.put(arena, zig_name, feature);
                     if (!omit and !flatten) {
                         try all_features.append(arena, feature);
                     }
@@ -431,7 +432,7 @@ fn processOneTargetInner(io: Io, job: Job) !void {
     }
 
     for (target.extra_features) |extra_feature| {
-        try features_table.put(extra_feature.zig_name, extra_feature);
+        try features_table.put(arena, extra_feature.zig_name, extra_feature);
         try all_features.append(arena, extra_feature);
     }
     for (target.extra_models) |extra_model| {
@@ -517,9 +518,9 @@ fn processOneTargetInner(io: Io, job: Job) !void {
                 },
             );
         }
-        var deps_set = std.StringHashMap(void).init(arena);
+        var deps_set: std.hash_map.String(void) = .empty;
         for (feature.deps) |dep| {
-            try putDep(&deps_set, features_table, dep);
+            try putDep(arena, &deps_set, features_table, dep);
         }
         try pruneFeatures(arena, features_table, &deps_set);
         var dependencies: std.ArrayList([]const u8) = .empty;
@@ -562,9 +563,9 @@ fn processOneTargetInner(io: Io, job: Job) !void {
         \\
     );
     for (all_models.items) |model| {
-        var deps_set = std.StringHashMap(void).init(arena);
+        var deps_set: std.hash_map.String(void) = .empty;
         for (model.features) |feature_zig_name| {
-            try putDep(&deps_set, features_table, feature_zig_name);
+            try putDep(arena, &deps_set, features_table, feature_zig_name);
         }
         try pruneFeatures(arena, features_table, &deps_set);
         var model_features: std.ArrayList([]const u8) = .empty;
@@ -644,7 +645,7 @@ fn featureLessThan(_: void, a: Feature, b: Feature) bool {
 }
 
 fn addModel(
-    arena: mem.Allocator,
+    arena: Allocator,
     target: ArchTarget,
     root_map: *const json.ObjectMap,
     processor: *const json.ObjectMap,
@@ -714,7 +715,7 @@ fn asciiLessThan(_: void, a: []const u8, b: []const u8) bool {
     return std.ascii.lessThanIgnoreCase(a, b);
 }
 
-fn llvmNameToZigName(arena: mem.Allocator, llvm_name: []const u8) ![]const u8 {
+fn llvmNameToZigName(arena: Allocator, llvm_name: []const u8) ![]const u8 {
     const duped = try arena.dupe(u8, llvm_name);
     for (duped) |*byte| switch (byte.*) {
         '-', '.' => byte.* = '_',
@@ -724,7 +725,7 @@ fn llvmNameToZigName(arena: mem.Allocator, llvm_name: []const u8) ![]const u8 {
 }
 
 fn llvmFeatureNameToZigNameOmit(
-    arena: mem.Allocator,
+    arena: Allocator,
     target: ArchTarget,
     llvm_name: []const u8,
 ) !?[]const u8 {
@@ -749,19 +750,19 @@ fn hasSuperclass(obj: *const json.ObjectMap, class_name: []const u8) bool {
 }
 
 fn pruneFeatures(
-    arena: mem.Allocator,
-    features_table: std.StringHashMap(Feature),
-    deps_set: *std.StringHashMap(void),
+    arena: Allocator,
+    features_table: std.hash_map.String(Feature),
+    deps_set: *std.hash_map.String(void),
 ) !void {
     // For each element, recursively iterate over the dependencies and add
     // everything we find to a "deletion set".
     // Then, iterate over the deletion set and delete all that stuff from `deps_set`.
-    var deletion_set = std.StringHashMap(void).init(arena);
+    var deletion_set: std.hash_map.String(void) = .empty;
     {
         var it = deps_set.keyIterator();
         while (it.next()) |key| {
             const feature = features_table.get(key.*).?;
-            try walkFeatures(features_table, &deletion_set, feature);
+            try walkFeatures(arena, features_table, &deletion_set, feature);
         }
     }
     {
@@ -773,28 +774,30 @@ fn pruneFeatures(
 }
 
 fn walkFeatures(
-    features_table: std.StringHashMap(Feature),
-    deletion_set: *std.StringHashMap(void),
+    arena: Allocator,
+    features_table: std.hash_map.String(Feature),
+    deletion_set: *std.hash_map.String(void),
     feature: Feature,
 ) error{OutOfMemory}!void {
     for (feature.deps) |dep| {
-        if ((try deletion_set.getOrPut(dep)).found_existing) continue;
+        if ((try deletion_set.getOrPut(arena, dep)).found_existing) continue;
         const other_feature = features_table.get(dep).?;
-        try walkFeatures(features_table, deletion_set, other_feature);
+        try walkFeatures(arena, features_table, deletion_set, other_feature);
     }
 }
 
 fn putDep(
-    deps_set: *std.StringHashMap(void),
-    features_table: std.StringHashMap(Feature),
+    arena: Allocator,
+    deps_set: *std.hash_map.String(void),
+    features_table: std.hash_map.String(Feature),
     zig_feature_name: []const u8,
 ) error{OutOfMemory}!void {
     const feature = features_table.get(zig_feature_name).?;
     if (feature.flatten) {
         for (feature.deps) |dep| {
-            try putDep(deps_set, features_table, dep);
+            try putDep(arena, deps_set, features_table, dep);
         }
     } else {
-        try deps_set.put(zig_feature_name, {});
+        try deps_set.put(arena, zig_feature_name, {});
     }
 }
