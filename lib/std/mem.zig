@@ -1221,7 +1221,28 @@ test findScalarSentinel {
     try testing.expectEqual(7, findScalarSentinel(u8, 0, "foo bar", 0));
 }
 
-/// Returns the index of of any value in the provided list in a sentinel-terminated pointer, or the index of the
+/// Returns the index of the first found value not equal to a particular value in a
+/// sentinel-terminated pointer, or the index of the sentinel, if no different value is found.
+///
+/// To distinguish between these two scenarios, make an equality check to the sentinel at the
+/// returned index.
+///
+/// https://codeberg.org/ziglang/zig/issues/31630
+pub fn findDifferentSentinel(comptime T: type, comptime sentinel: T, p: [*:sentinel]const T, value: T) usize {
+    if (value == sentinel) return 0;
+    var i: usize = 0;
+    while (p[i] == value) : (i += 1) {}
+    return i;
+}
+
+test findDifferentSentinel {
+    try testing.expectEqual(0, findDifferentSentinel(u8, 0, "foo bar", 0));
+    try testing.expectEqual(6, findDifferentSentinel(u8, 0, "aaaaaabaaaaaa", 'a'));
+    try testing.expectEqual(13, findDifferentSentinel(u8, 0, "aaaaaaaaaaaaa", 'a'));
+    try testing.expectEqual(1, findDifferentSentinel(u8, 0, "baaaaaaa", 'b'));
+}
+
+/// Returns the index of any value in the provided list in a sentinel-terminated pointer, or the index of the
 /// sentinel, if no value is found.
 ///
 /// To distinguish between these two scenarios, make an equality check to the sentinel at the
@@ -1233,7 +1254,7 @@ pub fn findAnySentinel(comptime T: type, comptime sentinel: T, p: [*:sentinel]co
     if (@bitSizeOf(T) > 12) return findAnySentinelLinear(T, sentinel, p, values);
 
     const Int = @Int(.unsigned, @bitSizeOf(T));
-    const Lookup = std.bit_set.Static(std.math.maxInt(Int));
+    const Lookup = std.bit_set.Static(1 << @bitSizeOf(T));
 
     const lut: Lookup = blk: {
         var lut: Lookup = .empty;
@@ -1258,6 +1279,48 @@ test findAnySentinel {
     try testing.expectEqual(1, findAnySentinel(u8, 0, "foo bar", "oa"));
     try testing.expectEqual(0, findAnySentinel(u8, 0, "foo bar", "fb"));
     try testing.expectEqual(4, findAnySentinel(u8, 0, "foo bar", "bar"));
+    try testing.expectEqual(7, findAnySentinel(u8, 0, "foo bar", "\xFD\xFE\xFF"));
+}
+
+/// Returns the index the first found value not in the provided list in a
+/// sentinel-terminated pointer, or the index of the sentinel, if no value is found.
+///
+/// To distinguish between these two scenarios, make an equality check to the sentinel at the
+/// returned index.
+///
+/// https://codeberg.org/ziglang/zig/issues/31630
+pub fn findNoneSentinel(comptime T: type, comptime sentinel: T, p: [*:sentinel]const T, values: [*:sentinel]const T) usize {
+    if (values[0] == sentinel or values[1] == sentinel) return findDifferentSentinel(T, sentinel, p, values[0]);
+    if (@bitSizeOf(T) > 12) return findNoneSentinelLinear(T, sentinel, p, values);
+
+    const Int = @Int(.unsigned, @bitSizeOf(T));
+    const Lookup = std.bit_set.Static(1 << @bitSizeOf(T));
+
+    const lut: Lookup = blk: {
+        var lut: Lookup = .empty;
+        var i: usize = 0;
+        while (values[i] != sentinel) : (i += 1) lut.set(@as(Int, @bitCast(values[i])));
+        break :blk lut;
+    };
+
+    var i: usize = 0;
+    while (p[i] != sentinel and lut.isSet(@as(Int, @bitCast(p[i])))) : (i += 1) {}
+    return i;
+}
+
+pub fn findNoneSentinelLinear(comptime T: type, comptime sentinel: T, p: [*:sentinel]const T, values: [*:sentinel]const T) usize {
+    var i: usize = 0;
+    while (p[i] != sentinel and values[findScalarSentinel(T, sentinel, values, p[i])] != sentinel) : (i += 1) {}
+    return i;
+}
+
+test findNoneSentinel {
+    try testing.expectEqual(0, findNoneSentinel(u8, 0, "foo bar", "a"));
+    try testing.expectEqual(0, findNoneSentinel(u8, 0, "foo bar", "oa"));
+    try testing.expectEqual(1, findNoneSentinel(u8, 0, "foo bar", "fb"));
+    try testing.expectEqual(0, findNoneSentinel(u8, 0, "foo bar", "bar"));
+    try testing.expectEqual(0, findNoneSentinel(u8, 0, "foo bar", ""));
+    try testing.expectEqual(0, findNoneSentinel(u8, 0, "foo bar", "\xFD\xFE\xFF"));
 }
 
 test "findSentinel vector paths" {
