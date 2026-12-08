@@ -1651,8 +1651,9 @@ pub const indexOfPosLinear = findPosLinear;
 
 /// Consider using `findPos` instead of this, which will automatically use a
 /// more sophisticated algorithm on larger inputs.
+/// Asserts that start_index is in range
 pub fn findPosLinear(comptime T: type, haystack: []const T, start_index: usize, needle: []const T) ?usize {
-    if (needle.len > haystack.len) return null;
+    if (needle.len > haystack.len - start_index) return null;
     var i: usize = start_index;
     const end = haystack.len - needle.len;
     while (i <= end) : (i += 1) {
@@ -1744,8 +1745,9 @@ pub fn findLast(comptime T: type, haystack: []const T, needle: []const T) ?usize
 pub const indexOfPos = findPos;
 
 /// Uses Boyer-Moore-Horspool algorithm on large inputs; `findPosLinear` on small inputs.
+/// Asserts that start_index is in range
 pub fn findPos(comptime T: type, haystack: []const T, start_index: usize, needle: []const T) ?usize {
-    if (needle.len > haystack.len) return null;
+    if (needle.len > haystack.len - start_index) return null;
     if (needle.len < 2) {
         if (needle.len == 0) return start_index;
         // findScalarPos is significantly faster than findPosLinear
@@ -1770,6 +1772,16 @@ pub fn findPos(comptime T: type, haystack: []const T, start_index: usize, needle
     }
 
     return null;
+}
+
+test findPos {
+    try testing.expectEqual(4, findPos(u8, "one two three", 0, "two").?);
+    try testing.expectEqual(4, findPos(u8, "one two three", 3, "two").?);
+    try testing.expectEqual(4, findPos(u8, "one two three", 4, "two").?);
+    try testing.expectEqual(null, findPos(u8, "one two three", 5, "two"));
+    try testing.expectEqual(0, findPos(u8, "one two three", 0, "").?);
+    try testing.expectEqual(1, findPos(u8, "one two three", 1, "").?);
+    try testing.expectEqual(13, findPos(u8, "one two three", 13, "").?);
 }
 
 test find {
