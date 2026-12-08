@@ -1345,7 +1345,9 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
     <li>Easier to audit and trust the package since it only includes the build system files.</li>
     <li>Friendlier to distribution package maintainers such as Debian.</li>
   </ul>
-  <p>Generally, more seasoned Zig developers tend to prefer the pristine tarball strategy.</p>
+  <p>In summary, forking is easier for the creator of a package, because you can directly edit the code,
+  while the pristine tarball method is easier to collaborate on, because a contributor can
+  quickly understand the package at a glance.</p>
   <p>In both cases, it is recommended to use <a href="https://semver.org/">SemVer</a>
   <strong>build metadata</strong> to mark the upstream version, while using the main version as an
   independent version that tracks the build package. Build metadata is
