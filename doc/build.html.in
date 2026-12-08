@@ -377,7 +377,7 @@ th pre code {
   {#header_open|Getting Started#}
 
   {#header_open|Simple Executable#}
-  <p>This build script creates an executable from a Zig file that contains a public
+  <p>This <strong>build script</strong> creates an executable from a Zig file that contains a public
   {#syntax#}main{#endsyntax#} function definition.</p>
 
   {#code|simple-executable/hello.zig#}
@@ -646,6 +646,53 @@ th pre code {
   <p>The preferred alternative to doing uncacheable things inside <code>build.zig</code> logic is to
   {#link|Compiling a Tool from Source and Running It#}.</p>
   {#header_close#}
+  {#header_close#}
+
+
+  {#header_open|Preferred Optimization Mode#}
+  <p>Generally, any build script which adds a {#link|Compile#} step will start with this logic:</p>
+  <pre>{#syntax#}const optimize = b.standardOptimizeOption(.{});{#endsyntax#}</pre>
+  <p>Packages which are meant to be consumed by other packages generally will call this function
+  with its default options, indicating that when it's time to cut a release, they leave the
+  choice of optimization to the calling package. This creates a {#link|User-Provided Option|User-Provided Options#}
+  called {#syntax#}"optimize"{#endsyntax#} which defaults to {#syntax#}debug{#endsyntax#}.
+  Applications which wish to leave this choice up to the user will do the same.</p>
+  <p>However, applications communicate that they have a suggested optimization by
+  setting {#syntax#}preferred_optimize_mode{#endsyntax#}. For example, a project that recommends to
+  optimize in {#syntax#}safe{#endsyntax#} mode would do this:</p>
+  <pre>{#syntax#}const optimize = b.standardOptimizeOption(.{
+    .preferred_optimize_mode = .safe,
+});{#endsyntax#}</pre>
+  <p>This creates a user-provided boolean option called {#syntax#}"release"{#endsyntax#}.</p>
+  <p>When a user wishes to build a release from source, they communicate this by passing the higher
+  level <code>--release</code> CLI argument. This expresses the desire for a release build,
+  without expressing any preference between <code>fast</code>, <code>safe</code>, or
+  <code>small</code>. For applications which have specified a preferred optimize mode, this is
+  enough to proceed with the build. However, for applications which leave that choice up to the
+  user, configuration fails with:</p>
+  <pre><code>the project does not declare a preferred optimization mode. choose: --release=fast, --release=safe, or --release=small</code></pre>
+  <p>Choosing one of these options communicates that, given the choice, the user has a preference
+  for the selected mode. However, it does not enforce that choice. It works this way so that this
+  command line argument can be used independently of which Zig project is being built. This is
+  particularly useful for {#link|System Packaging#}, where the same script can be used to build any
+  Zig project from source.</p>
+  <p>When {#link|Adding a Dependency#}, it's important to set the <code>optimize</code> option, if
+  it exists, rather than leaving it as the default value of <code>debug</code>. Neglecting to do
+  this causes the following configuration failure when the user asks for <code>--release</code>
+  mode:</p>
+  <pre><code>panic: the parent package neglected to pass the "optimize" option</code></pre>
+  <p>If this happens, look at the stack trace for the call that instantiates the package:</p>
+  <figure><figcaption class="shell-cap">Shell</figcaption><pre><samp><span class="sgr-0_1">/home/andy/dev/awebo/build.zig:152:37</span>: <span class="sgr-0_2">0x15643b7 in setupServer (build.zig)</span>
+    const translate_c = b.dependency(&quot;translate_c&quot;, .{});
+                                    <span class="sgr-32_0">^</span></samp></pre></figure>
+  <p>Open issues related to this:</p>
+  <ul>
+    <li><a href="https://codeberg.org/ziglang/zig/issues/36181">confusion around .preferred_optimize_mode, -Drelease, --release #36181</a></li>
+  </ul>
+  {#header_close#}
+
+  {#header_open|System Integration#}
+  <p>TODO</p>
   {#header_close#}
   {#header_close#}
 
@@ -1408,6 +1455,13 @@ nasm<span class="sgr-0_2"> nasm-3.0.1-B_NnpQpTAAA25UxvqONakXtmj-a78PGe3xfgyDFget
   which will be multiplexed through the build server protocol.</p>
   {#header_close#}
 
+  {#header_open|System Packaging#}
+  <p>This section is aimed not at authors of software written in Zig but at system package maintainers such as
+  <a href="https://www.debian.org/">Debian</a>, who are looking to create and distribute
+  applications which are implemented in Zig.</p>
+  <p>TODO: mention --system, fetching, system integration options, preferred optimization mode, --build-id</p>
+  <p>TODO: mention zig project is friendly</p>
+  {#header_close#}
 
   {#header_open|Recipes#}
   {#header_open|Building for multiple targets to make a release#}
