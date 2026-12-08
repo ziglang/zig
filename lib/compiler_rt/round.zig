@@ -28,7 +28,7 @@ fn roundGeneric(comptime F: type, x: F) F {
     const negate = u >> (@bitSizeOf(F) - 1) != 0;
     const abs_x = if (negate) -x else x;
 
-    if (e < (exp_mask / 2) - 1) return 0 * x;
+    if (e < (exp_mask / 2) - 1) return if (negate) -0.0 else 0.0;
 
     const y: F = abs_x + to_int - to_int - abs_x;
     const result = y + if (y > 0.5) abs_x - 1 else if (y <= -0.5) abs_x + 1 else abs_x;
