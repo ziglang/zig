@@ -10,7 +10,7 @@ MCPU="baseline"
 CACHE_BASENAME="zig+llvm+lld+clang-$TARGET-0.18.0-dev.92+1e1964473"
 PREFIX="$HOME/deps/$CACHE_BASENAME"
 ZIG="$PREFIX/bin/zig"
-SPIRV_TEST_EXECUTOR="$HOME/deps/zig-spirv-test-executor-7af934d"
+SPIRV_TEST_EXECUTOR="$HOME/deps/zig-spirv-test-executor-239ac44"
 SPIRV_LOCK_DIR="${ZSF_LOCK_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/lock}/zig-spirv"
 
 export PATH="$HOME/local/bin:$PATH"
