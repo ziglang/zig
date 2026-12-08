@@ -11592,9 +11592,10 @@ pub const swab = switch (builtin.abi) {
 pub extern "c" fn strlen(s: [*:0]const c_char) usize;
 pub extern "c" fn strcpy(noalias dest: [*]c_char, noalias dest: [*:0]const c_char) [*:0]c_char;
 pub extern "c" fn strcspn(p: [*:0]const c_char, values: [*:0]const c_char) usize;
-pub extern "c" fn strncmp(a: [*:0]const c_char, b: [*:0]const c_char, max: usize) c_int;
+pub extern "c" fn strncmp(a: [*]const c_char, b: [*]const c_char, max: usize) c_int;
+pub extern "c" fn wcsncmp(a: [*]const wchar_t, b: [*]const wchar_t, max: usize) c_int;
 pub extern "c" fn strcasecmp(a: [*:0]const c_char, b: [*:0]const c_char) c_int;
-pub extern "c" fn strncasecmp(a: [*:0]const c_char, b: [*:0]const c_char, max: usize) c_int;
+pub extern "c" fn strncasecmp(a: [*]const c_char, b: [*]const c_char, max: usize) c_int;
 pub const strdup = switch (builtin.abi) {
     .msvc => private._strdup,
     else => private.strdup,

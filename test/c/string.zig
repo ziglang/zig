@@ -11,6 +11,33 @@ test "strncmp" {
     try testing.expect(c.strncmp(@ptrCast("\xff"), @ptrCast("\x02"), 1) > 0);
 }
 
+test "strncmp accepts non NUL-terminated inputs, does not read past bound" {
+    var a: [4]u8 = undefined;
+    a[0] = 'a';
+    var b: [4]u8 = undefined;
+    b[0] = 'a';
+
+    std.valgrind.memcheck.makeMemNoAccess(a[1..]);
+    defer std.valgrind.memcheck.makeMemUndefined(a[1..]);
+    std.valgrind.memcheck.makeMemNoAccess(b[1..]);
+    defer std.valgrind.memcheck.makeMemUndefined(b[1..]);
+
+    try testing.expectEqual(0, c.strncmp(@ptrCast(&a), @ptrCast(&b), 1));
+}
+
+test "wcsncmp accepts non NUL-terminated inputs, does not read past bound" {
+    var a: [4]std.c.wchar_t = undefined;
+    a[0] = 'a';
+    var b: [4]std.c.wchar_t = undefined;
+    b[0] = 'a';
+
+    std.valgrind.memcheck.makeMemNoAccess(std.mem.asBytes(a[1..]));
+    defer std.valgrind.memcheck.makeMemUndefined(std.mem.asBytes(a[1..]));
+    std.valgrind.memcheck.makeMemNoAccess(std.mem.asBytes(b[1..]));
+    defer std.valgrind.memcheck.makeMemUndefined(std.mem.asBytes(b[1..]));
+
+    try testing.expectEqual(0, c.wcsncmp(&a, &b, 1));
+}
 test "strdup" {
     const org: [*:0]const u8 = "a";
     const cpy_opt = c.strdup(@ptrCast(org));

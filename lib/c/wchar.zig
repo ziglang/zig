@@ -91,7 +91,7 @@ fn wcscmp(a: [*:0]const wchar_t, b: [*:0]const wchar_t) callconv(.c) c_int {
     return wcsncmp(a, b, std.math.maxInt(usize));
 }
 
-fn wcsncmp(a: [*:0]const wchar_t, b: [*:0]const wchar_t, max: usize) callconv(.c) c_int {
+fn wcsncmp(a: [*]const wchar_t, b: [*]const wchar_t, max: usize) callconv(.c) c_int {
     return switch (std.mem.boundedOrderZ(wchar_t, a, b, max)) {
         .eq => 0,
         .gt => 1,
