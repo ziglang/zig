@@ -1974,7 +1974,7 @@ fn instantiatePackage(
                     .lt, .eq => found_pkg_hash,
                     .gt => entry.hash,
                 };
-                log.info("possible resolution: \"zig fetch --save {s}\" and then in build.zig, use dependencyCanoncial, dependencyStepCanonical, or dependencyLazyCanonical", .{suggested_winner});
+                log.info("possible resolution: \"zig fetch --save {s}\" and then in build.zig, use dependencyCanonical, dependencyStepCanonical, or dependencyLazyCanonical", .{suggested_winner});
                 log.info("possible resolution: in build.zig, use createNamespace", .{});
                 std.debug.dumpCurrentStackTrace(.{ .first_address = first_return_address });
                 process.exit(1);
