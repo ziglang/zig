@@ -376,22 +376,13 @@ th pre code {
 
   {#header_open|Getting Started#}
 
-  {#header_open|Simple Executable#}
+  {#header_open|Installing Build Artifacts#}
   <p>This <strong>build script</strong> creates an executable from a Zig file that contains a public
-  {#syntax#}main{#endsyntax#} function definition.</p>
+  {#syntax#}main{#endsyntax#} function definition by using a {#link|Compile#} step followed by a
+  {#link|InstallArtifact#} step.</p>
 
   {#code|simple-executable/hello.zig#}
   {#code|simple-executable/build.zig#}
-  {#header_close#}
-
-  {#header_open|Installing Build Artifacts#}
-  <p>The Zig Build System is based on modeling the project as a directed acyclic graph (DAG) of
-  steps, which are independently and concurrently run.</p>
-
-  <p>By default, the main step in the graph is the <strong>Install</strong> step, whose purpose is to copy
-  build artifacts into their final resting place. The Install step starts with no dependencies,
-  and therefore nothing will happen when <code>zig build</code> is run. A project's build script must add to
-  the set of things to install, which is what the <code>installArtifact</code> function call does above.</p>
 
   <p>Output:</p>
   <pre><code>├── build.zig
@@ -401,19 +392,27 @@ th pre code {
   └── bin
       └── hello</code></pre>
 
-  <p>There are two generated directories in this output: <code>.zig-cache</code> and
-  <code>zig-out</code>. The first one
-  contains files that will make subsequent builds faster, but these files are not intended to be
-  checked into source control and this directory can be completely deleted at any time with no
-  meaningful consequences.</p>
+  <p>The Zig Build System is based on modeling the project as a directed acyclic graph (DAG) of
+  steps, which are independently and concurrently run.</p>
 
-  <p>The second one, <code>zig-out</code>, is an "installation prefix". This maps to the standard
+  <p>By default, the main step in the graph is the <strong>install step</strong>, whose purpose is to copy
+  build artifacts into their final resting place. The install step starts with no dependencies,
+  and therefore nothing will happen when <code>zig build</code> is run. A project's build script
+  adds to the set of things to install, which is what the <code>installArtifact</code> function call
+  does above.</p>
+
+  <p>There are two generated directories in this output, both intended to be excluded from
+  source control.</p>
+
+  <p><code>.zig-cache</code> is storage for {#link|The Cache System#}.</p>
+
+  <p><code>zig-out</code> is an <strong>installation prefix</strong>, mapping to the standard
   file system hierarchy concept. This directory is not chosen by the project, but by the user of
   <code>zig build</code> with the <code>--prefix</code> flag (<code>-p</code> for short).</p>
 
-  <p>You, as the project maintainer, pick what gets put in this directory, but the user chooses where
-  to install it in their system. The build script cannot hardcode output paths because this would
-  break caching, concurrency, and composability, as well as annoy the final user.</p>
+  <p>The project maintainer chooses what gets put in this directory, but the user chooses where to
+  install it in their system. The build script cannot hardcode output paths because this would break
+  caching, concurrency, and composability, as well as surprise the user.</p>
   {#header_close#}
 
   {#header_open|Adding a Convenience Step for Running the Application#}
@@ -1525,7 +1524,7 @@ $ tree zig-out
   build-lib</code>, <code>zig build-obj</code>, or <code>zig test-obj</code>.</p>
   <p>Usage examples:</p>
   <ul>
-    <li>{#link|Simple Executable#}</li>
+    <li>{#link|Installing Build Artifacts#}</li>
     <li>{#link|Static Library#}</li>
     <li>{#link|Dynamic Library#}</li>
     <li>{#link|Depending on a Library#}</li>
