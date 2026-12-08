@@ -1,15 +1,9 @@
-//! Ported from musl, which is licensed under the MIT license:
-//! https://git.musl-libc.org/cgit/musl/tree/COPYRIGHT
-//!
-//! https://git.musl-libc.org/cgit/musl/tree/src/math/roundf.c
-//! https://git.musl-libc.org/cgit/musl/tree/src/math/round.c
+const builtin = @import("builtin");
 
 const std = @import("std");
-const builtin = @import("builtin");
-const math = std.math;
-const mem = std.mem;
+const float = std.math.float;
 const expect = std.testing.expect;
-const arch = builtin.cpu.arch;
+
 const compiler_rt = @import("../compiler_rt.zig");
 const symbol = compiler_rt.symbol;
 
@@ -25,134 +19,88 @@ comptime {
 fn __roundh(x: compiler_rt.f16.Abi) callconv(.c) compiler_rt.f16.Abi {
     return compiler_rt.f16.toAbi(round_f16(compiler_rt.f16.fromAbi(x)));
 }
-pub fn round_f16(x: f16) f16 {
-    // TODO: more efficient implementation
+fn round_f16(x: f16) f16 {
     return @floatCast(round_f32(x));
 }
 
 fn roundf(x: compiler_rt.f32.Abi) callconv(.c) compiler_rt.f32.Abi {
     return compiler_rt.f32.toAbi(round_f32(compiler_rt.f32.fromAbi(x)));
 }
-pub fn round_f32(x_: f32) f32 {
-    const f32_toint = 1.0 / math.floatEps(f32);
-
-    var x = x_;
+fn round_f32(x: f32) f32 {
+    const f32_toint = 1.0 / float.epsilon(f32);
     const u: u32 = @bitCast(x);
     const e = (u >> 23) & 0xFF;
-    var y: f32 = undefined;
 
-    if (e >= 0x7F + 23) {
-        return x;
-    }
-    if (u >> 31 != 0) {
-        x = -x;
-    }
+    if (e >= 0x7F + 23) return x;
+
+    const negate = u >> 31 != 0;
+    const abs_x = if (negate) -x else x;
+
     if (e < 0x7F - 1) {
-        if (compiler_rt.want_float_exceptions) mem.doNotOptimizeAway(x + f32_toint);
+        if (compiler_rt.want_float_exceptions) std.mem.doNotOptimizeAway(abs_x + f32_toint);
         return 0 * @as(f32, @bitCast(u));
     }
 
-    y = x + f32_toint - f32_toint - x;
-    if (y > 0.5) {
-        y = y + x - 1;
-    } else if (y <= -0.5) {
-        y = y + x + 1;
-    } else {
-        y = y + x;
-    }
-
-    if (u >> 31 != 0) {
-        return -y;
-    } else {
-        return y;
-    }
+    const y: f32 = abs_x + f32_toint - f32_toint - abs_x;
+    const result = y + if (y > 0.5) abs_x - 1 else if (y <= -0.5) abs_x + 1 else abs_x;
+    return if (negate) -result else result;
 }
 
 fn round(x: compiler_rt.f64.Abi) callconv(.c) compiler_rt.f64.Abi {
     return compiler_rt.f64.toAbi(round_f64(compiler_rt.f64.fromAbi(x)));
 }
-pub fn round_f64(x_: f64) f64 {
-    const f64_toint = 1.0 / math.floatEps(f64);
 
-    var x = x_;
+fn round_f64(x: f64) f64 {
+    const f64_toint = 1.0 / float.epsilon(f64);
     const u: u64 = @bitCast(x);
     const e = (u >> 52) & 0x7FF;
-    var y: f64 = undefined;
 
-    if (e >= 0x3FF + 52) {
-        return x;
-    }
-    if (u >> 63 != 0) {
-        x = -x;
-    }
+    if (e >= 0x3FF + 52) return x;
+
+    const negate = u >> 63 != 0;
+    const abs_x = if (negate) -x else x;
+
     if (e < 0x3ff - 1) {
-        if (compiler_rt.want_float_exceptions) mem.doNotOptimizeAway(x + f64_toint);
+        if (compiler_rt.want_float_exceptions) std.mem.doNotOptimizeAway(abs_x + f64_toint);
         return 0 * @as(f64, @bitCast(u));
     }
 
-    y = x + f64_toint - f64_toint - x;
-    if (y > 0.5) {
-        y = y + x - 1;
-    } else if (y <= -0.5) {
-        y = y + x + 1;
-    } else {
-        y = y + x;
-    }
-
-    if (u >> 63 != 0) {
-        return -y;
-    } else {
-        return y;
-    }
+    const y: f64 = abs_x + f64_toint - f64_toint - abs_x;
+    const result = y + if (y > 0.5) abs_x - 1 else if (y <= -0.5) abs_x + 1 else abs_x;
+    return if (negate) -result else result;
 }
 
 fn __roundx(x: compiler_rt.f80.Abi) callconv(.c) compiler_rt.f80.Abi {
     return compiler_rt.f80.toAbi(round_f80(compiler_rt.f80.fromAbi(x)));
 }
-pub fn round_f80(x: f80) f80 {
-    // TODO: more efficient implementation
+fn round_f80(x: f80) f80 {
     return @floatCast(round_f128(x));
 }
 
 fn roundq(x: compiler_rt.f128.Abi) callconv(.c) compiler_rt.f128.Abi {
     return compiler_rt.f128.toAbi(round_f128(compiler_rt.f128.fromAbi(x)));
 }
-pub fn round_f128(x_: f128) f128 {
-    const f128_toint = 1.0 / math.floatEps(f128);
-
-    var x = x_;
+fn round_f128(x: f128) f128 {
+    const f128_toint = 1.0 / float.epsilon(f128);
     const u: u128 = @bitCast(x);
     const e = (u >> 112) & 0x7FFF;
-    var y: f128 = undefined;
 
-    if (e >= 0x3FFF + 112) {
-        return x;
-    }
-    if (u >> 127 != 0) {
-        x = -x;
-    }
+    if (e >= 0x3FFF + 112) return x;
+
+    const negate = u >> 127 != 0;
+    const abs_x = if (negate) -x else x;
+
     if (e < 0x3FFF - 1) {
-        if (compiler_rt.want_float_exceptions) mem.doNotOptimizeAway(x + f128_toint);
+        if (compiler_rt.want_float_exceptions) std.mem.doNotOptimizeAway(abs_x + f128_toint);
         return 0 * @as(f128, @bitCast(u));
     }
 
-    y = x + f128_toint - f128_toint - x;
-    if (y > 0.5) {
-        y = y + x - 1;
-    } else if (y <= -0.5) {
-        y = y + x + 1;
-    } else {
-        y = y + x;
-    }
-
-    if (u >> 127 != 0) {
-        return -y;
-    } else {
-        return y;
-    }
+    const y: f128 = abs_x + f128_toint - f128_toint - abs_x;
+    const result = y + if (y > 0.5) abs_x - 1 else if (y <= -0.5) abs_x + 1 else abs_x;
+    return if (negate) -result else result;
 }
 
-pub fn roundl(x: c_longdouble) callconv(.c) c_longdouble {
+fn roundl(x: c_longdouble) callconv(.c) c_longdouble {
     switch (@typeInfo(c_longdouble).float.bits) {
         64 => return round_f64(x),
         80 => return round_f80(x),
@@ -166,13 +114,13 @@ test round_f16 {
     try expect(round_f16(-1.3) == -1.0);
     try expect(round_f16(1.8) == 2.0);
     try expect(round_f16(-1.8) == -2.0);
-    try expect(math.isPositiveZero(round_f16(0.2)));
-    try expect(math.isNegativeZero(round_f16(-0.2)));
-    try expect(math.isPositiveZero(round_f16(0.0)));
-    try expect(math.isNegativeZero(round_f16(-0.0)));
-    try expect(math.isPositiveInf(round_f16(math.inf(f32))));
-    try expect(math.isNegativeInf(round_f16(-math.inf(f32))));
-    try expect(math.isNan(round_f16(math.nan(f32))));
+    try expect(float.isPositiveZero(round_f16(0.2)));
+    try expect(float.isNegativeZero(round_f16(-0.2)));
+    try expect(float.isPositiveZero(round_f16(0.0)));
+    try expect(float.isNegativeZero(round_f16(-0.0)));
+    try expect(float.isPositiveInf(round_f16(float.inf(f32))));
+    try expect(float.isNegativeInf(round_f16(-float.inf(f32))));
+    try expect(float.isNan(round_f16(float.nan(f32))));
 }
 
 test round_f32 {
@@ -180,13 +128,13 @@ test round_f32 {
     try expect(round_f32(-1.3) == -1.0);
     try expect(round_f32(1.8) == 2.0);
     try expect(round_f32(-1.8) == -2.0);
-    try expect(math.isPositiveZero(round_f32(0.2)));
-    try expect(math.isNegativeZero(round_f32(-0.2)));
-    try expect(math.isPositiveZero(round_f32(0.0)));
-    try expect(math.isNegativeZero(round_f32(-0.0)));
-    try expect(math.isPositiveInf(round_f32(math.inf(f32))));
-    try expect(math.isNegativeInf(round_f32(-math.inf(f32))));
-    try expect(math.isNan(round_f32(math.nan(f32))));
+    try expect(float.isPositiveZero(round_f32(0.2)));
+    try expect(float.isNegativeZero(round_f32(-0.2)));
+    try expect(float.isPositiveZero(round_f32(0.0)));
+    try expect(float.isNegativeZero(round_f32(-0.0)));
+    try expect(float.isPositiveInf(round_f32(float.inf(f32))));
+    try expect(float.isNegativeInf(round_f32(-float.inf(f32))));
+    try expect(float.isNan(round_f32(float.nan(f32))));
 }
 
 test round_f64 {
@@ -194,13 +142,13 @@ test round_f64 {
     try expect(round_f64(-1.3) == -1.0);
     try expect(round_f64(1.8) == 2.0);
     try expect(round_f64(-1.8) == -2.0);
-    try expect(math.isPositiveZero(round_f64(0.2)));
-    try expect(math.isNegativeZero(round_f64(-0.2)));
-    try expect(math.isPositiveZero(round_f64(0.0)));
-    try expect(math.isNegativeZero(round_f64(-0.0)));
-    try expect(math.isPositiveInf(round_f64(math.inf(f64))));
-    try expect(math.isNegativeInf(round_f64(-math.inf(f64))));
-    try expect(math.isNan(round_f64(math.nan(f64))));
+    try expect(float.isPositiveZero(round_f64(0.2)));
+    try expect(float.isNegativeZero(round_f64(-0.2)));
+    try expect(float.isPositiveZero(round_f64(0.0)));
+    try expect(float.isNegativeZero(round_f64(-0.0)));
+    try expect(float.isPositiveInf(round_f64(float.inf(f64))));
+    try expect(float.isNegativeInf(round_f64(-float.inf(f64))));
+    try expect(float.isNan(round_f64(float.nan(f64))));
 }
 
 test round_f80 {
@@ -208,13 +156,13 @@ test round_f80 {
     try expect(round_f80(-1.3) == -1.0);
     try expect(round_f80(1.8) == 2.0);
     try expect(round_f80(-1.8) == -2.0);
-    try expect(math.isPositiveZero(round_f80(0.2)));
-    try expect(math.isNegativeZero(round_f80(-0.2)));
-    try expect(math.isPositiveZero(round_f80(0.0)));
-    try expect(math.isNegativeZero(round_f80(-0.0)));
-    try expect(math.isPositiveInf(round_f80(math.inf(f64))));
-    try expect(math.isNegativeInf(round_f80(-math.inf(f64))));
-    try expect(math.isNan(round_f80(math.nan(f64))));
+    try expect(float.isPositiveZero(round_f80(0.2)));
+    try expect(float.isNegativeZero(round_f80(-0.2)));
+    try expect(float.isPositiveZero(round_f80(0.0)));
+    try expect(float.isNegativeZero(round_f80(-0.0)));
+    try expect(float.isPositiveInf(round_f80(float.inf(f64))));
+    try expect(float.isNegativeInf(round_f80(-float.inf(f64))));
+    try expect(float.isNan(round_f80(float.nan(f64))));
 }
 
 test round_f128 {
@@ -222,11 +170,11 @@ test round_f128 {
     try expect(round_f128(-1.3) == -1.0);
     try expect(round_f128(1.8) == 2.0);
     try expect(round_f128(-1.8) == -2.0);
-    try expect(math.isPositiveZero(round_f128(0.2)));
-    try expect(math.isNegativeZero(round_f128(-0.2)));
-    try expect(math.isPositiveZero(round_f128(0.0)));
-    try expect(math.isNegativeZero(round_f128(-0.0)));
-    try expect(math.isPositiveInf(round_f128(math.inf(f128))));
-    try expect(math.isNegativeInf(round_f128(-math.inf(f128))));
-    try expect(math.isNan(round_f128(math.nan(f128))));
+    try expect(float.isPositiveZero(round_f128(0.2)));
+    try expect(float.isNegativeZero(round_f128(-0.2)));
+    try expect(float.isPositiveZero(round_f128(0.0)));
+    try expect(float.isNegativeZero(round_f128(-0.0)));
+    try expect(float.isPositiveInf(round_f128(float.inf(f128))));
+    try expect(float.isNegativeInf(round_f128(-float.inf(f128))));
+    try expect(float.isNan(round_f128(float.nan(f128))));
 }
