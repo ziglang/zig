@@ -163,8 +163,6 @@ pub inline fn mantissaBits(comptime T: type) comptime_int {
 
 /// Returns the number of fractional bits in the mantissa of floating point type T.
 pub inline fn fractionalBits(comptime T: type) comptime_int {
-    comptime assert(@typeInfo(T) == .float);
-
     // standard IEEE floats have an implicit 0.m or 1.m integer part
     // f80 is special and has an explicitly stored bit in the MSB
     // this function corresponds to `MANT_DIG - 1' from C
