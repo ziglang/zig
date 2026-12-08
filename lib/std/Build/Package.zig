@@ -589,3 +589,7 @@ pub fn serializeConfigurationExiting(p: *Package) noreturn {
     // runner), therefore we call exit directly here rather than cleanExit.
     std.process.exit(0);
 }
+
+pub fn isRoot(p: *const Package) bool {
+    return p.pkg_hash.len == 0;
+}

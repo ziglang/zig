@@ -962,19 +962,18 @@ pub fn standardOptimizeOption(b: *Build, options: StandardOptimizeOptionOptions)
         }
     }
 
-    if (b.option(
-        std.builtin.Optimize,
-        "optimize",
-        "Prioritize performance, safety, or binary size",
-    )) |mode| {
+    if (b.option(std.builtin.Optimize, "optimize", "Prioritize performance, safety, or binary size")) |mode| {
         return mode;
     }
 
     return switch (graph.release_mode) {
         .off => .debug,
         .any => {
-            std.debug.print("the project does not declare a preferred optimization mode. choose: --release=fast, --release=safe, or --release=small\n", .{});
-            process.exit(1);
+            if (b.package.isRoot()) {
+                std.debug.panic("the project does not declare a preferred optimization mode. choose: --release=fast, --release=safe, or --release=small", .{});
+            } else {
+                std.debug.panic("the parent package neglected to pass the \"optimize\" option", .{});
+            }
         },
         .fast => .fast,
         .safe => .safe,
