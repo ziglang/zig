@@ -2226,7 +2226,7 @@ fn hashTok(f: *const Fetch) ?std.zig.Ast.TokenIndex {
 }
 
 fn depName(f: *const Fetch) []const u8 {
-    return if (std.mem.findLastScalar(u8, f.name, '.')) |start| f.name[start + 1 ..] else f.name;
+    return if (std.mem.findScalarLast(u8, f.name, '.')) |start| f.name[start + 1 ..] else f.name;
 }
 
 // Detects executable header: ELF or MachO magic header or shebang line.
